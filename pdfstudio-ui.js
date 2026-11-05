@@ -456,7 +456,7 @@ const PDFStudioUI = (function () {
     const layer = document.getElementById('pdLayer');
     if (!ed || !layer) return;
     const width = layer.clientWidth || 612;
-    layer.innerHTML = ed.items.filter((item) => item.page === ed.page).map((item) => {
+    layer.innerHTML = ed.items.filter((item) => item.page === ed.page - 1).map((item) => {
       const selected = item.id === ed.selected ? ' sel' : '';
       if (item.type === 'text') {
         return `<div class="pd-item pd-item-text${selected}" data-pd-item="${item.id}" style="${itemStyle(item, width, ed.pageW)}">${esc(item.text)}</div>`;
@@ -662,7 +662,7 @@ const PDFStudioUI = (function () {
     const form = ui.forms;
     const layer = document.getElementById('pdFormLayer');
     if (!form || !layer) return;
-    layer.innerHTML = form.fields.filter((field) => field.page === form.page).map((field) => `
+    layer.innerHTML = form.fields.filter((field) => field.page === form.page - 1).map((field) => `
       <div class="pd-item pd-item-field${field.id === form.selected ? ' sel' : ''}" data-pd-item="${field.id}" style="left:${field.xPct}%;top:${field.yPct}%;width:${field.wPct}%;height:${field.hPct}%">
         <span>${esc(field.name)}</span>
       </div>`).join('');
@@ -762,6 +762,7 @@ const PDFStudioUI = (function () {
     const count = await pageCountOf(first.bytes);
     switch (toolId) {
       case 'delete':
+        if (!String(options.pages || '').trim()) throw new Error('Type the pages to delete, e.g. 2, 5-7.');
         return E.remove(first.bytes, E.parsePages(options.pages, count));
       case 'extract':
         return E.extract(first.bytes, E.parsePages(options.pages, count));
@@ -805,23 +806,31 @@ const PDFStudioUI = (function () {
     }
   }
 
-  function toResults(output, first) {
+  const OUTPUT_SUFFIX = {
+    delete: 'trimmed', extract: 'pages', merge: 'merged', alternate: 'alternate',
+    split: 'part', 'split-pages': 'part', 'split-half': 'halves', 'split-size': 'part',
+    'split-text': 'section', 'split-bookmarks': 'chapter', toimages: 'image',
+    crop: 'cropped', rotate: 'rotated', organize: 'organised', compress: 'compressed',
+  };
+
+  function toResults(output, first, toolId) {
     const base = baseName(first.name);
+    const suffix = OUTPUT_SUFFIX[toolId] || 'processed';
     if (output instanceof Blob) {
       const ext = output.type === 'application/msword' ? 'doc' : 'pdf';
       return [{ name: `${base}.${ext}`, blob: output, ext }];
     }
     if (output instanceof Uint8Array) {
-      return [{ name: `${base}-processed.pdf`, blob: new Blob([output], { type: 'application/pdf' }), ext: 'pdf' }];
+      return [{ name: `${base}-${suffix}.pdf`, blob: new Blob([output], { type: 'application/pdf' }), ext: 'pdf' }];
     }
     if (Array.isArray(output)) {
       return output.map((item, index) => {
         if (item instanceof Blob) {
           const isImage = /^image\//.test(item.type);
           const ext = isImage ? (item.type === 'image/png' ? 'png' : 'jpg') : 'pdf';
-          return { name: `${base}-${index + 1}.${ext}`, blob: item, ext };
+          return { name: `${base}-${suffix}-${index + 1}.${ext}`, blob: item, ext };
         }
-        return { name: `${base}-${index + 1}.pdf`, blob: new Blob([item], { type: 'application/pdf' }), ext: 'pdf' };
+        return { name: `${base}-${suffix}-${index + 1}.pdf`, blob: new Blob([item], { type: 'application/pdf' }), ext: 'pdf' };
       });
     }
     throw new Error('The tool produced no output.');
@@ -836,7 +845,7 @@ const PDFStudioUI = (function () {
     refresh();
     try {
       const output = await execute(toolId, ui.files, ui.options);
-      ui.results = toResults(output, ui.files[0]);
+      ui.results = toResults(output, ui.files[0], toolId);
       ui.busy = false;
       refresh();
       if (ui.results.length === 1) say('Done — download the file below.');
@@ -858,12 +867,12 @@ const PDFStudioUI = (function () {
     if (!ui.tool) { app.innerHTML = viewHome(); return; }
     if (isEditorTool(ui.tool)) {
       app.innerHTML = viewEditor(ui.tool);
-      requestAnimationFrame(() => paintEditorStage());
+      paintEditorStage();
       return;
     }
     if (ui.tool === 'forms') {
       app.innerHTML = viewForms();
-      requestAnimationFrame(() => paintFormsStage());
+      paintFormsStage();
       return;
     }
     app.innerHTML = viewWork(ui.tool);
@@ -1205,7 +1214,14 @@ const PDFStudioUI = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  return { handles, mount, openBytes };
+  function summary(ids) {
+    return (ids || Object.keys(TOOLS)).map((id) => {
+      const tool = TOOLS[id];
+      return tool ? { id, label: tool.label, icon: tool.icon } : null;
+    }).filter(Boolean);
+  }
+
+  return { handles, mount, openBytes, summary, count: Object.keys(TOOLS).length };
 })();
 
 if (typeof window !== 'undefined') window.PDFStudioUI = PDFStudioUI;

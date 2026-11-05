@@ -1157,17 +1157,89 @@ function featuredSetsHtml() {
     </a>`).join('');
 }
 
+const PDF_CHIP_TOOLS = ['editor', 'merge', 'split', 'compress', 'crop', 'fillsign', 'toword', 'rotate'];
+
+function pdfStudioHtml() {
+  const studio = window.PDFStudioUI;
+  const tools = studio && typeof studio.summary === 'function' ? studio.summary(PDF_CHIP_TOOLS) : [];
+  const count = studio && studio.count ? studio.count : 19;
+  return `<div class="qd-pdf" data-reveal>
+    <div class="qd-pdf-copy">
+      <span class="qd-eyebrow">PDF studio</span>
+      <h2 id="pdf-title">Already have a PDF?<br />Fix it in this tab.</h2>
+      <p>Merge a bundle, drop a blank page, sign the last sheet or shrink a scan. ${count} tools work on the file itself — and anything you make here opens straight in the editor.</p>
+      <div class="qd-pdf-chips">
+        ${tools.map((tool) => `<a class="qd-pdf-chip" href="#/pdftools/${esc(tool.id)}">${icon(tool.icon)}${esc(tool.label)}</a>`).join('')}
+      </div>
+      <div class="qd-pdf-actions">
+        <a class="btn primary qd-cta" href="#/pdftools">Open the PDF studio</a>
+        <a class="qd-link" href="#/documents">Start from a document →</a>
+      </div>
+      <div class="qd-pdf-points">
+        <span><i class="qd-tick">✓</i> ${count} tools, one tab</span>
+        <span><i class="qd-tick">✓</i> Never uploaded</span>
+        <span><i class="qd-tick">✓</i> Opens your documents</span>
+      </div>
+    </div>
+    <div class="qd-pdf-art" aria-hidden="true">
+      <div class="qd-pdf-window">
+        <div class="qd-pdf-bar">
+          <span class="qd-pdf-dots"><i></i><i></i><i></i></span>
+          <span class="qd-pdf-name">offer-letter.pdf</span>
+          <span class="qd-pdf-badge">In this tab</span>
+        </div>
+        <div class="qd-pdf-tools">
+          <span class="qd-pdf-tool on">${icon('pen')}<em>Edit</em></span>
+          <span class="qd-pdf-tool">${icon('docs')}<em>Merge</em></span>
+          <span class="qd-pdf-tool">${icon('layers')}<em>Compress</em></span>
+          <span class="qd-pdf-tool">${icon('signature')}<em>Sign</em></span>
+          <span class="qd-pdf-tool">${icon('filter')}<em>Crop</em></span>
+        </div>
+        <div class="qd-pdf-stage">
+          <div class="qd-pdf-sheet">
+            <span class="qd-pdf-shead"><i></i><i></i></span>
+            <span class="qd-pdf-line w82"></span>
+            <span class="qd-pdf-line w64"></span>
+            <span class="qd-pdf-line w74"></span>
+            <span class="qd-pdf-sel">
+              <em>Signature</em>
+              <svg class="qd-pdf-sig" viewBox="0 0 90 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 13c6 0 7-9 12-9 4 0 2 8-1 8-2 0 .5-6.5 4-6.5 3 0 .5 6 3.5 6 2 0 2.4-2 3-3.5"/><path d="M4 16.5h82"/></svg>
+              <i style="left:-3px;top:-3px"></i><i style="right:-3px;top:-3px"></i><i style="left:-3px;bottom:-3px"></i><i style="right:-3px;bottom:-3px"></i>
+            </span>
+            <span class="qd-pdf-line w56"></span>
+            <span class="qd-pdf-line w44"></span>
+          </div>
+          <div class="qd-pdf-thumbs">
+            <span class="qd-pdf-thumb on"><i></i><i></i><i></i></span>
+            <span class="qd-pdf-thumb"><i></i><i></i></span>
+            <span class="qd-pdf-thumb"><i></i><i></i><i></i></span>
+          </div>
+        </div>
+        <div class="qd-pdf-foot"><span class="qd-pdf-dot"></span>Page 2 of 4<b>All local</b></div>
+      </div>
+      <span class="qd-pdf-float a">${icon('check')}Never uploaded</span>
+      <span class="qd-pdf-float b">${icon('layers')}−68% smaller</span>
+    </div>
+  </div>`;
+}
+
 function serviceGroupsHtml() {
   return GROUPS.map((g) => {
     if (g.id === 'tools') {
       return `<section class="group" data-group="tools">
-        <div class="group-head"><h2>${g.label}</h2><p>${g.note}</p><span class="group-count">5 tools</span></div>
+        <div class="group-head"><h2>${g.label}</h2><p>${g.note}</p><span class="group-count">6 tools</span></div>
         <div class="cards">
           <a class="svc-card tool" href="#/scan">
             <span class="svc-icon">⌗</span>
             <h3>Scan &amp; OCR</h3>
             <p>Photograph a page, clean it up, pull out the text and attach it to any document.</p>
             <span class="svc-meta">Camera or file · JPG with EXIF</span>
+          </a>
+          <a class="svc-card tool" href="#/pdftools">
+            <span class="svc-icon">▤</span>
+            <h3>PDF studio</h3>
+            <p>Edit, merge, split, crop, compress, sign and convert pages without leaving this tab.</p>
+            <span class="svc-meta">19 tools · never uploaded</span>
           </a>
           <button class="svc-card tool" data-action="batch-payslips">
             <span class="svc-icon">≡</span>
@@ -1307,6 +1379,10 @@ function viewHome() {
       </div>
       ${workCardsHtml()}
       <div class="qd-more"><a class="qd-link" href="#/services">See every service →</a></div>
+    </section>
+
+    <section class="qd-section" aria-labelledby="pdf-title">
+      ${pdfStudioHtml()}
     </section>
 
     <section class="qd-section" aria-labelledby="featured-title">
