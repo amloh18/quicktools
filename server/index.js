@@ -1374,12 +1374,21 @@ app.post('/api/agent/forms', requireAgent, async (req, res, next) => {
       const checksum = String(raw.checksum || '').slice(0, 128) || sha256(`${label}\n${url}`);
       const etag = String(raw.etag || '').slice(0, 300);
       const metaInput = raw.metadata && typeof raw.metadata === 'object' && !Array.isArray(raw.metadata) ? raw.metadata : {};
-      const links = Array.isArray(raw.links)
-        ? raw.links.slice(0, 12).map((link) => ({
-            label: String((link && link.label) || '').slice(0, 80),
-            url: safeHttpsUrl(link && link.url),
-          })).filter((link) => link.label && link.url)
-        : [];
+      const rawLinks = Array.isArray(raw.links)
+        ? raw.links
+        : (metaInput && Array.isArray(metaInput.links) ? metaInput.links : []);
+      const links = rawLinks.slice(0, 50).map((link) => {
+        if (!link) return null;
+        const u = safeHttpsUrl(link.url);
+        const l = String(link.label || '').trim().slice(0, 100);
+        if (!u || !l) return null;
+        const item = { label: l, url: u };
+        if (link.target) item.target = String(link.target).trim().toUpperCase().slice(0, 16);
+        if (link.origin || link.country) item.origin = String(link.origin || link.country).trim().toUpperCase().slice(0, 16);
+        if (link.country) item.country = String(link.country).trim().toUpperCase().slice(0, 16);
+        if (link.notes) item.notes = String(link.notes).trim().slice(0, 300);
+        return item;
+      }).filter(Boolean);
       const metadata = { ...metaInput, links };
 
       const existing = (await query('select * from official_forms where id = $1', [raw.id])).rows[0];

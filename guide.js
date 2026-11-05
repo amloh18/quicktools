@@ -95,12 +95,35 @@
     NL: ['schengen', 'europe', 'european union'],
     IE: ['europe', 'european union'],
   };
-  function linkRank(link, prefer) {
-    const code = String(prefer || countryCode()).toUpperCase();
+  function linkRank(link, prefer, origin) {
+    const tCode = String(prefer || '').toUpperCase();
+    const oCode = String(origin || countryCode() || '').toUpperCase();
+    const lTarget = String((link && (link.target || link.targetCountry)) || '').toUpperCase();
+    const lOrigin = String((link && (link.origin || link.originCountry || link.country)) || '').toUpperCase();
     const label = String((link && link.label) || '').toLowerCase();
-    if ((COUNTRY_LINK_WORDS[code] || []).some((word) => label.includes(word))) return 0;
-    if ((REGION_LINK_WORDS[code] || []).some((word) => label.includes(word))) return 1;
-    return 2;
+
+    // 0. Exact bilateral match: origin + target specified and both match!
+    if (lTarget && lOrigin && lTarget === tCode && lOrigin === oCode) return 0;
+
+    // 1. Exact target country match
+    if (lTarget && lTarget === tCode) return 1;
+
+    // 2. Exact origin country match (for home-country issuing papers)
+    if (lOrigin && lOrigin === oCode) return 2;
+
+    // 3. Keyword / text match against target country
+    const targetWords = COUNTRY_LINK_WORDS[tCode] || (tCode ? [tCode.toLowerCase()] : []);
+    if (targetWords.some((word) => label.includes(word))) return 3;
+
+    // 4. Keyword / text match against origin country
+    const originWords = COUNTRY_LINK_WORDS[oCode] || (oCode ? [oCode.toLowerCase()] : []);
+    if (originWords.some((word) => label.includes(word))) return 4;
+
+    // 5. Regional / bloc match (e.g. EU / Schengen for Germany/France/etc.)
+    const regWords = REGION_LINK_WORDS[tCode] || REGION_LINK_WORDS[oCode] || [];
+    if (regWords.some((word) => label.includes(word))) return 5;
+
+    return 6;
   }
 
   const docsOf = (pack) => (pack && Array.isArray(pack.docIds) ? pack.docIds : [])
@@ -111,13 +134,23 @@
   const liveForms = () => (Array.isArray(window.QD_LIVE_FORMS) ? window.QD_LIVE_FORMS : []);
   const httpsUrl = (value) => (/^https:\/\//i.test(String(value || '')) ? String(value) : '');
 
-  function normalizeForm(form, prefer) {
+  function normalizeForm(form, prefer, origin) {
     if (!form || !form.id) return null;
+    const tCode = String(prefer || (form.serviceId && usesTarget(serviceById(form.serviceId)) ? targetCode() : '')).toUpperCase();
+    const oCode = String(origin || countryCode() || '').toUpperCase();
     const links = (Array.isArray(form.links) ? form.links : [])
       .filter((l) => l && httpsUrl(l.url))
-      .map((l) => ({ label: String(l.label || 'Official site'), url: httpsUrl(l.url) }))
-      .sort((a, b) => linkRank(a, prefer) - linkRank(b, prefer));
-    const local = form.jurisdiction === 'MULTI' && links.length ? links[0].url : '';
+      .map((l) => ({
+        label: String(l.label || 'Official site'),
+        url: httpsUrl(l.url),
+        target: String(l.target || l.targetCountry || '').toUpperCase(),
+        origin: String(l.origin || l.originCountry || l.country || '').toUpperCase(),
+        country: String(l.country || l.origin || '').toUpperCase(),
+        notes: String(l.notes || ''),
+      }))
+      .sort((a, b) => linkRank(a, tCode, oCode) - linkRank(b, tCode, oCode));
+
+    const local = (form.jurisdiction === 'MULTI' || !form.jurisdiction || links.some((l) => l.target === tCode || l.origin === oCode)) && links.length ? links[0].url : '';
     const url = local || httpsUrl(form.url) || (links[0] && links[0].url) || '';
     if (!url) return null;
     return {
@@ -132,9 +165,9 @@
     };
   }
 
-  function formById(id, prefer) {
+  function formById(id, prefer, origin) {
     const live = liveForms().find((f) => f && f.id === id);
-    const found = normalizeForm(live, prefer) || normalizeForm({ ...(seedForms()[id] || {}), id }, prefer);
+    const found = normalizeForm(live, prefer, origin) || normalizeForm({ ...(seedForms()[id] || {}), id }, prefer, origin);
     return found;
   }
 
@@ -143,14 +176,15 @@
   function journeyForms(service, journey, prefer) {
     if (!service || !journey) return [];
     const chosen = prefer || (usesTarget(service) ? targetCode() : '');
+    const origin = countryCode();
     const live = liveForms()
       .filter((f) => f && f.serviceId === service.id && f.setId === journey.id)
       .sort((a, b) => (+a.position || 0) - (+b.position || 0))
-      .map((form) => normalizeForm(form, chosen))
+      .map((form) => normalizeForm(form, chosen, origin))
       .filter(Boolean);
     if (live.length) return live;
     return (seedSetForms()[service.id + '/' + journey.id] || [])
-      .map((id) => formById(id, chosen))
+      .map((id) => formById(id, chosen, origin))
       .filter(Boolean);
   }
 
@@ -162,7 +196,8 @@
   const formsOf = (pack) => (Array.isArray(pack && pack.forms) ? pack.forms : [])
     .map((stored) => {
       const prefer = packTarget(pack);
-      const current = formById(stored.id, prefer) || normalizeForm(stored, prefer);
+      const origin = countryCode();
+      const current = formById(stored.id, prefer, origin) || normalizeForm(stored, prefer, origin);
       return current ? { ...current, done: Boolean(stored.done) } : null;
     })
     .filter(Boolean);
@@ -1058,7 +1093,7 @@
       .filter((type) => DOC_TYPES[type]);
     const pickedForms = Array.from(document.querySelectorAll('[data-guide-form]'))
       .filter((input) => input.checked)
-      .map((input) => formById(input.value, target))
+      .map((input) => formById(input.value, target, countryCode()))
       .filter(Boolean);
     if (!picked.length && !pickedForms.length) { toast('Tick at least one document or official form first.'); return; }
     const nameInput = document.querySelector('[data-guide-name]');
