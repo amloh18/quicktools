@@ -38,6 +38,36 @@ const AGENCY_BY_HOST = {
   'immigration.govt.nz': 'Immigration New Zealand',
 };
 
+const REGIONS = [
+  { code: 'IN', name: 'India', short: 'India', flag: '🇮🇳', user: true, target: false, sort: 10 },
+  { code: 'US', name: 'United States', short: 'the United States', flag: '🇺🇸', user: true, target: true, sort: 20 },
+  { code: 'GB', name: 'United Kingdom', short: 'the United Kingdom', flag: '🇬🇧', user: true, target: true, sort: 30 },
+  { code: 'CA', name: 'Canada', short: 'Canada', flag: '🇨🇦', user: true, target: true, sort: 40 },
+  { code: 'AU', name: 'Australia', short: 'Australia', flag: '🇦🇺', user: true, target: true, sort: 50 },
+  { code: 'AE', name: 'United Arab Emirates', short: 'the UAE', flag: '🇦🇪', user: true, target: true, sort: 60 },
+  { code: 'SG', name: 'Singapore', short: 'Singapore', flag: '🇸🇬', user: true, target: true, sort: 70 },
+  { code: 'DE', name: 'Germany', short: 'Germany', flag: '🇩🇪', user: true, target: true, sort: 80 },
+  { code: 'NZ', name: 'New Zealand', short: 'New Zealand', flag: '🇳🇿', user: true, target: true, sort: 90 },
+  { code: 'IE', name: 'Ireland', short: 'Ireland', flag: '🇮🇪', user: false, target: true, sort: 100 },
+  { code: 'NL', name: 'Netherlands', short: 'the Netherlands', flag: '🇳🇱', user: false, target: true, sort: 110 },
+  { code: 'FR', name: 'France', short: 'France', flag: '🇫🇷', user: false, target: true, sort: 120 },
+  { code: 'EU', name: 'Europe (Schengen)', short: 'Europe', flag: '🇪🇺', user: false, target: true, sort: 130 },
+];
+
+async function seedRegions() {
+  let inserted = 0;
+  for (const region of REGIONS) {
+    const result = await query(
+      `insert into regions (code, name, short_name, flag, user_region, target_region, sort_order, active)
+       values ($1,$2,$3,$4,$5,$6,$7,true)
+       on conflict (code) do nothing`,
+      [region.code, region.name, region.short, region.flag, region.user, region.target, region.sort]
+    );
+    inserted += result.rowCount;
+  }
+  console.log(`Regions seeded: ${inserted} new region(s).`);
+}
+
 function splitSet(key) {
   const slash = key.indexOf('/');
   if (slash < 0) return null;
@@ -47,6 +77,7 @@ function splitSet(key) {
 async function seedForms() {
   const ids = Object.keys(FORMS);
   let inserted = 0;
+  let refreshed = 0;
   let mapped = 0;
 
   await withTransaction(async (client) => {
@@ -58,8 +89,19 @@ async function seedForms() {
            (id, label, authority, url, jurisdiction, notes, language, status,
             source_url, checksum, metadata)
          values ($1,$2,$3,$4,$5,$6,'en','active',$7,$8,$9)
-         on conflict (id) do nothing
-         returning id`,
+         on conflict (id) do update
+           set label = excluded.label,
+               authority = excluded.authority,
+               url = excluded.url,
+               jurisdiction = excluded.jurisdiction,
+               notes = excluded.notes,
+               source_url = excluded.source_url,
+               checksum = excluded.checksum,
+               metadata = excluded.metadata,
+               updated_at = now()
+           where official_forms.metadata is distinct from excluded.metadata
+              or official_forms.checksum is distinct from excluded.checksum
+         returning id, (xmax = 0) as created`,
         [
           id,
           form.label,
@@ -72,7 +114,7 @@ async function seedForms() {
           JSON.stringify({ links: form.links || [], category: form.category || 'application' }),
         ]
       );
-      if (result.rowCount) {
+      if (result.rowCount && result.rows[0].created) {
         inserted += 1;
         await client.query(
           `insert into official_form_versions (form_id, version, url, label, checksum, snapshot)
@@ -80,6 +122,8 @@ async function seedForms() {
            on conflict (form_id, version) do nothing`,
           [id, form.url, form.label, hash, JSON.stringify({ links: form.links || [] })]
         );
+      } else if (result.rowCount) {
+        refreshed += 1;
       }
     }
 
@@ -125,7 +169,7 @@ async function seedForms() {
     }
   });
 
-  console.log(`Forms seeded: ${inserted} new form(s), ${mapped} new set link(s).`);
+  console.log(`Forms seeded: ${inserted} new form(s), ${refreshed} refreshed, ${mapped} new set link(s).`);
 }
 
 async function applySchema() {
@@ -138,11 +182,13 @@ async function main() {
   const seedOnly = process.argv.includes('--seed-only');
   if (!seedOnly) await applySchema();
   await seedForms();
+  await seedRegions();
   const counts = await query(
     `select
        (select count(*)::int from official_forms) as forms,
        (select count(*)::int from official_form_sets) as links,
-       (select count(*)::int from official_form_sources) as sources`
+       (select count(*)::int from official_form_sources) as sources,
+       (select count(*)::int from regions where active) as regions`
   );
   console.log('Registry:', counts.rows[0]);
   await pool.end();

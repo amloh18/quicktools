@@ -25,6 +25,7 @@ let exportPaper = 'a4';
 let drawerTab = '';
 let sideTab = 'docs';
 let stampMode = false;
+let signMode = false;
 let stampDraft = null;
 let stampScrollTimer = 0;
 let serviceFilter = 'all';
@@ -124,6 +125,18 @@ function normalizeWorkspace(data) {
     fields: { ...defaultFields(d.type), ...(d.fields || {}) },
     meta: { title: '', author: '', subject: '', keywords: '', ...(d.meta || {}) },
     annexures: Array.isArray(d.annexures) ? d.annexures : [],
+    signatureFields: normalizeSignatureFields(d.signatureFields),
+    notes: normalizeDocNotes(d.notes),
+    qr: normalizeDocQr(d.qr),
+    form: normalizeDocForm(d.form),
+    share: d.share && d.share.token ? {
+      token: String(d.share.token),
+      kind: d.share.kind === 'sign' ? 'sign' : 'view',
+      password: Boolean(d.share.password),
+      message: String(d.share.message || '').slice(0, 600),
+      createdAt: d.share.createdAt || '',
+      expiresAt: d.share.expiresAt || '',
+    } : null,
     stamps: (Array.isArray(d.stamps) ? d.stamps : [])
       .filter((s) => s && s.stampId && Number.isFinite(+s.x) && Number.isFinite(+s.y))
       .map((s) => ({ id: s.id || uid('stp'), stampId: s.stampId, x: +s.x, y: +s.y, w: +s.w || 24, rot: +s.rot || 0, page: Math.max(0, Math.round(+s.page || 0)) })),
@@ -146,8 +159,65 @@ function makeDocDefaults(type) {
     refNo: '', date: todayISO(), place: '', subject: '',
     body: typeDef(type).body || '', fields: defaultFields(type),
     meta: { title: '', author: '', subject: '', keywords: '' }, annexures: [], stamps: [],
+    signatureFields: [], notes: [], qr: null, form: null, share: null,
   };
   return base;
+}
+
+/* ---------------- collaboration fields on a document ---------------- */
+function normalizeSignatureFields(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((f) => f && (Number.isFinite(+f.x) || f.id))
+    .map((f) => ({
+      id: String(f.id || uid('sig')),
+      label: String(f.label || 'Signature').slice(0, 60),
+      x: clamp(+f.x || 64, 2, 95),
+      y: clamp(+f.y || 78, 1, 98),
+      w: clamp(+f.w || 26, 10, 60),
+      signed: Boolean(f.signed && f.signature),
+      signer: String(f.signer || '').slice(0, 120),
+      signedAt: f.signedAt || '',
+      signature: String(f.signature || ''),
+    }));
+}
+
+function normalizeDocNotes(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((n) => n && String(n.body || '').trim())
+    .map((n) => ({
+      id: String(n.id || uid('note')),
+      author: String(n.author || 'You').slice(0, 80),
+      body: String(n.body).slice(0, 4000),
+      page: Math.max(0, Math.round(+n.page || 0)),
+      at: n.at || new Date().toISOString(),
+    }));
+}
+
+function normalizeDocQr(qr) {
+  if (!qr || !qr.enabled) return null;
+  return {
+    enabled: true,
+    caption: String(qr.caption || 'Scan to verify').slice(0, 60),
+    text: String(qr.text || '').slice(0, 1200),
+    dataUrl: String(qr.dataUrl || ''),
+  };
+}
+
+function normalizeDocForm(form) {
+  if (!form || !Array.isArray(form.fields) || !form.fields.length) return null;
+  const types = new Set(['text', 'date', 'email', 'number', 'checkbox', 'signature', 'textarea']);
+  return {
+    title: String(form.title || 'Fillable form').slice(0, 120),
+    fields: form.fields.filter((f) => f && f.label).map((f) => ({
+      id: String(f.id || uid('ff')),
+      label: String(f.label).slice(0, 120),
+      type: types.has(f.type) ? f.type : 'text',
+      required: Boolean(f.required),
+      help: String(f.help || '').slice(0, 200),
+      value: String(f.value || ''),
+    })),
+    values: (form.values && typeof form.values === 'object') ? form.values : {},
+  };
 }
 
 function normalizePerson(p) {
@@ -256,6 +326,7 @@ function parseRoute() {
   const parts = raw.split('/').filter(Boolean);
   if (!parts.length) return { view: 'home' };
   if (parts[0] === 'doc' && parts[1]) return { view: 'doc', id: parts[1] };
+  if (parts[0] === 'share' && parts[1]) return { view: 'share', token: parts[1] };
   if (parts[0] === 'invoice' && parts[1]) return { view: 'invoice', id: parts[1] };
   if (parts[0] === 'new' && parts[1]) return { view: 'new', type: parts[1] };
   if ((parts[0] === 'set' || parts[0] === 'pack') && parts[1]) return { view: 'pack', id: parts[1] };
@@ -278,7 +349,19 @@ function renderRoute() {
   const route = parseRoute();
   const app = $('#app');
   document.body.dataset.view = route.view;
+  document.body.classList.toggle('share-mode', route.view === 'share');
   buildRail(route);
+
+  if (route.view === 'share') {
+    renderSharePage(app, route.token);
+    return;
+  }
+
+  if (window.AuthUI && window.AuthUI.handles(route.view)) {
+    window.AuthUI.mount(route, app);
+    window.scrollTo(0, 0);
+    return;
+  }
 
   if (route.view === 'new') {
     const type = DOC_TYPES[route.type] ? route.type : 'payslip';
@@ -344,86 +427,789 @@ function renderRoute() {
 }
 
 /* ============================================================
-   Landing hub
+   Shared documents — the public, read-only link page
    ============================================================ */
-/* fixed sample documents for the landing showcase — never the user's data */
-function showcaseWorkspace() {
-  const demo = seedWorkspace();
-  const first = (demo.team[0] || {}).id;
-  const second = (demo.team[1] || demo.team[0] || {}).id;
-  const docs = [
-    makePayslipDoc(first, '2026-03', {
-      date: '2026-03-31', refNo: 'NW/PS/2026/031', place: demo.brand.city,
-    }),
-    makeDoc('experience', second, {
-      refNo: 'NW/EXP/2026/014', date: '2026-09-30', place: demo.brand.city,
-      fields: { lastWorkingDay: '2026-09-30', conduct: 'sincere, diligent and professional' },
-    }),
-    makeDoc('salaryCertificate', first, {
-      refNo: 'NW/SAL/2026/022', date: '2026-10-05', place: demo.brand.city,
-      fields: {
-        monthlyGross: 38149, monthlyNet: 36149, annualCTC: 457788,
-        purpose: 'for a rental application', bankName: 'HDFC Bank',
-      },
-    }),
-    makeDoc('degree', second, {
-      refNo: 'NW/DEG/2026/006', date: '2026-06-20', place: demo.brand.city,
-      fields: {
-        degreeName: 'Bachelor of Design', branch: 'Communication Design',
-        honours: 'First Class with Distinction', year: '2026',
-        rollNo: 'ND/BD/2022/031', institution: demo.brand.name,
-        secondSignatory: 'REGISTRAR',
-      },
-    }),
-  ];
-  return { ws: demo, docs };
+const shareSession = {
+  token: '',
+  password: '',
+  data: null,
+  loading: false,
+  error: '',
+  reviewer: { name: '', email: '' },
+};
+
+function resetShareSession(token) {
+  if (shareSession.token === token) return;
+  shareSession.token = token;
+  shareSession.password = '';
+  shareSession.data = null;
+  shareSession.loading = false;
+  shareSession.error = '';
+  shareSession.reviewer = window.QDCollab ? QDCollab.reviewer() : { name: '', email: '' };
 }
 
-const SHOWCASE = [
-  { label: 'Payslip', note: 'Earnings, deductions and net pay on one clean page.' },
-  { label: 'Experience letter', note: 'Tenure, role and conduct, ready for a signature.' },
-  { label: 'Salary certificate', note: 'Income proof for a loan, visa or rental.' },
-  { label: 'Degree certificate', note: 'A formal award with seal and signatories.' },
+function renderSharePage(app, token) {
+  resetShareSession(token);
+  if (shareSession.data) { paintSharePage(app); return; }
+  app.innerHTML = shareShell(`
+    <div class="share-gate">
+      <div class="share-gate-card">
+        ${mascotSvg('', 'Opening the shared copy…')}
+        <h1>Opening the shared copy…</h1>
+        <p class="hint">Checking the link now.</p>
+      </div>
+    </div>`);
+  loadSharePage(token);
+}
+
+async function loadSharePage(token, password) {
+  shareSession.loading = true;
+  try {
+    const data = await QDCollab.openShare(token, password || shareSession.password);
+    shareSession.data = data;
+    if (password) shareSession.password = password;
+    shareSession.error = '';
+  } catch (err) {
+    shareSession.error = (err && err.code) || 'error';
+    if (err && err.code === 'password_required') shareSession.password = '';
+  } finally {
+    shareSession.loading = false;
+  }
+  paintSharePage($('#app'));
+}
+
+function paintSharePage(app) {
+  if (!app) return;
+  const y = window.scrollY;
+  if (shareSession.data) app.innerHTML = shareDocView(shareSession.data);
+  else if (shareSession.error === 'password_required') app.innerHTML = sharePasswordView();
+  else app.innerHTML = shareErrorView();
+  window.scrollTo(0, y || 0);
+}
+
+function shareShell(inner, brand) {
+  const b = brand || {};
+  const mono = (b.shortName || b.name || 'Q').slice(0, 2).toUpperCase();
+  return `<div class="share-shell">
+    <header class="share-top">
+      <a class="share-brand" href="#/">
+        ${b.logo ? `<img src="${esc(b.logo)}" alt="" />` : `<span class="share-mono">${esc(mono)}</span>`}
+        <span><b>${esc(b.name || 'QuickDoc tools')}</b><small>${icon('shield')} Private shared copy</small></span>
+      </a>
+      <a class="btn mini ghost" href="#/">Open QuickDoc</a>
+    </header>
+    ${inner}
+  </div>`;
+}
+
+function sharePasswordView() {
+  return shareShell(`
+    <div class="share-gate">
+      <form class="share-gate-card" data-share-password-form>
+        ${mascotSvg('', 'This one is locked.')}
+        <span class="share-eyebrow">${icon('fingerprint')} Protected link</span>
+        <h1>Enter the password</h1>
+        <p class="hint">The sender protected this document. Ask them for the password, then open it here.</p>
+        <label class="field"><span>Password</span>
+          <input name="password" type="password" autocomplete="off" required autofocus aria-label="Link password" />
+        </label>
+        <button class="btn primary" type="submit">Unlock document</button>
+      </form>
+    </div>`);
+}
+
+function shareErrorView() {
+  const code = shareSession.error;
+  const copy = code === 'share_revoked' ? 'The sender revoked this link.'
+    : code === 'share_expired' ? 'This link has reached its expiry date.'
+    : code === 'share_not_found' ? 'This link does not exist any more.'
+    : code === 'network' ? 'The link service is unreachable right now.'
+    : 'This link could not be opened.';
+  return shareShell(`
+    <div class="share-gate">
+      <div class="share-gate-card">
+        ${mascotSvg('', 'Nothing here.')}
+        <span class="share-eyebrow">${icon('shield')} Link closed</span>
+        <h1>The link is not available</h1>
+        <p class="hint">${esc(copy)} Ask the sender for a fresh link.</p>
+        <a class="btn ghost" href="#/">Go to QuickDoc</a>
+      </div>
+    </div>`);
+}
+
+function timeAgo(iso) {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const mins = Math.round((Date.now() - then) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return mins + ' min ago';
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return hours + ' hr ago';
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'yesterday' : days + ' days ago';
+}
+
+function shareDocView(data) {
+  const snap = data.workspace || {};
+  const doc = data.doc || {};
+  const brand = snap.brand || {};
+  const person = (snap.team || [])[0] || {};
+  const share = data.share || {};
+  const fields = Array.isArray(doc.signatureFields) ? doc.signatureFields : [];
+  const signed = fields.filter((f) => f.signed && f.signature).length;
+  return shareShell(`
+    <div class="share-page">
+      <section class="share-sheet-col">
+        <div class="share-doc-head">
+          <span class="share-eyebrow">${icon('shield')} ${share.kind === 'sign' ? 'Signature requested' : 'View only'} · ${share.hasPassword ? 'Password protected' : 'Private link'}</span>
+          <h1>${esc(docTypeTitle(doc))}</h1>
+          <p>${esc(person.name || brand.name || '')}${doc.refNo ? ' · ' + esc(doc.refNo) : ''}</p>
+          ${share.message ? `<p class="share-message">${esc(share.message)}</p>` : ''}
+        </div>
+        <div class="preview share-preview" id="sharePreview">
+          <div class="doc-scale share-scale">${renderDocument(snap, doc)}</div>
+        </div>
+        <p class="share-note">${icon('fingerprint')} Comments and signatures on this page are sent to the sender. The document itself stays with them.</p>
+      </section>
+      <aside class="share-rail">
+        ${share.kind === 'sign' ? `
+        <div class="card share-card">
+          <div class="panel-title">${icon('signature')} Signatures <span class="pill">${signed}/${fields.length}</span></div>
+          <div class="share-sign-list">
+            ${fields.map((f) => `<div class="share-sign-row ${f.signed ? 'is-done' : ''}">
+              <span class="scr-copy"><b>${esc(f.label || 'Signature')}</b><small>${f.signed ? esc(f.signer || 'Signed') + ' · ' + esc(timeAgo(f.signedAt)) : 'Waiting for a signature'}</small></span>
+              ${f.signed ? `<span class="share-check">${icon('check')}</span>` : `<button class="btn mini primary" type="button" data-action="share-sign-field" data-field="${esc(f.id)}">${icon('pen')} Sign</button>`}
+            </div>`).join('')}
+          </div>
+          <p class="hint">Sign in the box, type your name and the sender sees it straight away.</p>
+        </div>` : ''}
+        <div class="card share-card">
+          <div class="panel-title">${icon('comment')} Comments <span class="pill">${data.comments.length}</span></div>
+          <form class="share-comment-form" data-share-comment-form>
+            <input name="author" value="${esc(shareSession.reviewer.name)}" placeholder="Your name" maxlength="80" required autocomplete="off" aria-label="Your name" />
+            <textarea name="body" rows="3" placeholder="Add a review comment or suggestion…" maxlength="4000" required aria-label="Comment"></textarea>
+            <button class="btn primary block-btn" type="submit">${icon('comment')} Add comment</button>
+          </form>
+          <div class="share-comments">
+            ${data.comments.length ? data.comments.map((c) => `<div class="share-comment">
+              <div class="sc-top"><b>${esc(c.author)}</b><small>${esc(timeAgo(c.at))}</small></div>
+              <p>${esc(c.body)}</p>
+              ${c.data && c.data.page ? `<span class="sc-page">Page ${(c.data.page || 0) + 1}</span>` : ''}
+            </div>`).join('') : '<p class="hint">No comments yet. Yours is the first.</p>'}
+          </div>
+        </div>
+        ${share.owner ? `
+        <div class="card share-card">
+          <div class="panel-title">${icon('fingerprint')} This is your link</div>
+          <p class="hint">You are viewing this as the sender. Guests and reviewers see the same copy without editing tools.</p>
+          <div class="share-owner-actions">
+            <button class="btn mini" type="button" data-action="share-copy" data-url="${esc(window.QDCollab ? QDCollab.urlFor(share.token) : '')}">${icon('copy')} Copy link</button>
+            ${doc.id && ws.docs.some((d) => d.id === doc.id) ? `<a class="btn mini primary" href="#/doc/${esc(doc.id)}">Open in editor</a>` : ''}
+            <button class="btn mini ghost danger" type="button" data-action="share-revoke-owner" data-token="${esc(share.token)}">${icon('trash')} Revoke</button>
+          </div>
+        </div>` : ''}
+      </aside>
+    </div>`, brand);
+}
+
+function copyShareText(text) {
+  const value = String(text || '');
+  if (!value) return;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(value).then(() => toast('Link copied.'), () => toast('Copy the link from the field instead.'));
+    return;
+  }
+  const input = document.createElement('input');
+  input.value = value;
+  document.body.appendChild(input);
+  input.select();
+  try { document.execCommand('copy'); toast('Link copied.'); } catch (err) { toast('Copy the link from the field instead.'); }
+  input.remove();
+}
+
+/* ---------------- signature pad ---------------- */
+function openSignaturePad(fieldId) {
+  const data = shareSession.data;
+  if (!data || !data.doc) return;
+  const field = (data.doc.signatureFields || []).find((f) => f.id === fieldId);
+  if (!field || field.signed) return;
+  const saved = shareSession.reviewer;
+  openModal(`
+    <div class="modal-head">
+      <h2>${icon('signature')} Sign “${esc(field.label || 'Signature')}”</h2>
+      <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body">
+      <label class="field"><span>Your full name</span>
+        <input id="signName" value="${esc(saved.name)}" placeholder="e.g. Asha Mehta" maxlength="120" autocomplete="name" />
+      </label>
+      <div class="sign-pad-wrap">
+        <canvas id="signPad" width="880" height="260" aria-label="Signature drawing area"></canvas>
+        <span class="sign-pad-rule">Sign above the line</span>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-action="sign-pad-clear">Clear</button>
+        <button class="btn ghost" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn primary" type="button" data-action="sign-pad-save" data-field="${esc(field.id)}">${icon('check')} Apply signature</button>
+      </div>
+    </div>`, 'modal-sign');
+  requestAnimationFrame(() => setupSignPad());
+}
+
+function setupSignPad() {
+  const canvas = $('#signPad');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(canvas.clientWidth * ratio) || 880;
+  canvas.height = Math.round(canvas.clientHeight * ratio) || 260;
+  ctx.scale(ratio, ratio);
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#18324a';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  let drawing = false;
+  let ink = false;
+  const point = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    drawing = true;
+    ink = true;
+    canvas.setPointerCapture(e.pointerId);
+    const p = point(e);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const p = point(e);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  });
+  const stop = () => { drawing = false; };
+  canvas.addEventListener('pointerup', stop);
+  canvas.addEventListener('pointerleave', stop);
+  canvas.addEventListener('pointercancel', stop);
+  canvas.dataset.inked = '0';
+  canvas.addEventListener('pointerup', () => { if (ink) canvas.dataset.inked = '1'; });
+}
+
+function signPadImage() {
+  const canvas = $('#signPad');
+  if (!canvas || canvas.dataset.inked !== '1') return '';
+  return canvas.toDataURL('image/png');
+}
+
+async function submitShareComment(form) {
+  const author = String((form.elements.author && form.elements.author.value) || '').trim() || 'Reviewer';
+  const body = String((form.elements.body && form.elements.body.value) || '').trim();
+  if (!body) return;
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    const res = await QDCollab.comment(shareSession.token, {
+      author, body, password: shareSession.password,
+    });
+    shareSession.data.comments = [...(shareSession.data.comments || []), res.comment];
+    shareSession.reviewer = { ...shareSession.reviewer, name: author };
+    QDCollab.rememberReviewer(author, shareSession.reviewer.email);
+    paintSharePage($('#app'));
+    toast('Comment sent.');
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = icon('comment') + ' Add comment'; }
+    toast(QDCollab.describe(err), 'bad');
+  }
+}
+
+async function submitSignature(fieldId) {  const name = String(($('#signName') || {}).value || '').trim();
+  const image = signPadImage();
+  if (!name) { toast('Add your name before applying the signature.', 'bad'); return; }
+  if (!image) { toast('Draw your signature in the box first.', 'bad'); return; }
+  const btn = $('[data-action="sign-pad-save"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Signing…'; }
+  try {
+    const result = await QDCollab.sign(shareSession.token, {
+      fieldId, signer: name, signature: image, password: shareSession.password,
+    });
+    const fields = shareSession.data.doc.signatureFields || [];
+    shareSession.data.doc.signatureFields = fields.map((f) => (f.id === fieldId ? result.field : f));
+    shareSession.data.signatures = [...(shareSession.data.signatures || []), result.signature];
+    shareSession.reviewer = { ...shareSession.reviewer, name };
+    QDCollab.rememberReviewer(name, shareSession.reviewer.email);
+    closeModal();
+    paintSharePage($('#app'));
+    toast('Signature applied.');
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Apply signature'; }
+    toast(err && err.code === 'already_signed' ? 'That field was already signed.' : QDCollab.describe(err), 'bad');
+  }
+}
+
+function clearSignPad() {
+  const canvas = $('#signPad');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+  canvas.dataset.inked = '0';
+}
+
+/* ---------------- editor: share link modal ---------------- */
+function openShareModal(preferredKind) {
+  const doc = activeDoc();
+  if (!doc) return;
+  const existing = doc.share;
+  if (existing && existing.token) {
+    const link = QDCollab.urlFor(existing.token);
+    const qr = QDCollab.qrDataUrl(link, 5, 2);
+    openModal(`
+      <div class="modal-head">
+        <h2>${icon('fingerprint')} Private link</h2>
+        <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+      </div>
+      <div class="modal-body share-modal-body">
+        <div class="share-ready">
+          <span class="share-ready-badge">${icon('check')} ${existing.kind === 'sign' ? 'Signature requested' : 'View only'}</span>
+          <p class="hint">Anyone with this link${existing.password ? ' and the password' : ''} can open a read-only copy. It expires ${existing.expiresAt ? new Date(existing.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'in 30 days'}.</p>
+          <div class="share-link-row">
+            <input readonly value="${esc(link)}" aria-label="Share link" onclick="this.select()" />
+            <button class="btn mini primary" type="button" data-action="share-copy-doc">${icon('copy')} Copy</button>
+          </div>
+          <div class="share-ready-grid">
+            ${qr ? `<img class="share-qr" src="${esc(qr)}" alt="QR code for the link" />` : ''}
+            <div class="share-ready-copy">
+              <b>Scan to open the same copy</b>
+              <p>Print the QR or send the link. Reviewers can comment${existing.kind === 'sign' ? ' and sign' : ''} without an account.</p>
+              <a class="btn mini ghost" href="#/share/${esc(existing.token)}" target="_blank" rel="noopener">Preview as reviewer →</a>
+            </div>
+          </div>
+          ${doc.share.message ? `<p class="hint">Message: ${esc(doc.share.message)}</p>` : ''}
+          <div class="modal-actions">
+            <button class="btn ghost danger" type="button" data-action="share-revoke-doc">${icon('trash')} Revoke link</button>
+            <button class="btn ghost" type="button" data-action="close-modal">Done</button>
+          </div>
+        </div>
+      </div>`, 'modal-share');
+    return;
+  }
+  const hasSign = (doc.signatureFields || []).length > 0;
+  const kind = preferredKind === 'sign' && hasSign ? 'sign' : 'view';
+  openModal(`
+    <div class="modal-head">
+      <h2>${icon('fingerprint')} Share a private copy</h2>
+      <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body" id="shareModal" data-kind="${kind}">
+      <p class="hint">The link opens a read-only copy of this document. Nothing is sent until you create the link.</p>
+      <div class="share-kind-pick">
+        <button class="share-kind-btn ${kind === 'view' ? 'on' : ''}" type="button" data-action="share-choose-kind" data-kind="view" aria-pressed="${kind === 'view'}">
+          ${icon('docs')}<b>View only</b><small>Reviewers read and comment</small>
+        </button>
+        <button class="share-kind-btn ${kind === 'sign' ? 'on' : ''}" type="button" data-action="share-choose-kind" data-kind="sign" aria-pressed="${kind === 'sign'}" ${hasSign ? '' : 'disabled'}>
+          ${icon('signature')}<b>Request signature</b><small>${hasSign ? 'They can sign the marked fields' : 'Add a signature field in the Sign tab first'}</small>
+        </button>
+      </div>
+      <div class="grid2">
+        <label class="field"><span>Password (optional)</span>
+          <input id="sharePassword" type="text" placeholder="Leave blank for a private link" autocomplete="off" maxlength="120" />
+        </label>
+        <label class="field"><span>Expires</span>
+          <input value="30 days after creation" readonly />
+        </label>
+        <label class="field span2"><span>Message for the reviewer (optional)</span>
+          <textarea id="shareMessage" rows="2" maxlength="600" placeholder="e.g. Please check the dates and sign by Friday."></textarea>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn primary" type="button" data-action="share-create">${icon('copy')} Create link</button>
+      </div>
+    </div>`, 'modal-share');
+}
+
+async function createDocShare(btn) {
+  const doc = activeDoc();
+  const modal = $('#shareModal');
+  if (!doc || !modal) return;
+  const kind = modal.dataset.kind === 'sign' ? 'sign' : 'view';
+  if (kind === 'sign' && !(doc.signatureFields || []).length) {
+    toast('Add a signature field first.', 'bad');
+    return;
+  }
+  const password = String(($('#sharePassword') || {}).value || '');
+  const message = String(($('#shareMessage') || {}).value || '');
+  btn.disabled = true;
+  btn.textContent = 'Creating link…';
+  try {
+    const res = await QDCollab.createShare({ doc, ws, kind, password, message });
+    doc.share = {
+      token: res.token,
+      kind,
+      password: Boolean(password),
+      message,
+      createdAt: res.createdAt,
+      expiresAt: res.expiresAt,
+    };
+    scheduleSave();
+    openShareModal(kind);
+    toast('Private link ready.');
+  } catch (err) {
+    btn.disabled = false;
+    btn.innerHTML = icon('copy') + ' Create link';
+    toast(QDCollab && QDCollab.describe ? QDCollab.describe(err) : 'The link service is unavailable.', 'bad');
+  }
+}
+
+/* ---------------- editor: signature fields and notes ---------------- */
+function placeSignatureField(page, clientX, clientY) {
+  const doc = activeDoc();
+  if (!doc) { setSignMode(false); return; }
+  const rect = page.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const shift = parseFloat(page.style.getPropertyValue('--shift')) || 0;
+  const slip = page.querySelector('.slip');
+  const articleH = (slip && slip.offsetHeight) || page.offsetHeight || 1123;
+  const sheet = page.closest('.doc-scale');
+  const pageH = parseFloat((sheet && sheet.style.getPropertyValue('--page-h')) || '') || page.offsetHeight || 1123;
+  const x = clamp(((clientX - rect.left) / rect.width) * 100, 4, 90);
+  const yOnPage = clamp((clientY - rect.top) / rect.height, 0, 1);
+  const y = clamp(((shift + yOnPage * pageH) / articleH) * 100, 2, 96);
+  const label = String(($('#sigFieldLabel') || {}).value || 'Signature').trim() || 'Signature';
+  doc.signatureFields = doc.signatureFields || [];
+  doc.signatureFields.push({
+    id: uid('sig'), label: label.slice(0, 60),
+    x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: 26,
+    signed: false, signer: personOf(doc).name || '', signedAt: '', signature: '',
+  });
+  scheduleSave();
+  setSignMode(false);
+  render();
+  toast('Signature field placed.');
+}
+
+function setSignMode(on) {
+  signMode = !!on;
+  document.body.classList.toggle('signing', signMode);
+  const chip = $('#signChip');
+  if (chip) chip.hidden = !signMode;
+  $$('[data-action="sign-toggle"]').forEach((btn) => {
+    if (btn.closest('.sign-mode-chip')) return;
+    btn.classList.toggle('primary', signMode);
+    btn.classList.toggle('ghost', !signMode);
+    const small = btn.querySelector('small');
+    if (small) small.textContent = signMode ? 'Placing — click a page' : 'Click a page to place';
+  });
+}
+
+function toggleDocQr(doc) {
+  if (doc.qr && doc.qr.enabled) {
+    doc.qr = null;
+    toast('QR removed from the document.');
+    return;
+  }
+  const text = (doc.share && doc.share.token)
+    ? QDCollab.urlFor(doc.share.token)
+    : [ws.brand.website, doc.refNo, docTypeTitle(doc)].filter(Boolean).join(' · ') || 'QuickDoc document';
+  doc.qr = { enabled: true, caption: 'Scan to verify', text, dataUrl: QDCollab.qrDataUrl(text, 6, 2) };
+  toast('Verification QR added.');
+}
+
+function sideSign(doc) {
+  const fields = doc.signatureFields || [];
+  const signed = fields.filter((f) => f.signed).length;
+  return `
+    <div class="panel open-static">
+      <div class="panel-title">${icon('signature')} Signature fields <span class="pill">${fields.length}</span></div>
+      ${fields.length ? `<div class="side-placed">
+        ${fields.map((f) => `<div class="side-placed-row">
+          <span>${esc(f.label || 'Signature')}</span>
+          <small>${f.signed ? 'Signed · ' + esc(f.signer || '') : 'Waiting'}</small>
+          <button class="drop" type="button" data-action="sign-field-remove" data-id="${esc(f.id)}" title="Remove this field">✕</button>
+        </div>`).join('')}
+      </div>` : '<p class="hint">No fields yet. Add one, then click the page to place it.</p>'}
+      <label class="field"><span>Field label</span>
+        <input id="sigFieldLabel" placeholder="e.g. Employee signature" maxlength="60" autocomplete="off" />
+      </label>
+      <button class="btn ${signMode ? 'primary' : 'ghost'} block-btn" type="button" data-action="sign-toggle">${signMode ? 'Done placing' : 'Place a signature field'}</button>
+      <button class="btn primary block-btn" type="button" data-action="sign-field-request">${icon('mail')} Request a signature</button>
+      <p class="hint">${signed} of ${fields.length} signed. The reviewer signs on the shared page — no account needed.</p>
+    </div>
+    <div class="panel open-static">
+      <div class="panel-title">${icon('fingerprint')} Verified copy</div>
+      <p class="hint">Marks this document with a QR that points to ${doc.share && doc.share.token ? 'the private link' : 'your website and reference'}.</p>
+      <button class="btn ${doc.qr && doc.qr.enabled ? 'primary' : 'ghost'} block-btn" type="button" data-action="qr-toggle">${icon('qr')} ${doc.qr && doc.qr.enabled ? 'Remove verification QR' : 'Add verification QR'}</button>
+    </div>`;
+}
+
+function sideNotes(doc) {
+  const notes = doc.notes || [];
+  return `
+    <div class="panel open-static">
+      <div class="panel-title">${icon('comment')} Review notes <span class="pill">${notes.length}</span></div>
+      <div class="notes-compose">
+        <textarea id="noteInput" rows="3" maxlength="4000" placeholder="Note a change, a date to check, or a suggestion…" aria-label="New note"></textarea>
+        <button class="btn primary block-btn" type="button" data-action="notes-add">${icon('plus')} Add note</button>
+      </div>
+      <div class="notes-list">
+        ${notes.length ? notes.map((n) => `<div class="note-row">
+          <div class="nr-top"><b>${esc(n.author || 'You')}</b><small>${esc(timeAgo(n.at))}</small></div>
+          <p>${esc(n.body)}</p>
+          <button class="drop" type="button" data-action="note-delete" data-id="${esc(n.id)}" title="Delete note">✕</button>
+        </div>`).join('') : '<p class="hint">Notes stay with this document. Share the link to collect comments from someone else.</p>'}
+      </div>
+    </div>
+    <div class="panel open-static">
+      <div class="panel-title">${icon('qr')} Verification QR</div>
+      ${doc.qr && doc.qr.enabled ? `
+        <div class="qr-preview"><img src="${esc(doc.qr.dataUrl)}" alt="QR code" /><small>${esc(doc.qr.caption || 'Scan to verify')}</small></div>
+        <label class="field"><span>QR caption</span><input id="qrCaption" value="${esc(doc.qr.caption || '')}" maxlength="60" /></label>
+        <label class="field"><span>Encoded text or link</span><input id="qrText" value="${esc(doc.qr.text || '')}" maxlength="1200" /></label>
+        <div class="notes-actions">
+          <button class="btn mini" type="button" data-action="qr-copy">${icon('check')} Update</button>
+          <button class="btn mini ghost" type="button" data-action="qr-toggle">Remove</button>
+        </div>` : `
+        <p class="hint">Print a QR on the document so a reader can check the reference or open the private link.</p>
+        <button class="btn ghost block-btn" type="button" data-action="qr-toggle">${icon('qr')} Add verification QR</button>`}
+    </div>
+    ${doc.share && doc.share.token ? `
+    <div class="panel open-static">
+      <div class="panel-title">${icon('fingerprint')} Shared copy</div>
+      <p class="hint">${doc.share.kind === 'sign' ? 'Signature request' : 'View-only link'} · expires ${doc.share.expiresAt ? esc(new Date(doc.share.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : 'in 30 days'}</p>
+      <button class="btn ghost block-btn" type="button" data-action="share-doc">Manage link</button>
+    </div>` : ''}`;
+}
+
+/* ============================================================
+   Landing hub
+   ============================================================ */
+/* landing work showcase — each card cycles through the templates behind a service */
+const WORK_CARDS = [
+  {
+    title: 'Payroll',
+    copy: 'Monthly salary statements with five layouts — one payslip, or the whole roster in a single run.',
+    href: '#/new/payslip',
+    meta: 'Smart autofill · Batch run · Letterhead',
+    tint: 'a',
+    floats: ['rupee', 'clock'],
+    slides: [
+      { label: 'Payslip', sub: 'March 2026', iconName: 'rupee', kind: 'payslip', tag: 'A4' },
+      { label: 'Salary Certificate', sub: 'For a home loan', iconName: 'brand', kind: 'certificate', tag: 'A4' },
+      { label: 'Batch run', sub: '12 people · one ZIP', iconName: 'docs', kind: 'grid', tag: 'ZIP' },
+    ],
+  },
+  {
+    title: 'Employment letters',
+    copy: 'Joining, experience, relieving and termination letters on your letterhead, with the fields already filled.',
+    href: '#/new/experience',
+    meta: 'Smart autofill · Letterhead · One roster',
+    tint: 'b',
+    floats: ['mail', 'star'],
+    slides: [
+      { label: 'Joining Letter', sub: 'Offer & onboarding', iconName: 'mail', kind: 'letter', tag: 'A4' },
+      { label: 'Experience Letter', sub: 'Tenure & conduct', iconName: 'star', kind: 'letter', tag: 'A4' },
+      { label: 'Relieving Letter', sub: 'Exit & clearance', iconName: 'arrowRight', kind: 'letter', tag: 'A4' },
+    ],
+  },
+  {
+    title: 'Certificates',
+    copy: 'Employment, salary and academic certificates with a seal, signatories and your brand colours.',
+    href: '#/new/salaryCertificate',
+    meta: 'Letterhead · Seal · Accent colour',
+    tint: 'c',
+    floats: ['award', 'stamp'],
+    slides: [
+      { label: 'Employment Certificate', sub: 'Proof of standing', iconName: 'award', kind: 'certificate', tag: 'A4' },
+      { label: 'Degree Certificate', sub: 'Award with seal', iconName: 'award', kind: 'certificate', tag: 'A4' },
+      { label: 'Marksheet', sub: 'Exam results', iconName: 'grid2', kind: 'grid', tag: 'A4' },
+    ],
+  },
+  {
+    title: 'Invoices & billing',
+    copy: 'Tax invoices that configure themselves for GST, VAT or sales tax — numbered and reconciled for the region.',
+    href: '#/invoices',
+    meta: 'Region rules · Letterhead · Numbering',
+    tint: 'd',
+    floats: ['invoice', 'globe'],
+    slides: [
+      { label: 'Tax invoice', sub: 'GST · India', iconName: 'invoice', kind: 'invoice', tag: 'A4' },
+      { label: 'VAT invoice', sub: 'UK & Europe', iconName: 'invoice', kind: 'invoice', tag: 'A4' },
+      { label: 'Sales-tax invoice', sub: 'US & Canada', iconName: 'invoice', kind: 'invoice', tag: 'A4' },
+    ],
+  },
+  {
+    title: 'Scan & OCR',
+    copy: 'Photograph a page and pull the text out — straightened, cleaned and searchable, all in this tab.',
+    href: '#/scan',
+    meta: 'OCR · Annexure · Stays on device',
+    tint: 'e',
+    floats: ['scan', 'doc'],
+    slides: [
+      { label: 'Phone photo', sub: 'Any angle', iconName: 'scan', kind: 'photo', tag: 'JPG' },
+      { label: 'Deskew & crop', sub: 'Clean edges', iconName: 'scan', kind: 'photo', tag: 'PNG' },
+      { label: 'Text pulled out', sub: 'Searchable PDF', iconName: 'doc', kind: 'text', tag: 'PDF' },
+    ],
+  },
+  {
+    title: 'File tools',
+    copy: 'Edit or scrub PDF metadata, apply AES-256 protection, or recover a password you own.',
+    href: '#/filetools',
+    meta: 'Metadata · AES-256 · Stays on device',
+    tint: 'f',
+    floats: ['shield', 'check'],
+    slides: [
+      { label: 'Metadata edit', sub: 'Title, author, dates', iconName: 'doc', kind: 'meta', tag: 'PDF' },
+      { label: 'AES-256 lock', sub: 'Bank-grade encryption', iconName: 'shield', kind: 'locked', tag: 'PDF' },
+      { label: 'Password recovery', sub: 'Your own file', iconName: 'shield', kind: 'locked', tag: 'PDF' },
+    ],
+  },
 ];
+
+function wkArt(kind) {
+  const rows = (n) => `<span class="wk-row"><i></i><b></b></span>`.repeat(n);
+  switch (kind) {
+    case 'letter':
+      return `<span class="wk-art wk-lines">${'<i></i>'.repeat(4)}<span class="wk-sign"></span></span>`;
+    case 'certificate':
+      return `<span class="wk-art wk-cert"><span class="wk-seal"></span><span class="wk-lines"><i></i><i></i></span><span class="wk-sign"></span></span>`;
+    case 'grid':
+      return `<span class="wk-art wk-grid">${'<span></span>'.repeat(9)}</span>`;
+    case 'invoice':
+      return `<span class="wk-art wk-rows"><span class="wk-rhead"></span>${rows(3)}<span class="wk-total"><i></i><b></b></span></span>`;
+    case 'payslip':
+      return `<span class="wk-art wk-rows">${rows(3)}<span class="wk-total"><i></i><b></b></span></span>`;
+    case 'photo':
+      return `<span class="wk-art wk-photo"><span class="wk-photo-in"></span><span class="wk-scanline"></span><span class="wk-beam"></span></span>`;
+    case 'text':
+      return `<span class="wk-art wk-lines wk-text">${'<i></i>'.repeat(4)}<b class="wk-mark"></b></span>`;
+    case 'meta':
+      return `<span class="wk-art wk-rows wk-meta">${rows(3)}</span>`;
+    case 'locked':
+      return `<span class="wk-art wk-locked">${icon('shield', 'wk-lock')}<span class="wk-lines"><i></i><i></i></span></span>`;
+    default:
+      return '';
+  }
+}
+
+function workCardHtml(card, i) {
+  return `
+  <a class="qd-work-card wk-tint-${card.tint}" href="${esc(card.href)}" data-reveal style="--i:${i};--phase:${(i * 0.37).toFixed(2)}s">
+    <div class="wk-stage" aria-hidden="true">
+      <span class="wk-blob"></span>
+      <span class="wk-float f1">${icon(card.floats[0])}</span>
+      <span class="wk-float f2">${icon(card.floats[1])}</span>
+      <div class="wk-slides">
+        ${card.slides.map((s, k) => `
+        <div class="wk-slide" style="--i:${k}">
+          <div class="wk-paper">
+            <span class="wk-head">
+              <span class="wk-ico">${icon(s.iconName)}</span>
+              <span class="wk-tag">${esc(s.tag)}</span>
+            </span>
+            <span class="wk-title"><b>${esc(s.label)}</b><small>${esc(s.sub)}</small></span>
+            ${wkArt(s.kind)}
+            <span class="wk-foot"><span class="wk-dot"></span><span class="wk-ready">Ready</span></span>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>
+    <div class="wk-body">
+      <h3>${esc(card.title)}</h3>
+      <p>${esc(card.copy)}</p>
+      <span class="wk-meta">${esc(card.meta)}</span>
+    </div>
+  </a>`;
+}
+
+function workCardsHtml() {
+  return `<div class="qd-work-grid">${WORK_CARDS.map(workCardHtml).join('')}</div>`;
+}
+
+/* the differentiators, folded into the how-it-works story instead of a separate products page */
+const SMART_LAYER = [
+  {
+    title: 'Fill it in',
+    icon: 'people',
+    caps: [
+      { icon: 'sparkle', name: 'Smart autofill', state: 'live', href: '#/team', copy: 'Names, addresses, company details and dates arrive from the roster and the saved brand the moment a template opens.' },
+      { icon: 'scan', name: 'Document scanner', state: 'live', href: '#/scan', copy: 'Photograph a page, straighten it, pull out the text and file it as an annexure.' },
+      { icon: 'sliders', name: 'Form builder', state: 'live', href: '#/documents', copy: 'Turn any template into a fillable form with inputs, checkboxes and required fields, then export it as a page.' },
+    ],
+  },
+  {
+    title: 'Run it at scale',
+    icon: 'layers',
+    caps: [
+      { icon: 'bolt', name: 'Bulk generation', state: 'live', href: '#/documents', copy: 'A whole roster for one month, or fifty letters from a spreadsheet — generated in one run.' },
+      { icon: 'brand', name: 'Reusable branding', state: 'live', href: '#/brand', copy: 'Logo, letterhead, signature, seal and accent colour apply themselves to every page.' },
+      { icon: 'grid2', name: 'QR codes', state: 'live', href: '#/documents', copy: 'Stamp invoices and certificates with a reference that scans back to the original.' },
+    ],
+  },
+  {
+    title: 'Protect and send',
+    icon: 'shield',
+    caps: [
+      { icon: 'shield', name: 'Password protection', state: 'live', href: '#/filetools', copy: 'AES-256 encryption with print and copy permissions, handled inside this browser.' },
+      { icon: 'stamp', name: 'E-signatures', state: 'live', href: '#/documents', copy: 'Drop signature fields, send the file and collect typed or drawn signatures.' },
+      { icon: 'copy', name: 'Document sharing', state: 'live', href: '#/documents', copy: 'Send a private link instead of an attachment, and revoke it when the deal closes.' },
+      { icon: 'mail', name: 'Comments', state: 'live', href: '#/documents', copy: 'Reviewers leave margin notes; you resolve them before the final print.' },
+    ],
+  },
+];
+
+function smartLayerHtml() {
+  return `<div class="qd-smart" data-reveal>
+    <div class="qd-smart-head">
+      <div>
+        <span class="qd-eyebrow">Beyond templates</span>
+        <h3>Everything a template editor makes you bolt on.</h3>
+      </div>
+      <p>Autofill, spreadsheet runs, your letterhead, scanning, private links and signatures are part of the same flow — not five separate subscriptions.</p>
+    </div>
+    <div class="qd-smart-grid">
+      ${SMART_LAYER.map((group) => `
+        <article class="qd-smart-col">
+          <span class="qd-smart-colhead"><i>${icon(group.icon)}</i>${esc(group.title)}</span>
+          <ul class="qd-caps">
+            ${group.caps.map((cap) => {
+              const inner = `<span class="qd-cap-ico">${icon(cap.icon)}</span>
+                <span class="qd-cap-copy"><b>${esc(cap.name)}<em class="qd-cap-${cap.state}">${cap.state === 'live' ? 'Live' : 'Next'}</em></b><p>${esc(cap.copy)}</p></span>
+                ${cap.state === 'live' ? '<span class="qd-cap-go">→</span>' : ''}`;
+              return cap.state === 'live'
+                ? `<li><a class="qd-cap" href="${esc(cap.href)}">${inner}</a></li>`
+                : `<li><div class="qd-cap is-next">${inner}</div></li>`;
+            }).join('')}
+          </ul>
+        </article>`).join('')}
+    </div>
+  </div>`;
+}
 
 function tickerHtml() {
   const types = window.TICKER_TYPES && window.TICKER_TYPES.length ? window.TICKER_TYPES : TYPE_ORDER.slice(0, 18);
   return types.map((t) => `<span class="qd-tick-chip">${typeIcon(t)}${esc(DOC_TYPES[t].label)}</span>`).join('');
 }
 
-function showcaseHtml() {
-  const demo = showcaseWorkspace();
-  return demo.docs.map((doc, i) => `
-    <figure class="qd-mock" data-tilt data-reveal style="--i:${i}">
-      <div class="qd-mock-frame" aria-hidden="true">
-        <div class="qd-mock-paper">${renderDocument(demo.ws, doc)}</div>
-      </div>
-      <figcaption><b>${esc(SHOWCASE[i].label)}</b><span>${esc(SHOWCASE[i].note)}</span></figcaption>
-    </figure>`).join('');
-}
-
-function topServicesHtml() {
-  const top = [
-    { type: 'payslip', iconName: 'rupee', title: 'Payslip', copy: 'Monthly salary statements with five layouts and a batch run for the whole roster.', meta: 'Payroll · batch ready' },
-    { type: 'experience', iconName: 'star', title: 'Experience letter', copy: 'Certify tenure, designation and conduct without retyping the letterhead.', meta: 'Employment letters' },
-    { type: 'salaryCertificate', iconName: 'award', title: 'Salary certificate', copy: 'Gross, net and annual CTC on letterhead, for loans, visas and rentals.', meta: 'Certificates' },
-    { href: '#/invoices', iconName: 'invoice', title: 'Invoices', copy: 'GST, VAT and sales-tax invoices that configure themselves for the region.', meta: 'Invoicing & books' },
-    { href: '#/scan', iconName: 'scan', title: 'Scan & OCR', copy: 'Clean up a phone photo and pull the text out, entirely in this tab.', meta: 'Capture' },
-    { href: '#/filetools', iconName: 'pdf', title: 'Metadata & protection', copy: 'Edit or clone PDF metadata, apply AES-256, or recover a password you own.', meta: 'PDF · PNG · security' },
-  ];
-  return top.map((s, i) => s.href
-    ? `<a class="svc-card tool" href="${s.href}" data-reveal style="--i:${i}">
-        <span class="svc-icon">${icon(s.iconName)}</span>
-        <h3>${esc(s.title)}</h3>
-        <p>${esc(s.copy)}</p>
-        <span class="svc-meta">${esc(s.meta)}</span>
-      </a>`
-    : `<button class="svc-card" data-action="new-doc" data-type="${s.type}" data-reveal style="--i:${i}">
-        <span class="svc-icon">${icon(s.iconName)}</span>
-        <h3>${esc(s.title)}</h3>
-        <p>${esc(s.copy)}</p>
-        <span class="svc-meta">${esc(s.meta)}</span>
-      </button>`).join('');
+function featuredSetsHtml() {
+  if (!window.GuideUI || typeof window.GuideUI.featured !== 'function') return '';
+  return window.GuideUI.featured(6).map((set, i) => `
+    <a class="qd-set-card" href="#/guide/${esc(set.service)}/${esc(set.id)}" data-reveal style="--i:${i}">
+      <span class="qd-set-thumb">${window.GuideUI.scene(set.id, { size: 'card', say: false })}</span>
+      <span class="qd-set-body">
+        <span class="qd-set-top">
+          <span class="qd-set-icon">${icon(set.icon)}</span>
+          <span class="qd-set-tag">${esc(set.serviceLabel)}</span>
+        </span>
+        <b>${esc(set.label)}</b>
+        <p>${esc(set.note)}</p>
+        <span class="qd-set-meta">${set.docs} document${set.docs === 1 ? '' : 's'}${set.targets ? ` · ${set.targets} destinations` : ''}</span>
+        <span class="qd-set-go">Start this set →</span>
+      </span>
+    </a>`).join('');
 }
 
 function serviceGroupsHtml() {
@@ -484,6 +1270,12 @@ function serviceGroupsHtml() {
   }).join('');
 }
 
+function hasSavedWork() {
+  if ((ws.docs || []).length || (ws.packs || []).length) return true;
+  if (window.Cloud && Cloud.state && Cloud.state.mode === 'user') return true;
+  return readSessions().some((session) => Number(session && session.docs) > 0);
+}
+
 function viewHome() {
   return `
   <div class="qd-home">
@@ -499,12 +1291,12 @@ function viewHome() {
       <div class="qd-hero-actions" data-reveal style="--i:3">
         <a class="btn primary qd-cta" href="#/services">Start a document</a>
         <a class="btn qd-cta" href="#/guide">Guided setup</a>
-        <a class="btn qd-cta" href="#/documents">Open my documents</a>
+        ${hasSavedWork() ? '<a class="btn qd-cta" href="#/documents">Open my documents</a>' : ''}
       </div>
       <div class="qd-assurance" data-reveal style="--i:4">
         <span><i class="qd-tick">✓</i> No account needed</span>
-        <span><i class="qd-tick">✓</i> Files stay in this tab</span>
-        <span><i class="qd-tick">✓</i> Autosaved to this browser</span>
+        <span><i class="qd-tick">✓</i> Every feature as a guest</span>
+        <span><i class="qd-tick">✓</i> Sync only if you want it</span>
       </div>
       <div class="qd-hero-pet" data-parallax="0.035">
         ${mascotSvg('pet-hero')}
@@ -514,25 +1306,6 @@ function viewHome() {
         <div class="qd-ticker-track">${tickerHtml()}${tickerHtml()}</div>
       </div>
       <div class="qd-scrollhint" aria-hidden="true"><i></i> Scroll to explore</div>
-    </section>
-
-    <section class="qd-section" aria-labelledby="showcase-title">
-      <div class="qd-section-head qd-center" data-reveal>
-        <span class="qd-eyebrow">What you can make</span>
-        <h2 id="showcase-title">Paperwork that already looks finished.</h2>
-        <p>These are real examples from the same templates: one roster, one letterhead, and the fields that matter already in place.</p>
-      </div>
-      <div class="qd-mock-grid">${showcaseHtml()}</div>
-    </section>
-
-    <section class="qd-section" aria-labelledby="top-services-title">
-      <div class="qd-section-head qd-center" data-reveal>
-        <span class="qd-eyebrow">Most used</span>
-        <h2 id="top-services-title">Start with the work that repeats.</h2>
-        <p>The services teams reach for first. The full catalogue — payroll, letters, certificates, academics, invoicing and file tools — is one page away.</p>
-      </div>
-      <div class="cards qd-top-grid" data-reveal>${topServicesHtml()}</div>
-      <div class="qd-more"><a class="qd-link" href="#/services">See every service →</a></div>
     </section>
 
     <section class="qd-section">
@@ -557,7 +1330,7 @@ function viewHome() {
           </div>
           <span class="qd-step-no">02</span>
           <h3>Pick a template</h3>
-          <p>Payroll, employment letters, certificates, academia and invoices — each with the fields that matter.</p>
+          <p>Payroll, employment letters, certificates, academia and invoices — already dressed in your letterhead.</p>
         </article>
         <article class="qd-step">
           <div class="qd-step-art qd-art-form">
@@ -566,7 +1339,7 @@ function viewHome() {
           </div>
           <span class="qd-step-no">03</span>
           <h3>Fill it once</h3>
-          <p>Amounts, dates and body copy are editable in place. The live A4 preview updates as you type.</p>
+          <p>Amounts, dates and body copy are editable in place. Smart autofill handles the rest and the A4 preview follows as you type.</p>
         </article>
         <article class="qd-step">
           <div class="qd-step-art qd-art-export">
@@ -575,21 +1348,98 @@ function viewHome() {
             <span class="qd-export-check">✓</span>
           </div>
           <span class="qd-step-no">04</span>
-          <h3>Print or download</h3>
-          <p>Print one, print the run, or take a self-contained HTML file with the metadata already inside.</p>
+          <h3>Generate the run</h3>
+          <p>Print one, generate the whole roster, or take a self-contained HTML file with the metadata and protection inside.</p>
+        </article>
+      </div>
+      ${smartLayerHtml()}
+    </section>
+
+    <section class="qd-section" aria-labelledby="work-title">
+      <div class="qd-section-head qd-center" data-reveal>
+        <span class="qd-eyebrow">What you can make</span>
+        <h2 id="work-title">Start with the work that repeats.</h2>
+        <p>Payslips, letters, certificates and invoices — each service carries its own ready templates, one roster and your letterhead. Pick a card and the fields are already in place.</p>
+      </div>
+      ${workCardsHtml()}
+      <div class="qd-more"><a class="qd-link" href="#/services">See every service →</a></div>
+    </section>
+
+    <section class="qd-section" aria-labelledby="featured-title">
+      <div class="qd-section-head qd-center" data-reveal>
+        <span class="qd-eyebrow">Guided sets</span>
+        <h2 id="featured-title">Don't start from a blank page.</h2>
+        <p>Pick a real situation — a student visa, a work move, a tax return. Pip lines up every letter, declaration and official form in order, built for your region and destination.</p>
+      </div>
+      <div class="qd-feature-grid">${featuredSetsHtml()}</div>
+      <div class="qd-more qd-feature-more">
+        <a class="qd-link" href="#/guide">Browse every guided set →</a>
+        <span class="qd-guest-note">Included in guest mode — no account needed.</span>
+      </div>
+    </section>
+
+    <section class="qd-section" aria-labelledby="balance-title">
+      <div class="qd-section-head qd-center" data-reveal>
+        <span class="qd-eyebrow">Free by default</span>
+        <h2 id="balance-title">Every feature, with or without an account.</h2>
+        <p>QuickDoc is login-free. Guest mode is the whole app; an account is only for carrying the same workspace to another device.</p>
+      </div>
+      <div class="qd-balance" data-reveal>
+        <article class="qd-plan is-primary">
+          <span class="qd-plan-tag">Guest</span>
+          <h3>Everything, no sign-up</h3>
+          <p>Start a set, edit documents, use the file bench and download — straight away.</p>
+          <ul>
+            <li>All templates and guided sets</li>
+            <li>Region and destination aware</li>
+            <li>Scan, invoices and PDF tools</li>
+            <li>Saved on this device</li>
+          </ul>
+          <a class="btn primary" href="#/services">Start as a guest</a>
+        </article>
+        <article class="qd-plan">
+          <span class="qd-plan-tag">Account · optional</span>
+          <h3>The same app, on every device</h3>
+          <p>Useful for a company or anyone working from more than one laptop or phone.</p>
+          <ul>
+            <li>Workspace syncs across devices</li>
+            <li>Sets and finished documents follow you</li>
+            <li>Sign in with a passkey or password</li>
+            <li>Guest work moves into the account</li>
+          </ul>
+          <a class="btn" href="#/login">Sign in to sync</a>
         </article>
       </div>
     </section>
 
-    <section class="qd-privacy qd-privacy-solo" data-reveal>
+    <section class="qd-privacy" data-reveal>
       <div class="qd-privacy-copy">
         <span class="qd-eyebrow">Privacy by design</span>
-        <h2>Your files never<br />leave this tab.</h2>
-        <p>QuickDoc is a static page. Documents are read into memory, changed in the browser and handed straight back as a download. There is no account and no server-side copy.</p>
+        <h2>Your documents,<br />your call.</h2>
+        <p>File tools run in this browser, including encryption. Guest work is saved on this device, and signing in later carries it into the account instead of starting over.</p>
         <div class="qd-privacy-points">
-          <div><span>01</span><b>No upload</b><p>PDF and PNG work happens locally, including encryption.</p></div>
-          <div><span>02</span><b>Session in the browser</b><p>The demo workspace lives in localStorage.</p></div>
-          <div><span>03</span><b>Nothing to delete</b><p>Clear the workspace and the session is gone with it.</p></div>
+          <div><span>01</span><b>No uploads for file tools</b><p>PDF and PNG work happens locally, including AES-256 protection.</p></div>
+          <div><span>02</span><b>Guest by default</b><p>No account, no email — every feature is available from the first click.</p></div>
+          <div><span>03</span><b>Sign in only to sync</b><p>An account carries this workspace to another device. Nothing else changes.</p></div>
+        </div>
+      </div>
+      <div class="qd-privacy-art" aria-hidden="true">
+        <div class="qp-scene">
+          <span class="qp-ring qp-ring-a"></span>
+          <span class="qp-ring qp-ring-b"></span>
+          <span class="qp-paper">
+            <span class="qp-ph"><i></i><i></i><i></i></span>
+            <span class="qp-pl w90"></span>
+            <span class="qp-pl w70"></span>
+            <span class="qp-pl w90"></span>
+            <span class="qp-pl w60"></span>
+            <span class="qp-pl w80"></span>
+            <span class="qp-shield">${icon('shield')}</span>
+          </span>
+          <span class="qp-chip qp-chip-a"><i>${icon('shield')}</i>AES-256</span>
+          <span class="qp-chip qp-chip-b"><i>${icon('fingerprint')}</i>Guest by default</span>
+          <span class="qp-chip qp-chip-c"><i>${icon('home')}</i>Stays on this device</span>
+          <span class="qp-pip">${mascotSvg('', 'Files never leave this tab.')}</span>
         </div>
       </div>
     </section>
@@ -712,6 +1562,7 @@ function viewDocuments() {
       <div class="page-actions">
         <a class="btn" href="#/guide">Guided setup</a>
         <button class="btn" data-action="batch-payslips">Batch payslips</button>
+        <button class="btn" data-action="bulk-csv">${icon('docs')} From spreadsheet</button>
         <button class="btn primary" data-action="new-menu">New document</button>
       </div>
     </header>
@@ -868,7 +1719,67 @@ function prefillDates(doc) {
   });
 }
 
-const SIDE_TABS = [['docs', 'Docs', 'docs'], ['people', 'People', 'people'], ['stamp', 'Stamp', 'stamp']];
+/* ---------------- smart autofill ---------------- */
+const AUTOFILL_FIELD_MAP = {
+  reportingTo: 'reportingTo', workLocation: 'location', guardian: 'guardian',
+  bankName: 'bankName', bankAccount: 'bankAccount', ifsc: 'ifsc',
+  pan: 'pan', pfNo: 'pfNo', pfUan: 'pfUan', esiNo: 'esiNo',
+  email: 'email', phone: 'phone', address: 'address', code: 'code',
+};
+
+function autofillDoc(doc) {
+  if (!doc) return 0;
+  const person = personOf(doc) || {};
+  const brand = ws.brand || {};
+  const fields = doc.fields || (doc.fields = {});
+  const defs = typeDef(doc.type).fields || [];
+  let filled = 0;
+
+  const put = (key, value) => {
+    const next = String(value ?? '').trim();
+    if (!next) return;
+    if (String(fields[key] ?? '').trim()) return;
+    fields[key] = next;
+    filled++;
+  };
+
+  defs.forEach((f) => {
+    const personKey = AUTOFILL_FIELD_MAP[f.k];
+    if (personKey && person[personKey]) { put(f.k, person[personKey]); return; }
+    if (f.k === 'company' || f.k === 'companyName') { put(f.k, brand.name); return; }
+    if (f.k === 'companyAddress') { put(f.k, brand.address); return; }
+    if (f.k === 'signatory') { put(f.k, brand.signatoryName); return; }
+    if (f.k === 'institution') { put(f.k, brand.name); return; }
+    if (f.type === 'date') { put(f.k, todayISO()); return; }
+    if (f.def !== undefined) put(f.k, f.def);
+  });
+
+  if (!String(doc.subject || '').trim()) {
+    doc.subject = typeDef(doc.type).subject || '';
+    if (doc.subject) filled++;
+  }
+  if (!String(doc.place || '').trim() && brand.city) {
+    doc.place = brand.city;
+    filled++;
+  }
+  if (!String(doc.refNo || '').trim() && ws.prefs.autoRef) {
+    doc.refNo = suggestRef(ws, doc.type);
+    if (doc.refNo) filled++;
+  }
+  scheduleSave();
+  render();
+  if (filled) toast(`Autofilled ${filled} field${filled === 1 ? '' : 's'} from the roster and brand.`);
+  else toast('Everything on this document is already filled.');
+  return filled;
+}
+
+const SIDE_TABS = [
+  ['docs', 'Docs', 'docs'],
+  ['people', 'People', 'people'],
+  ['stamp', 'Stamp', 'stamp'],
+  ['sign', 'Sign', 'signature'],
+  ['notes', 'Notes', 'comment'],
+];
 
 function activeStamp() {
   return (ws.stamps || []).find((s) => s.id === ws.activeStampId) || null;
@@ -984,7 +1895,11 @@ function viewWorkspace(doc) {
           </button>`).join('')}
       </div>
       <div class="side-view">
-        ${sideTab === 'people' ? sidePeople(doc) : sideTab === 'stamp' ? sideStamp(doc) : sideDocs(doc)}
+        ${sideTab === 'people' ? sidePeople(doc)
+          : sideTab === 'stamp' ? sideStamp(doc)
+          : sideTab === 'sign' ? sideSign(doc)
+          : sideTab === 'notes' ? sideNotes(doc)
+          : sideDocs(doc)}
       </div>
       <div class="panel open-static side-checks">
         <div class="panel-title">Checks</div>
@@ -1004,8 +1919,13 @@ function viewWorkspace(doc) {
             ${icon('stamp')} <span>Stamping — click a page</span>
             <button type="button" data-action="stamp-mode-toggle">Done</button>
           </span>
+          <span class="sign-mode-chip" id="signChip" ${signMode ? '' : 'hidden'}>
+            ${icon('signature')} <span>Placing a signature field — click a page</span>
+            <button type="button" data-action="sign-toggle">Done</button>
+          </span>
           <span class="paper-chip" title="Paper format">${icon('doc')} ${esc(PAPERS[docPaper(doc)].label)}</span>
           <span class="paper-chip" id="previewPageCount" title="Pages"></span>
+          <button class="btn mini" data-action="share-doc">${icon('fingerprint')} Share</button>
           <button class="btn mini" data-action="print-doc" data-id="${doc.id}">${icon('print')} Print</button>
           <button class="btn mini primary" data-action="zip-doc" data-id="${doc.id}">${icon('download')} Download</button>
         </div>
@@ -1148,6 +2068,7 @@ function editorHtml(doc) {
         <p>${esc(t.desc)}</p>
       </div>
       <div class="editor-actions">
+        <button class="btn mini" data-action="autofill-doc" title="Fill empty fields from the roster and brand">${icon('sparkle')} <span>Autofill</span></button>
         <button class="btn mini" data-action="drawer" data-tab="people" title="People">${icon('people')} <span>People</span></button>
         <button class="btn mini" data-action="drawer" data-tab="documents" title="Documents">${icon('docs')} <span>Documents</span></button>
         <button class="btn mini" data-action="drawer" data-tab="brand" title="Branding">${icon('brand')} <span>Branding</span></button>
@@ -1192,6 +2113,7 @@ function editorHtml(doc) {
     `, { icon: 'doc', note: 'Who it is for, when it is issued and the sheet it prints on.' })}
 
     ${typeCards(doc, layout)}
+    ${fillableFieldsCard(doc)}
     ${annexureEditor(doc)}
     ${metadataEditor(doc)}
 
@@ -2177,6 +3099,14 @@ function onAppInput(e) {
 
   if (el.dataset.stampField) { onStampFieldInput(el); return; }
 
+  if (el.dataset.formValue) {
+    const doc = activeDoc();
+    if (!doc || !doc.form) return;
+    doc.form.values[el.dataset.formValue] = el.type === 'checkbox' ? (el.checked ? 'yes' : '') : el.value;
+    scheduleSave();
+    return;
+  }
+
   if (el.dataset.path) {
     const isNum = el.dataset.num === '1' || el.type === 'number';
     const value = isNum ? num(el.value) : el.value;
@@ -2209,7 +3139,70 @@ function onAppInput(e) {
 function onAppChange(e) {
   const el = e.target;
 
+  if (el.id === 'userRegionSelect' && window.QDCountry) { QDCountry.set(el.value); return; }
+  if (el.id === 'targetRegionSelect' && window.QDCountry) { QDCountry.setTarget(el.value); return; }
+
+  if (window.GuideUI && window.GuideUI.onChange(el)) return;
+
   if (el.dataset && el.dataset.stampField) { onStampFieldInput(el); return; }
+
+  if (el.id === 'bulkType') {
+    bulkState.type = DOC_TYPES[el.value] ? el.value : 'experience';
+    paintBulkModal();
+    return;
+  }
+
+  if (el.id === 'bulkFile' && el.files && el.files[0]) {
+    const file = el.files[0];
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rows = parseCsv(String(reader.result || ''));
+      if (rows.length < 2) {
+        toast('That file has no data rows. The first line should be the column headers.', 'bad');
+        return;
+      }
+      bulkState = {
+        headers: rows[0].map((h) => String(h).trim()),
+        rows: rows.slice(1).filter((r) => r.some((c) => String(c).trim())),
+        fileName: file.name || 'Spreadsheet',
+        type: bulkState.type,
+      };
+      paintBulkModal();
+    };
+    reader.readAsText(file);
+    return;
+  }
+
+  if (el.dataset.formTitle) {
+    const doc = activeDoc();
+    if (doc && doc.form) {
+      doc.form.title = String(el.value || '').trim().slice(0, 120) || 'Fillable form';
+      scheduleSave();
+    }
+    return;
+  }
+
+  if (el.dataset.formLabel) {
+    const doc = activeDoc();
+    const field = doc && doc.form && doc.form.fields.find((f) => f.id === el.dataset.formLabel);
+    if (field) {
+      field.label = String(el.value || '').trim().slice(0, 120) || 'Field';
+      scheduleSave();
+      render();
+    }
+    return;
+  }
+
+  if (el.dataset.formType) {
+    const doc = activeDoc();
+    const field = doc && doc.form && doc.form.fields.find((f) => f.id === el.dataset.formType);
+    if (field) {
+      field.type = FORM_TYPES.some(([v]) => v === el.value) ? el.value : 'text';
+      scheduleSave();
+      render();
+    }
+    return;
+  }
 
   if (el.id === 'tplSelect') {
     // template choice lives on the document
@@ -2268,6 +3261,11 @@ function onAppChange(e) {
 
 /* ---------------- buttons ---------------- */
 function onAppClick(e) {
+  if (signMode && e.target.closest('#preview .page')) {
+    e.preventDefault();
+    placeSignatureField(e.target.closest('#preview .page'), e.clientX, e.clientY);
+    return;
+  }
   if (stampMode && e.target.closest('#preview .page')) {
     e.preventDefault();
     placeStampOnPage(e.target.closest('#preview .page'), e.clientX, e.clientY);
@@ -2316,6 +3314,43 @@ function onAppClick(e) {
   }
 
   if (action === 'new-doc') { location.hash = '#/new/' + el.dataset.type; return; }
+  if (action === 'autofill-doc') { autofillDoc(activeDoc()); return; }
+  if (action === 'bulk-csv') { openBulkModal(); return; }
+  if (action === 'bulk-create') { createBulkDocs(el); return; }
+  if (action === 'bulk-reset') { bulkState = { headers: [], rows: [], fileName: '', type: bulkState.type || 'experience' }; paintBulkModal(); return; }
+  if (action === 'bulk-template') {
+    downloadBlob(new Blob([bulkTemplateCsv()], { type: 'text/csv;charset=utf-8' }), 'quickdoc-bulk-template.csv');
+    toast('Template downloaded — fill one row per person.');
+    return;
+  }
+  if (action === 'form-enable') { enableDocForm(activeDoc()); return; }
+  if (action === 'form-disable') {
+    const d = activeDoc();
+    if (!d) return;
+    if (!confirm('Remove the fillable fields from this document? The fields and answers are deleted.')) return;
+    d.form = null;
+    scheduleSave();
+    render();
+    return;
+  }
+  if (action === 'form-add-field') { addFormField(); return; }
+  if (action === 'form-remove-field') {
+    const d = activeDoc();
+    if (!d || !d.form) return;
+    d.form.fields = d.form.fields.filter((f) => f.id !== el.dataset.id);
+    delete d.form.values[el.dataset.id];
+    scheduleSave();
+    render();
+    return;
+  }
+  if (action === 'form-toggle-required') {
+    const d = activeDoc();
+    if (!d || !d.form) return;
+    const field = d.form.fields.find((f) => f.id === el.dataset.id);
+    if (field) { field.required = !field.required; scheduleSave(); render(); }
+    return;
+  }
+  if (action === 'form-export') { exportFillableForm(activeDoc()); return; }
   if (action === 'clear-doc-filters') {
     filterState = { q: '', type: 'all', emp: 'all' };
     render();
@@ -2361,7 +3396,7 @@ function onAppClick(e) {
   if (action === 'drawer') { openDrawer(el.dataset.tab); return; }
   if (action === 'drawer-close') { closeDrawer(); return; }
   if (action === 'side-tab') {
-    sideTab = el.dataset.tab === 'people' ? 'people' : el.dataset.tab === 'stamp' ? 'stamp' : 'docs';
+    sideTab = ['people', 'stamp', 'sign', 'notes'].includes(el.dataset.tab) ? el.dataset.tab : 'docs';
     render();
     return;
   }
@@ -2370,6 +3405,7 @@ function onAppClick(e) {
   if (action === 'stamp-create') { createStampFromDraft(); return; }
   if (action === 'stamp-delete') { deleteStamp(el.dataset.id); return; }
   if (action === 'stamp-mode-toggle') { setStampMode(!stampMode); return; }
+  if (action === 'sign-toggle') { setSignMode(!signMode); return; }
   if (action === 'stamp-remove') { removeStampPlacement(el.dataset.id); return; }
   if (action === 'stamp-clear') {
     if (confirm('Remove every stamp placed on this document?')) clearStampPlacements();
@@ -2377,6 +3413,101 @@ function onAppClick(e) {
   }
   if (action === 'doc-switcher') { openDocSwitcher(); return; }
   if (action === 'close-switcher') { closeDocSwitcher(); return; }
+  if (action === 'share-copy') { copyShareText(el.dataset.url); return; }
+  if (action === 'share-sign-field') { openSignaturePad(el.dataset.field); return; }
+  if (action === 'sign-pad-clear') { clearSignPad(); return; }
+  if (action === 'sign-pad-save') { submitSignature(el.dataset.field); return; }
+  if (action === 'share-revoke-owner') {
+    if (!confirm('Revoke this link? Anyone holding it will be locked out straight away.')) return;
+    QDCollab.revoke(el.dataset.token).then(() => {
+      toast('Link revoked.');
+      loadSharePage(shareSession.token);
+    }).catch((err) => toast(QDCollab.describe(err), 'bad'));
+    return;
+  }
+  if (action === 'share-doc') { openShareModal(); return; }
+  if (action === 'share-create') { createDocShare(el); return; }
+  if (action === 'share-copy-doc') {
+    const doc = activeDoc();
+    if (doc && doc.share) copyShareText(QDCollab.urlFor(doc.share.token));
+    return;
+  }
+  if (action === 'share-revoke-doc') {
+    const doc = activeDoc();
+    if (!doc || !doc.share) return;
+    if (!confirm('Revoke this link? Anyone holding it will be locked out straight away.')) return;
+    QDCollab.revoke(doc.share.token).then(() => {
+      doc.share = null;
+      scheduleSave();
+      closeModal();
+      toast('Link revoked.');
+    }).catch((err) => toast(QDCollab.describe(err), 'bad'));
+    return;
+  }
+  if (action === 'share-choose-kind') {
+    const kind = el.dataset.kind === 'sign' ? 'sign' : 'view';
+    $$('.share-kind-btn').forEach((b) => {
+      const on = b.dataset.kind === kind;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const modal = $('#shareModal');
+    if (modal) modal.dataset.kind = kind;
+    return;
+  }
+  if (action === 'sign-field-remove') {
+    const doc = activeDoc();
+    if (!doc) return;
+    doc.signatureFields = (doc.signatureFields || []).filter((f) => f.id !== el.dataset.id);
+    scheduleSave();
+    render();
+    return;
+  }
+  if (action === 'sign-field-request') { openShareModal('sign'); return; }
+  if (action === 'notes-add') {
+    const doc = activeDoc();
+    const input = $('#noteInput');
+    if (!doc || !input) return;
+    const body = String(input.value || '').trim();
+    if (!body) { toast('Write a note first.', 'bad'); return; }
+    doc.notes = doc.notes || [];
+    doc.notes.unshift({ id: uid('note'), author: 'You', body: body.slice(0, 4000), page: 0, at: new Date().toISOString() });
+    input.value = '';
+    scheduleSave();
+    const view = $('.side-view');
+    if (view && sideTab === 'notes') view.innerHTML = sideNotes(doc);
+    toast('Note added.');
+    return;
+  }
+  if (action === 'note-delete') {
+    const doc = activeDoc();
+    if (!doc) return;
+    doc.notes = (doc.notes || []).filter((n) => n.id !== el.dataset.id);
+    scheduleSave();
+    render();
+    return;
+  }
+  if (action === 'qr-toggle') {
+    const doc = activeDoc();
+    if (!doc) return;
+    toggleDocQr(doc);
+    scheduleSave();
+    refreshPreview();
+    const view = $('.side-view');
+    if (view && sideTab === 'notes') view.innerHTML = sideNotes(doc);
+    return;
+  }
+  if (action === 'qr-copy') {
+    const doc = activeDoc();
+    const input = $('#qrText');
+    if (doc && input) {
+      doc.qr = { ...(doc.qr || {}), enabled: true, caption: String(($('#qrCaption') || {}).value || 'Scan to verify').slice(0, 60), text: input.value.slice(0, 1200) };
+      scheduleSave();
+      refreshPreview();
+      toast('QR updated.');
+    }
+    return;
+  }
   if (action === 'zoom-in') { stepPreviewZoom(0.1); return; }
   if (action === 'zoom-out') { stepPreviewZoom(-0.1); return; }
   if (action === 'zoom-reset') { resetPreviewZoom(); return; }
@@ -2704,6 +3835,413 @@ function openBatchModal() {
     toast(`Created ${created} payslip${created === 1 ? '' : 's'}${skipped ? `, skipped ${skipped} existing` : ''}.`);
   });
 }
+
+/* ============================================================
+   Bulk generation from a spreadsheet
+   ============================================================ */
+let bulkState = { headers: [], rows: [], fileName: '', type: 'experience' };
+
+const BULK_ALIASES = {
+  name: ['name', 'employee', 'employeename', 'fullname', 'person', 'staffname'],
+  code: ['code', 'empcode', 'employeecode', 'staffcode', 'employeeid'],
+  designation: ['designation', 'role', 'title', 'jobtitle', 'position'],
+  department: ['department', 'dept', 'division', 'team'],
+  doj: ['doj', 'dateofjoining', 'joiningdate', 'joining', 'startdate', 'dateofemployment'],
+  dol: ['dol', 'lastworkingday', 'lastday', 'exitdate', 'enddate', 'dateofleaving', 'leavingdate'],
+  location: ['location', 'worklocation', 'city', 'office', 'base', 'branch'],
+  email: ['email', 'emailid', 'mail', 'emailaddress'],
+  phone: ['phone', 'mobile', 'phonenumber', 'contact', 'mobileno'],
+  guardian: ['guardian', 'parent', 'parentguardian', 'fathername', 'guardianname'],
+  reportingTo: ['reportingto', 'manager', 'reportsto', 'supervisor'],
+  ctc: ['ctc', 'annualctc', 'salary', 'annualsalary'],
+  probation: ['probation', 'probationperiod'],
+  pan: ['pan', 'panno', 'pannumber'],
+  bankName: ['bankname', 'bank'],
+  bankAccount: ['bankaccount', 'accountnumber', 'accountno', 'acno'],
+  ifsc: ['ifsc', 'ifsccode'],
+  address: ['address', 'postaladdress', 'residentialaddress'],
+};
+const BULK_DOC_DATE = ['date', 'documentdate', 'issuedate', 'dateofissue'];
+const BULK_PERSON_KEYS = ['code', 'designation', 'department', 'doj', 'dol', 'location', 'email', 'phone', 'guardian', 'reportingTo', 'pan', 'bankName', 'bankAccount', 'ifsc', 'address'];
+
+const normHeader = (h) => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+function parseCsv(text) {
+  const src = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const head = src.split('\n')[0] || '';
+  const counts = [
+    [',', (head.match(/,/g) || []).length],
+    [';', (head.match(/;/g) || []).length],
+    ['\t', (head.match(/\t/g) || []).length],
+  ].sort((a, b) => b[1] - a[1]);
+  const delim = counts[0][1] > 0 ? counts[0][0] : ',';
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { cell += '"'; i++; }
+        else quoted = false;
+      } else cell += ch;
+      continue;
+    }
+    if (ch === '"') { quoted = true; continue; }
+    if (ch === delim) { row.push(cell); cell = ''; continue; }
+    if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; continue; }
+    cell += ch;
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => String(c).trim()));
+}
+
+function bulkColumnKey(header, type) {
+  const n = normHeader(header);
+  for (const [key, list] of Object.entries(BULK_ALIASES)) {
+    if (!list.includes(n)) continue;
+    /* some roster-style headers are also template fields — fill both where possible */
+    if ((key === 'ctc' || key === 'probation') && (typeDef(type).fields || []).some((f) => f.k === key)) return { kind: 'field', key };
+    return { kind: 'person', key };
+  }
+  if (BULK_DOC_DATE.includes(n)) return { kind: 'doc', key: 'date' };
+  const def = (typeDef(type).fields || []).find((f) => normHeader(f.k) === n || normHeader(f.label) === n);
+  return def ? { kind: 'field', key: def.k } : null;
+}
+
+function bulkDocFieldKey(col, type) {
+  if (!col) return '';
+  const defs = typeDef(type).fields || [];
+  if (col.kind === 'field') return col.key;
+  if (col.kind !== 'person') return '';
+  if (defs.some((f) => f.k === col.key)) return col.key;
+  if (col.key === 'location' && defs.some((f) => f.k === 'workLocation')) return 'workLocation';
+  const mapped = Object.keys(AUTOFILL_FIELD_MAP).find((k) => AUTOFILL_FIELD_MAP[k] === col.key);
+  return mapped && defs.some((f) => f.k === mapped) ? mapped : '';
+}
+
+function bulkColumnLabel(col) {
+  if (!col) return 'Ignored';
+  if (col.kind === 'person') {
+    const mappedKey = bulkDocFieldKey(col, bulkState.type);
+    if (mappedKey && mappedKey !== col.key) {
+      const mappedDef = (typeDef(bulkState.type).fields || []).find((f) => f.k === mappedKey);
+      if (mappedDef) return mappedDef.label;
+    }
+    const names = { name: 'Name', code: 'Employee code', designation: 'Designation', department: 'Department', doj: 'Date of joining', dol: 'Last working day', location: 'Location', email: 'Email', phone: 'Phone', guardian: 'Guardian', reportingTo: 'Reporting to', ctc: 'Annual CTC', probation: 'Probation', pan: 'PAN', bankName: 'Bank', bankAccount: 'Account number', ifsc: 'IFSC', address: 'Address' };
+    return names[col.key] || col.key;
+  }
+  if (col.kind === 'doc') return 'Document date';
+  const def = (typeDef(bulkState.type).fields || []).find((f) => f.k === col.key);
+  return def ? def.label : col.key;
+}
+
+function bulkNameIndex() {
+  const idx = bulkState.headers.findIndex((h) => {
+    const col = bulkColumnKey(h, bulkState.type);
+    return col && col.kind === 'person' && col.key === 'name';
+  });
+  return idx >= 0 ? idx : 0;
+}
+
+function openBulkModal() {
+  if (!bulkState.rows.length) bulkState = { headers: [], rows: [], fileName: '', type: bulkState.type || 'experience' };
+  paintBulkModal();
+}
+
+function paintBulkModal() {
+  const type = bulkState.type;
+  const hasRows = bulkState.rows.length > 0;
+  const map = bulkState.headers.map((h) => bulkColumnKey(h, type));
+  const nameIdx = bulkNameIndex();
+  const samples = bulkState.rows.slice(0, 5).map((r) => String(r[nameIdx] || '').trim()).filter(Boolean);
+  const mapped = map.filter(Boolean).length;
+  openModal(`
+    <div class="modal-head">
+      <div>
+        <h2>Generate from a spreadsheet</h2>
+        <p>One row per person. Names and roster details are matched or added, then a document is made for each person.</p>
+      </div>
+      <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body">
+      <div class="grid2 bulk-setup">
+        <label class="field"><span>Document type</span>
+          <select id="bulkType">
+            ${TYPE_ORDER.map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${esc(DOC_TYPES[t].label)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="field"><span>Spreadsheet (.csv)</span>
+          <input type="file" id="bulkFile" accept=".csv,.txt,text/csv" />
+        </label>
+      </div>
+      ${hasRows ? `
+        <div class="bulk-file-note">
+          <b>${esc(bulkState.fileName || 'Spreadsheet')}</b>
+          <span>${bulkState.rows.length} row${bulkState.rows.length === 1 ? '' : 's'} · ${mapped} of ${bulkState.headers.length} columns matched</span>
+        </div>
+        <div class="bulk-map">
+          ${bulkState.headers.map((h, i) => `<span class="bulk-map-chip ${map[i] ? '' : 'is-off'}">${esc(h || '—')} <b>${esc(bulkColumnLabel(map[i]))}</b></span>`).join('')}
+        </div>
+        <div class="bulk-people">
+          <span class="bulk-label">First rows</span>
+          <div class="bulk-names">${samples.map((n) => `<span>${esc(n)}</span>`).join('')}${bulkState.rows.length > samples.length ? `<span>+ ${bulkState.rows.length - samples.length} more</span>` : ''}</div>
+        </div>
+        <p class="hint">People already on the roster are reused. Anyone missing gets added. A person who already has this document is skipped.</p>
+      ` : `
+        <div class="bulk-drop">
+          ${icon('docs')}
+          <b>Choose a CSV exported from Excel, Sheets or Numbers</b>
+          <span>Columns like Name, Designation, Department, Date of joining, Location or Email are detected automatically.</span>
+          <button class="btn mini ghost" type="button" data-action="bulk-template">${icon('download')} Download a template</button>
+        </div>
+      `}
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-action="bulk-reset" ${hasRows ? '' : 'hidden'}>Clear</button>
+        <button class="btn" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn primary" type="button" data-action="bulk-create" ${hasRows ? '' : 'disabled'}>Generate ${hasRows ? bulkState.rows.length : ''} document${bulkState.rows.length === 1 ? '' : 's'}</button>
+      </div>
+    </div>`, 'bulk-modal');
+}
+
+function bulkTemplateCsv() {
+  const type = bulkState.type;
+  const headers = ['Name', 'Code', 'Designation', 'Department', 'Date of joining', 'Last working day', 'Location', 'Email', 'Phone', 'Reporting to'];
+  (typeDef(type).fields || []).forEach((f) => {
+    if (!BULK_PERSON_KEYS.includes(f.k) && !headers.some((h) => normHeader(h) === normHeader(f.k))) headers.push(f.label);
+  });
+  const sample = ['Asha Rao', 'EMP-014', 'Product Designer', 'Design', '2024-06-03', '', ws.brand.city || 'Mumbai', 'asha@example.com', '+91 98200 11223', 'Head of Design'];
+  const row = headers.map((h, i) => {
+    if (i < sample.length) return `"${String(sample[i]).replace(/"/g, '""')}"`;
+    return '""';
+  }).join(',');
+  return `${headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(',')}\n${row}\n`;
+}
+
+function createBulkDocs(btn) {
+  const type = bulkState.type;
+  if (!bulkState.rows.length) { toast('Choose a spreadsheet first.', 'bad'); return; }
+  const map = bulkState.headers.map((h) => bulkColumnKey(h, type));
+  const val = (row, key) => {
+    const i = map.findIndex((c) => c && c.kind === 'person' && c.key === key);
+    return i >= 0 ? String(row[i] || '').trim() : '';
+  };
+  const docDateIdx = map.findIndex((c) => c && c.kind === 'doc');
+  if (btn) btn.disabled = true;
+
+  const created = [];
+  let skipped = 0;
+  bulkState.rows.forEach((row) => {
+    const name = val(row, 'name');
+    if (!name) { skipped++; return; }
+    const code = val(row, 'code');
+    let person = ws.team.find((p) => (code && p.code && p.code.toLowerCase() === code.toLowerCase())
+      || (p.name && p.name.toLowerCase() === name.toLowerCase()));
+    if (!person) {
+      person = normalizePerson({ id: uid('emp'), name, code });
+      ws.team.push(person);
+    }
+    BULK_PERSON_KEYS.forEach((key) => {
+      const value = val(row, key);
+      if (value && !String(person[key] || '').trim()) person[key] = key === 'code' && person.code ? person.code : value;
+    });
+    if (ws.docs.some((d) => d.type === type && d.employeeId === person.id)) { skipped++; return; }
+
+    const doc = makeDoc(type, person.id);
+    doc.place = ws.brand.city || '';
+    if (ws.prefs.autoRef) doc.refNo = suggestRef(ws, type);
+    map.forEach((col, i) => {
+      const docKey = bulkDocFieldKey(col, type);
+      if (!docKey) return;
+      const raw = String(row[i] || '').trim();
+      if (!raw) return;
+      const def = (typeDef(type).fields || []).find((f) => f.k === docKey);
+      doc.fields[docKey] = def && def.type === 'number' ? num(raw) : raw;
+    });
+    if (docDateIdx >= 0) {
+      const iso = parseLooseDate(row[docDateIdx]);
+      if (iso) doc.date = iso;
+    }
+    prefillDates(doc);
+    ws.docs.push(doc);
+    created.push(doc);
+  });
+
+  scheduleSave();
+  closeModal();
+  selectedIds.clear();
+  bulkState = { headers: [], rows: [], fileName: '', type };
+  if (created.length === 1) location.hash = '#/doc/' + created[0].id;
+  else if (created.length) { location.hash = '#/documents'; render(); }
+  else render();
+  toast(created.length
+    ? `Created ${created.length} document${created.length === 1 ? '' : 's'}${skipped ? `, skipped ${skipped}` : ''}.`
+    : 'Nothing to create — those people already have this document.', created.length ? '' : 'bad');
+}
+
+function parseLooseDate(value) {
+  const s = String(value || '').trim();
+  if (!s) return '';
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/.exec(s);
+  if (m) {
+    let year = Number(m[3]);
+    if (year < 100) year += 2000;
+    return `${year}-${pad(m[2])}-${pad(m[1])}`;
+  }
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return '';
+}
+
+/* ============================================================
+   Fillable form builder
+   ============================================================ */
+const FORM_TYPES = [
+  ['text', 'Text'], ['date', 'Date'], ['email', 'Email'], ['number', 'Number'],
+  ['textarea', 'Paragraph'], ['checkbox', 'Checkbox'], ['signature', 'Signature'],
+];
+
+function enableDocForm(doc) {
+  if (!doc) return;
+  doc.form = normalizeDocForm({
+    title: `${docTypeTitle(doc)} details`,
+    fields: [
+      { id: uid('ff'), label: 'Full name', type: 'text', required: true },
+      { id: uid('ff'), label: 'Email', type: 'email' },
+      { id: uid('ff'), label: 'Date', type: 'date', required: true },
+      { id: uid('ff'), label: 'Signature', type: 'signature' },
+      { id: uid('ff'), label: 'I confirm the details are correct', type: 'checkbox', required: true },
+    ],
+    values: {},
+  });
+  scheduleSave();
+  render();
+  toast('Fillable fields added to the document.');
+}
+
+function addFormField() {
+  const doc = activeDoc();
+  if (!doc || !doc.form) return;
+  const input = $('#formNewLabel');
+  const label = String((input && input.value) || '').trim();
+  if (!label) {
+    toast('Give the field a label.', 'bad');
+    if (input) input.focus();
+    return;
+  }
+  doc.form.fields.push({
+    id: uid('ff'),
+    label: label.slice(0, 120),
+    type: (($('#formNewType') || {}).value) || 'text',
+    required: Boolean(($('#formNewRequired') || {}).checked),
+    help: '',
+    value: '',
+  });
+  scheduleSave();
+  render();
+  toast('Field added to the form.');
+}
+
+function formControlHtml(field, value) {
+  const label = `${esc(field.label)}${field.required ? ' <b class="req">*</b>' : ''}`;
+  const id = esc(field.id);
+  if (field.type === 'checkbox') {
+    return `<label class="check form-check"><input type="checkbox" data-form-value="${id}" ${value === 'yes' ? 'checked' : ''} /> <span>${label}</span></label>`;
+  }
+  if (field.type === 'signature') {
+    return `<div class="form-sig"><span>${label}</span><small>Signed on the shared page.</small></div>`;
+  }
+  if (field.type === 'textarea') {
+    return `<label class="field side-field"><span>${label}</span><textarea rows="2" data-form-value="${id}" placeholder="${esc(field.help || '')}">${esc(value)}</textarea></label>`;
+  }
+  const type = ['date', 'email', 'number'].includes(field.type) ? field.type : 'text';
+  return `<label class="field side-field"><span>${label}</span><input type="${type}" data-form-value="${id}" value="${esc(value)}" placeholder="${esc(field.help || '')}" /></label>`;
+}
+
+function fillableFieldsCard(doc) {
+  const form = doc.form;
+  if (!form) {
+    return edCard('Fillable fields', `
+      <p class="hint form-card-hint">Add extra inputs, dates, checkboxes and a signature line beside the document fields. They fill in right here and print with the document.</p>
+      <button class="btn ghost block-btn" type="button" data-action="form-enable">${icon('plus')} Add fillable fields</button>
+    `, { icon: 'sliders', note: 'Inputs that travel with this document.' });
+  }
+  const values = form.values || {};
+  return edCard('Fillable fields', `
+    <div class="grid2">
+      <label class="field span2"><span>Form heading</span><input data-form-title value="${esc(form.title || '')}" maxlength="120" placeholder="e.g. Applicant details" /></label>
+      ${form.fields.map((f) => formControlHtml(f, values[f.id] ?? f.value ?? '')).join('')}
+    </div>
+    <div class="form-add">
+      <div class="form-add-row">
+        <input id="formNewLabel" placeholder="New field — e.g. PAN number" maxlength="120" autocomplete="off" aria-label="New field label" />
+        <select id="formNewType" aria-label="Field type">
+          ${FORM_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+        </select>
+        <label class="check"><input type="checkbox" id="formNewRequired" /> <span>Required</span></label>
+        <button class="btn mini" type="button" data-action="form-add-field">${icon('plus')} Add</button>
+      </div>
+    </div>
+    <details class="form-builder">
+      <summary>Field settings</summary>
+      ${form.fields.map((f) => `
+        <div class="form-field-row">
+          <input data-form-label="${esc(f.id)}" value="${esc(f.label)}" maxlength="120" aria-label="Field label" />
+          <select data-form-type="${esc(f.id)}" aria-label="Field type">
+            ${FORM_TYPES.map(([v, l]) => `<option value="${v}" ${f.type === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <button class="btn mini ${f.required ? 'primary' : 'ghost'}" type="button" data-action="form-toggle-required" data-id="${esc(f.id)}" title="Toggle required">*</button>
+          <button class="drop" type="button" data-action="form-remove-field" data-id="${esc(f.id)}" title="Remove field">✕</button>
+        </div>`).join('')}
+    </details>
+    <div class="row-btns">
+      <button class="btn mini ghost" type="button" data-action="form-export">${icon('download')} Export form</button>
+      <button class="btn mini ghost" type="button" data-action="form-disable">Remove fields</button>
+    </div>
+  `, { icon: 'sliders', note: 'Answers stay with the document and print with it.' });
+}
+
+function exportFillableForm(doc) {
+  if (!doc || !doc.form) { toast('Add fillable fields first.', 'bad'); return; }
+  const form = doc.form;
+  const brand = ws.brand || {};
+  const valueOf = (f) => form.values[f.id] ?? f.value ?? '';
+  const control = (f) => {
+    const req = f.required ? ' <i>*</i>' : '';
+    if (f.type === 'checkbox') return `<label class="chk"><input type="checkbox" ${valueOf(f) === 'yes' ? 'checked' : ''}/> <span>${esc(f.label)}${req}</span></label>`;
+    if (f.type === 'signature') return `<div class="sig"><span>${esc(f.label)}</span><div class="line"></div></div>`;
+    if (f.type === 'textarea') return `<label class="row"><span class="lbl">${esc(f.label)}${req}</span><textarea rows="3">${esc(valueOf(f))}</textarea></label>`;
+    const type = ['date', 'email', 'number'].includes(f.type) ? f.type : 'text';
+    return `<label class="row"><span class="lbl">${esc(f.label)}${req}</span><input type="${type}" value="${esc(valueOf(f))}"/></label>`;
+  };
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${esc(form.title)} — ${esc(brand.name || 'QuickDoc')}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#16212e}
+.sheet{max-width:720px;margin:28px auto;background:#fff;padding:34px 38px 42px;border-radius:12px;box-shadow:0 12px 34px rgba(16,32,52,.12)}
+.head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:2px solid #14315c;padding-bottom:14px;margin-bottom:22px}
+.head h1{font-size:20px;margin:0 0 4px}.head p{margin:0;color:#65758a;font-size:12.5px}.head b{font-size:13px}
+.rows{display:grid;gap:14px}.row{display:grid;gap:6px}.lbl{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:#5b6c82}
+.lbl i{color:#c0392b;font-style:normal}
+input[type=text],input[type=date],input[type=email],input[type=number],textarea{width:100%;padding:9px 11px;border:1px solid #cfd9e4;border-radius:8px;font:inherit;background:#fbfcfe}
+textarea{resize:vertical}.chk{display:flex;gap:9px;align-items:center;padding:10px 12px;border:1px solid #dbe4ee;border-radius:9px;background:#f8fafc}
+.sig{margin-top:6px;padding:14px 0 2px}.sig span{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:#5b6c82}
+.sig .line{height:36px;border-bottom:1px solid #94a6ba;margin-top:10px}
+.foot{margin-top:26px;border-top:1px solid #e2e8f0;padding-top:12px;color:#7c8ca0;font-size:11.5px;display:flex;justify-content:space-between;gap:12px}
+@media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;border-radius:0}.print-btn{display:none}}
+.print-btn{position:fixed;right:22px;bottom:22px;padding:10px 18px;border:0;border-radius:20px;background:#14315c;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+</style></head>
+<body><main class="sheet">
+<div class="head"><div><h1>${esc(form.title)}</h1><p>${esc(docTypeTitle(doc))} · ${esc(doc.refNo || '')}</p></div><b>${esc(brand.name || '')}</b></div>
+<div class="rows">${form.fields.map(control).join('')}</div>
+<div class="foot"><span>${esc(brand.name || '')}${brand.website ? ' · ' + esc(brand.website) : ''}</span><span>${esc(doc.date ? fmtDate(doc.date) : '')}</span></div>
+</main><button class="print-btn" onclick="print()">Print</button></body></html>`;
+  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeName(`${form.title}-${personLabel(doc.employeeId)}`)}.html`);
+  toast('Fillable form exported as an HTML page.');}
 
 /* ============================================================
    Download dialog — format, paper finish and a live preview
@@ -3611,6 +5149,28 @@ function toggleRailGroup(el) {
 /* ============================================================
    Chrome + boot
    ============================================================ */
+function fillRegionSelect(select, list, value, blankLabel) {
+  if (!select) return;
+  select.innerHTML = (blankLabel ? `<option value="">${esc(blankLabel)}</option>` : '')
+    + list.map((region) => `<option value="${esc(region.code)}">${esc((region.flag ? region.flag + ' ' : '') + region.name)}</option>`).join('');
+  select.value = value || '';
+}
+
+function renderRegionPickers() {
+  if (!window.QDCountry) return;
+  const C = window.QDCountry;
+  const userSelect = $('#userRegionSelect');
+  const targetSelect = $('#targetRegionSelect');
+  fillRegionSelect(userSelect, C.countries(), C.get(), '');
+  fillRegionSelect(targetSelect, C.targets(), C.target(), '🌐 Any country');
+  const userFlag = $('#userRegionFlag');
+  const targetFlag = $('#targetRegionFlag');
+  if (userFlag) userFlag.textContent = C.meta().flag || '🌐';
+  if (targetFlag) targetFlag.textContent = C.targetMeta().flag || '🌐';
+  if (userSelect) userSelect.title = C.sourceNote();
+  if (targetSelect) targetSelect.title = C.targetNote();
+}
+
 function updateChrome() {
   document.documentElement.style.setProperty('--doc-accent', ws.brand.accent || '#14315c');
   document.title = ws.mode === 'individual'
@@ -3639,7 +5199,7 @@ function renderSessionChip() {
   set('userVisits', visits ? visits + (visits === 1 ? ' visit' : ' visits') : 'First visit');
 }
 
-/* the cloud module uses this to swap a VPS workspace back into the app */
+/* the cloud module uses this to swap an account workspace back into the app */
 window.QDCloudBridge = {
   snapshot: () => ws,
   adopt(data) {
@@ -3685,6 +5245,36 @@ function viewScan() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (window.QDCountry) {
+    const refreshRegions = (event) => {
+      renderRegionPickers();
+      const route = parseRoute();
+      if (route.view === 'home') {
+        const y = window.scrollY;
+        render();
+        window.scrollTo(0, y);
+        return;
+      }
+      if (!window.GuideUI || !window.GuideUI.handles(route.view)) return;
+      const manual = event.detail && event.detail.source === 'manual';
+      if (manual && route.journey && !window.GuideUI.journeyAvailable(route.service, route.journey)) {
+        navigate('#/guide/' + route.service);
+        return;
+      }
+      const y = window.scrollY;
+      render();
+      window.scrollTo(0, y);
+    };
+    window.addEventListener('qd:country', refreshRegions);
+    window.addEventListener('qd:target', refreshRegions);
+    QDCountry.boot().then(renderRegionPickers);
+  }
+  window.addEventListener('qd:cloud', () => {
+    if (parseRoute().view !== 'home') return;
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  });
   updateChrome();
   $('#saveState').textContent = 'Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   if (window.QDSession) QDSession.touch(parseRoute().view, 'Opened the workspace');
@@ -3696,6 +5286,19 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('change', onAppChange);
   document.addEventListener('click', onAppClick);
   document.addEventListener('submit', (e) => {
+    const shareForm = e.target.closest('[data-share-password-form]');
+    if (shareForm) {
+      e.preventDefault();
+      const password = String((shareForm.elements.password && shareForm.elements.password.value) || '');
+      loadSharePage(shareSession.token, password);
+      return;
+    }
+    const commentForm = e.target.closest('[data-share-comment-form]');
+    if (commentForm) {
+      e.preventDefault();
+      submitShareComment(commentForm);
+      return;
+    }
     const form = e.target.closest('[data-add-person-form]');
     if (!form) return;
     e.preventDefault();
@@ -3766,6 +5369,15 @@ document.addEventListener('DOMContentLoaded', () => {
     closeDrawer();
     closeDocSwitcher();
     if (stampMode) setStampMode(false);
+    if (signMode) setSignMode(false);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const target = e.target.closest && e.target.closest('[data-action="share-sign-field"]');
+    if (!target) return;
+    e.preventDefault();
+    openSignaturePad(target.dataset.field);
   });
 
   /* ---------------- demo session chip ---------------- */
@@ -3795,7 +5407,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const resetDemo = (e) => {
     if (e) e.preventDefault();
-    if (!confirm('Reset this workspace? Documents, sets, invoices and snapshots will be cleared and replaced with a fresh sample workspace. VPS copies are overwritten on the next save.')) return;
+    if (!confirm('Reset this workspace? Documents, sets, invoices and snapshots will be cleared and replaced with a fresh sample workspace. Your account copy is updated on the next save.')) return;
     if (window.QDSession) QDSession.reset();
     else {
       ['quickdoc-workspace-v1', 'quickdoc-invoicing-v1', 'quickdoc-sessions-v1', 'quickdoc-session-v1']

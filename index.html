@@ -4,50 +4,30 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>QuickDoc tools — Every document, made in minutes</title>
-<meta name="description" content="QuickDoc tools generates payslips, letters, certificates, region-aware invoices and guided immigration or travel document sets. Start as a guest, add a passkey when you want the same workspace on every device, and keep everything in sync on your own VPS." />
+<meta name="description" content="QuickDoc tools generates payslips, letters, certificates, region-aware invoices and guided immigration or travel document sets. Start as a guest, then add an account with a password or passkey when you want the same workspace on every device." />
 <meta name="author" content="QuickDoc tools" />
 <meta name="keywords" content="payslip generator, joining letter, relieving letter, experience letter, termination letter, salary certificate, marksheet, degree certificate, PDF metadata, PDF password" />
 <meta name="theme-color" content="#faf8f5" />
 <link rel="preconnect" href="https://rsms.me/" />
 <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-<link rel="stylesheet" href="styles.css?v=20261105n" />
-<link rel="stylesheet" href="theme.css?v=20261105n" />
-<link rel="stylesheet" href="effects.css?v=20261105n" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ff5a1f'/%3E%3Cpath d='M10 9h7.2a4.6 4.6 0 0 1 0 9.2H13v4.8h-3V9Zm3 2.6v4h4.1a1.9 1.9 0 0 0 0-4H13Z' fill='white'/%3E%3Ccircle cx='22.5' cy='22.5' r='2.2' fill='%23fff'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css?v=20261105v19" />
+<link rel="stylesheet" href="theme.css?v=20261105v19" />
+<link rel="stylesheet" href="effects.css?v=20261105v19" />
+<link rel="icon" type="image/png" href="favicon.png?v=20261105v19" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261105v19" />
 </head>
 <body>
 
 <div class="scroll-progress" id="scrollProgress" aria-hidden="true"><i></i></div>
 
-<header class="topbar">
-  <button class="rail-toggle" id="railToggle" type="button" aria-controls="appRail" aria-expanded="true" title="Show or hide the sidebar">
-    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
-    <span class="sr-only">Toggle sidebar</span>
-  </button>
-
-  <a class="brand" href="#/" data-nav="home">
-    <span class="mark" aria-hidden="true">Q</span>
-    <span class="brand-text">
-      <strong>QuickDoc<span> tools</span></strong>
-    </span>
-  </a>
-
-  <div class="tools">
-    <button class="account-btn" id="accountBtn" type="button" data-cloud-action="open-account" aria-haspopup="dialog" aria-label="Account and sync">
-      <span class="account-avatar" id="accountAvatar" aria-hidden="true">G</span>
-      <span class="account-copy">
-        <b id="accountName">Guest session</b>
-        <small id="accountState">Saved on this device</small>
-      </span>
-    </button>
-    <button class="btn primary new-doc-btn" data-action="new-menu" type="button">
-      <span aria-hidden="true">+</span> New document
-    </button>
-  </div>
-</header>
-
 <div class="shell" id="shell">
   <aside class="rail" id="appRail" aria-label="Workspace and tools">
+    <a class="brand rail-brand" href="#/" data-nav="home" aria-label="QuickDoc tools home">
+      <img class="mark" src="logo.png?v=20261105v19" alt="" width="34" height="34" aria-hidden="true" />
+      <span class="brand-text">
+        <strong>QuickDoc<span> tools</span></strong>
+      </span>
+    </a>
     <div class="rail-top">
       <span class="rail-eyebrow">Workspace</span>
       <button class="icon-btn rail-pin" type="button" data-action="rail-collapse" aria-label="Collapse sidebar" title="Collapse sidebar">
@@ -57,6 +37,22 @@
     <nav class="rail-nav" id="railNav"></nav>
     <div class="rail-pet-wrap" id="railPet"></div>
     <div class="rail-tools" aria-label="Workspace controls">
+      <div class="rail-regions" aria-label="Document regions">
+        <label class="rail-region">
+          <span class="rail-region-h">Your region</span>
+          <span class="rail-region-field">
+            <span class="rail-region-flag" id="userRegionFlag" aria-hidden="true">🇮🇳</span>
+            <select id="userRegionSelect" aria-label="Your region"></select>
+          </span>
+        </label>
+        <label class="rail-region">
+          <span class="rail-region-h">Target country</span>
+          <span class="rail-region-field">
+            <span class="rail-region-flag" id="targetRegionFlag" aria-hidden="true">🌐</span>
+            <select id="targetRegionSelect" aria-label="Target country for generated documents"></select>
+          </span>
+        </label>
+      </div>
       <div class="rt-row">
         <span class="save-state" id="saveState" title="Autosave state">Saved</span>
         <button class="btn icon-only" id="btnExport" type="button" title="Export the whole workspace as JSON" aria-label="Export workspace">
@@ -94,25 +90,46 @@
             <span id="userVisits">First visit</span>
           </div>
           <div class="user-menu-sep"></div>
-          <button type="button" role="menuitem" data-cloud-action="open-account">Account &amp; sync</button>
+          <button type="button" role="menuitem" data-cloud-action="open-account">Account</button>
           <a href="#/sessions" role="menuitem">Saved sessions</a>
           <a href="#/brand" role="menuitem">Branding &amp; letterhead</a>
           <a href="#/filetools" role="menuitem">File tools</a>
           <div class="user-menu-sep"></div>
           <button id="userReset" type="button" role="menuitem" class="user-menu-danger">Reset this workspace</button>
-          <p class="user-menu-note" id="userMenuNote">Guest workspace. Add a passkey to sync it to your VPS.</p>
+          <p class="user-menu-note" id="userMenuNote">Sign in to keep this workspace on every device.</p>
         </div>
       </div>
     </div>
   </aside>
 
   <div class="shell-main" id="shellMain">
+    <header class="topbar">
+      <button class="rail-toggle" id="railToggle" type="button" aria-controls="appRail" aria-expanded="true" title="Show or hide the sidebar">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+        <span class="sr-only">Toggle sidebar</span>
+      </button>
+      <a class="brand topbar-brand" href="#/" aria-label="QuickDoc tools home">
+        <img class="mark" src="logo.png?v=20261105v19" alt="" width="36" height="36" aria-hidden="true" />
+        <span class="brand-text"><strong>QuickDoc<span> tools</span></strong></span>
+      </a>
+      <div class="tools">
+        <a class="btn primary qd-login-btn" id="homeLoginBtn" href="#/login">Log in</a>
+        <button class="account-btn" id="accountBtn" type="button" data-cloud-action="open-account" aria-label="Account">
+          <span class="account-avatar" id="accountAvatar" aria-hidden="true">G</span>
+          <span class="account-copy">
+            <b id="accountName">Guest</b>
+            <small id="accountState">Sign in</small>
+          </span>
+        </button>
+      </div>
+    </header>
+
     <main id="app"></main>
 
     <footer class="site-footer" id="siteFooter">
       <div class="site-footer-inner">
         <div class="site-footer-brand">
-          <span class="mark small" aria-hidden="true">Q</span>
+          <img class="mark small" src="logo.png?v=20261105v19" alt="" width="32" height="32" aria-hidden="true" />
           <div>
             <strong>QuickDoc tools</strong>
             <p>Documents, invoices and file tools that run entirely in your browser.</p>
@@ -139,7 +156,7 @@
             <a href="#/">Home</a>
           </div>
         </nav>
-        <p class="site-footer-note">Guest sessions work immediately. Passkeys keep the same workspace on every device, stored in your own QuickDoc VPS. Sample names and documents are fictional.</p>
+        <p class="site-footer-note">Guest sessions work immediately. Create an account with a password or passkey to keep the same workspace on every device. Sample names and documents are fictional.</p>
       </div>
     </footer>
   </div>
@@ -149,25 +166,30 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="modalRoot"></div>
 
-<script src="icons.js?v=20261105n"></script>
-<script src="data.js?v=20261105n"></script>
-<script src="catalog.js?v=20261105n"></script>
-<script src="catalog-hr.js?v=20261105n"></script>
-<script src="catalog-business.js?v=20261105n"></script>
-<script src="catalog-legal.js?v=20261105n"></script>
-<script src="catalog-personal.js?v=20261105n"></script>
-<script src="official-forms.js?v=20261105n"></script>
-<script src="catalog-immigration.js?v=20261105n"></script>
-<script src="session.js?v=20261105n"></script>
-<script src="render.js?v=20261105n"></script>
-<script src="scan.js?v=20261105n"></script>
-<script src="motion.js?v=20261105n"></script>
-<script src="guide.js?v=20261105n"></script>
-<script src="cloud.js?v=20261105n"></script>
-<script src="app.js?v=20261105n"></script>
-<script src="invoice.js?v=20261105n"></script>
-<script src="invoice-ui.js?v=20261105n"></script>
-<script src="filetools.js?v=20261105n"></script>
-<script src="filetools-ui.js?v=20261105n"></script>
+<script src="icons.js?v=20261105v19"></script>
+<script src="data.js?v=20261105v19"></script>
+<script src="catalog.js?v=20261105v19"></script>
+<script src="catalog-hr.js?v=20261105v19"></script>
+<script src="catalog-business.js?v=20261105v19"></script>
+<script src="catalog-legal.js?v=20261105v19"></script>
+<script src="catalog-personal.js?v=20261105v19"></script>
+<script src="catalog-tax.js?v=20261105v19"></script>
+<script src="official-forms.js?v=20261105v19"></script>
+<script src="catalog-immigration.js?v=20261105v19"></script>
+<script src="session.js?v=20261105v19"></script>
+<script src="vendor/qrcode.js?v=20261105v19"></script>
+<script src="collab.js?v=20261105v19"></script>
+<script src="render.js?v=20261105v19"></script>
+<script src="scan.js?v=20261105v19"></script>
+<script src="motion.js?v=20261105v19"></script>
+<script src="country.js?v=20261105v19"></script>
+<script src="guide.js?v=20261105v19"></script>
+<script src="cloud.js?v=20261105v19"></script>
+<script src="auth-ui.js?v=20261105v19"></script>
+<script src="app.js?v=20261105v19"></script>
+<script src="invoice.js?v=20261105v19"></script>
+<script src="invoice-ui.js?v=20261105v19"></script>
+<script src="filetools.js?v=20261105v19"></script>
+<script src="filetools-ui.js?v=20261105v19"></script>
 </body>
 </html>

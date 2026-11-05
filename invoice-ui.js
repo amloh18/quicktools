@@ -30,6 +30,29 @@ const InvoiceUI = (function () {
     saveTimer = setTimeout(() => E.persist(), 300);
   }
 
+  /* The invoice default region follows the visitor's country until they
+     explicitly pick a different region on the settings screen. */
+  function countryCode() {
+    return window.QDCountry && typeof window.QDCountry.get === 'function'
+      ? String(window.QDCountry.get() || '').toUpperCase()
+      : '';
+  }
+
+  function ownRegion() {
+    const code = countryCode();
+    return code && E.REGIONS[code] ? E.region(code) : null;
+  }
+
+  function syncRegionFromCountry() {
+    const own = ownRegion();
+    if (!own) return false;
+    const s = store();
+    if (s.regionPinned || s.defaultRegion === own.id) return false;
+    s.defaultRegion = own.id;
+    E.persist();
+    return true;
+  }
+
   /* ============================================================
      Small builders
      ============================================================ */
@@ -76,6 +99,7 @@ const InvoiceUI = (function () {
 
   function mount(route, app) {
     currentRoute = route;
+    syncRegionFromCountry();
     const s = store();
     let html = '';
     if (route.view === 'invoices') html = viewList(s, 'invoice');
@@ -756,13 +780,14 @@ const InvoiceUI = (function () {
   function viewRegions(s) {
     const st = s.settings;
     const reg = E.region(s.defaultRegion);
+    const own = ownRegion();
     return `
     <div class="page wide">
       <header class="page-head">
         <div>
           <p class="kicker">Configuration</p>
           <h1>Tax &amp; issuer settings</h1>
-          <p class="lede">The details below print on every document. Choose a default region and the invoice form adapts automatically — GST split, VAT, sales tax, currency and numbering.</p>
+          <p class="lede">The details below print on every document. The default region follows your region automatically — the invoice form adapts with GST split, VAT, sales tax, currency and numbering.</p>
         </div>
         <div class="page-actions">
           <a class="btn ghost" href="#/">← Services</a>
@@ -822,15 +847,26 @@ const InvoiceUI = (function () {
         <div class="ipanel">
           <h3>Regions</h3>
           <p class="ihint">Pick the default. Each document can still override its own region.</p>
-          <div class="region-grid">
-            ${E.regionIds().map((id) => {
+          ${own ? `<div class="region-follow${s.regionPinned ? ' is-pinned' : ''}">
+            <span class="rf-dot" aria-hidden="true"></span>
+            <div class="rf-text">
+              <b>${s.regionPinned ? 'Your region is ' + esc(own.country) : 'Following your region — ' + esc(own.country)}</b>
+              <small>${s.regionPinned ? 'Pick a region below to change the default.' : 'The default region updates automatically. Pick another region to override it.'}</small>
+            </div>
+            ${s.regionPinned ? `<button class="btn mini ghost" data-inv-action="use-country">Follow my region</button>` : ''}
+          </div>` : ''}
+          <div class="region-scroll">
+            <div class="region-grid">
+              ${E.regionIds().map((id) => {
     const r = E.region(id);
-    return `<button class="region-card ${id === s.defaultRegion ? 'on' : ''}" data-inv-action="set-region" data-region="${id}">
-                <b>${esc(r.country)}</b>
-                <small>${esc(r.taxLabel)} · ${esc(r.currency)}</small>
-                <em>${r.defaultRate}% standard</em>
-              </button>`;
+    return `<button class="region-card ${id === s.defaultRegion ? 'on' : ''} ${id === (own && own.id) ? 'is-user' : ''}" data-inv-action="set-region" data-region="${id}">
+                  <b>${esc(r.country)}</b>
+                  <small>${esc(r.taxLabel)} · ${esc(r.currency)}</small>
+                  <em>${r.defaultRate}% standard</em>
+                  ${own && id === own.id ? '<span class="region-tag">Your region</span>' : ''}
+                </button>`;
   }).join('')}
+            </div>
           </div>
 
           <h4 class="sub">${esc(reg.country)} rules</h4>
@@ -1466,10 +1502,21 @@ const InvoiceUI = (function () {
       case 'filter-status': ui.status = el.dataset.value; mount(currentRoute, $('#app')); return;
       case 'set-region':
         s.defaultRegion = el.dataset.region;
+        s.regionPinned = true;
         E.persist();
         mount(currentRoute, $('#app'));
         toast(`Default region set to ${E.region(s.defaultRegion).country}.`);
         return;
+      case 'use-country': {
+        const own = ownRegion();
+        if (!own) return;
+        s.regionPinned = false;
+        s.defaultRegion = own.id;
+        E.persist();
+        mount(currentRoute, $('#app'));
+        toast(`Following your region — ${own.country}.`);
+        return;
+      }
       case 'print': if (inv) printInvoice(inv); return;
       case 'download': if (inv) downloadInvoice(inv); return;
       case 'renumber':
@@ -1752,6 +1799,11 @@ body.export .doc-scale{max-width:794px;margin:0 auto}
     document.addEventListener('input', onInput);
     document.addEventListener('change', onChange);
     document.addEventListener('click', onClick);
+    window.addEventListener('qd:country', () => {
+      if (!syncRegionFromCountry()) return;
+      if (currentRoute.view === 'regions') mount(currentRoute, $('#app'));
+    });
+    syncRegionFromCountry();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

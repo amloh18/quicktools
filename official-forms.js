@@ -7,6 +7,18 @@
 (function (root) {
   'use strict';
 
+  /* Destination portals that sit outside the main four. The guide ranks
+     links by matching the label against the target country, so each
+     label starts with the country name. */
+  const EXTRA_DESTINATION_PORTALS = [
+    { label: 'Germany — Make it in Germany', url: 'https://www.make-it-in-germany.com/en/' },
+    { label: 'Ireland — Irish Immigration Service', url: 'https://www.irishimmigration.ie/' },
+    { label: 'Netherlands — IND', url: 'https://ind.nl/en' },
+    { label: 'France — France-Visas', url: 'https://france-visas.gouv.fr/en/' },
+    { label: 'New Zealand — Immigration NZ', url: 'https://www.immigration.govt.nz/new-zealand-visas' },
+    { label: 'Europe — EU immigration portal', url: 'https://immigration-portal.ec.europa.eu/index_en' },
+  ];
+
   const FORMS = {
     'passport-in': {
       label: 'Passport application or renewal',
@@ -90,6 +102,7 @@
         { label: 'United States', url: 'https://ceac.state.gov/genniv/' },
         { label: 'Australia', url: 'https://immi.homeaffairs.gov.au/' },
         { label: 'Schengen', url: 'https://home-affairs.ec.europa.eu/policies/schengen-borders-and-visa/short-stay-visas-schengen_en' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'student-visa-application': {
@@ -105,6 +118,7 @@
         { label: 'USA F-1', url: 'https://travel.state.gov/content/travel/en/us-visas/study/student-visa.html' },
         { label: 'Australia Student 500', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/student-500' },
         { label: 'SEVIS I-901 fee', url: 'https://www.fmjfee.com/' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'work-permit-application': {
@@ -119,6 +133,7 @@
         { label: 'UK Skilled Worker', url: 'https://www.gov.uk/skilled-worker-visa' },
         { label: 'USA H-1B', url: 'https://www.uscis.gov/working-in-the-united-states/h-1b-specialty-occupations' },
         { label: 'Australia 482', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/temporary-skill-shortage-482' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'business-visa-application': {
@@ -133,6 +148,7 @@
         { label: 'Canada business visitors', url: 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/business-visitors.html' },
         { label: 'USA B-1', url: 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/business.html' },
         { label: 'Australia Visitor 600', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/visitor-600' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'family-visa-application': {
@@ -147,6 +163,7 @@
         { label: 'Canada family sponsorship', url: 'https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/family-sponsorship.html' },
         { label: 'USA family immigration', url: 'https://travel.state.gov/content/travel/en/us-visas/immigrate/family-immigration.html' },
         { label: 'Australia partner visa', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/partner-onshore' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'pr-application': {
@@ -162,6 +179,7 @@
         { label: 'USA green card', url: 'https://www.uscis.gov/green-card' },
         { label: 'Australia 189', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/skilled-independent-189' },
         { label: 'New Zealand SMC', url: 'https://www.immigration.govt.nz/new-zealand-visas/visas/visa/skilled-migrant-category-resident-visa' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'visa-extension': {
@@ -176,6 +194,7 @@
         { label: 'Canada extend stay', url: 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/extend-stay.html' },
         { label: 'USA extend stay', url: 'https://www.uscis.gov/visit-the-united-states/extend-your-stay' },
         { label: 'Australia visa listing', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing' },
+        ...EXTRA_DESTINATION_PORTALS,
       ],
     },
     'biometrics-appointment': {
@@ -203,6 +222,8 @@
         { label: 'US ESTA', url: 'https://esta.cbp.dhs.gov/' },
         { label: 'UK ETA', url: 'https://www.gov.uk/guidance/apply-for-an-electronic-travel-authorisation-eta' },
         { label: 'Australia ETA 601', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/electronic-travel-authority-601' },
+        { label: 'New Zealand NZeTA', url: 'https://www.immigration.govt.nz/nzeta' },
+        { label: 'Europe — ETIAS', url: 'https://travel-europe.europa.eu/etias_en' },
       ],
     },
     'medical-exam': {
@@ -273,6 +294,106 @@
         { label: 'Australia Visitor 600', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/visitor-600' },
       ],
     },
+    'tax-portal': {
+      label: 'Income tax filing portal',
+      authority: 'National tax authority',
+      url: 'https://www.incometax.gov.in/iec/foportal/',
+      jurisdiction: 'MULTI',
+      category: 'application',
+      notes: 'File the return only on the national tax portal for the country you are resident in.',
+      links: [
+        { label: 'India', url: 'https://www.incometax.gov.in/iec/foportal/' },
+        { label: 'United States', url: 'https://www.irs.gov/filing' },
+        { label: 'United Kingdom', url: 'https://www.gov.uk/self-assessment-tax-returns' },
+        { label: 'Canada', url: 'https://www.canada.ca/en/revenue-agency/services/e-services/digital-services-individuals/netfile-overview.html' },
+        { label: 'Australia', url: 'https://www.ato.gov.au/individuals-and-families/your-tax-return' },
+        { label: 'UAE', url: 'https://tax.gov.ae/en/' },
+        { label: 'Singapore', url: 'https://www.iras.gov.sg/taxes/individual-income-tax' },
+        { label: 'Germany', url: 'https://www.elster.de/eportal/start' },
+        { label: 'New Zealand', url: 'https://www.ird.govt.nz/' },
+      ],
+    },
+    'tax-payment': {
+      label: 'Pay tax or a self-assessment bill',
+      authority: 'National tax authority',
+      url: 'https://www.incometax.gov.in/iec/foportal/',
+      jurisdiction: 'MULTI',
+      category: 'guidance',
+      notes: 'Pay advance tax, a balance due or a self-assessment bill through the official payment channel. Keep the challan or receipt reference.',
+      links: [
+        { label: 'India', url: 'https://www.incometax.gov.in/iec/foportal/' },
+        { label: 'United States', url: 'https://www.irs.gov/payments' },
+        { label: 'United Kingdom', url: 'https://www.gov.uk/pay-self-assessment-tax-bill' },
+        { label: 'Canada', url: 'https://www.canada.ca/en/revenue-agency/services/payments-cra/individual-payments.html' },
+        { label: 'Australia', url: 'https://www.ato.gov.au/individuals-and-families/your-tax-return/paying-tax' },
+        { label: 'UAE', url: 'https://tax.gov.ae/en/' },
+        { label: 'Singapore', url: 'https://www.iras.gov.sg/taxes/individual-income-tax/paying-your-tax' },
+        { label: 'Germany', url: 'https://www.elster.de/eportal/start' },
+        { label: 'New Zealand', url: 'https://www.ird.govt.nz/managing-my-tax/making-payments' },
+      ],
+    },
+    'tax-residency-cert': {
+      label: 'Certificate of tax residence',
+      authority: 'National tax authority',
+      url: 'https://www.incometax.gov.in/iec/foportal/',
+      jurisdiction: 'MULTI',
+      category: 'application',
+      notes: 'A residence certificate supports treaty benefits and lower withholding on income paid from abroad.',
+      links: [
+        { label: 'India', url: 'https://www.incometax.gov.in/iec/foportal/' },
+        { label: 'United States', url: 'https://www.irs.gov/forms-pubs/about-form-6166' },
+        { label: 'United Kingdom', url: 'https://www.gov.uk/tax-uk-income-live-abroad/get-a-certificate-of-residence' },
+        { label: 'Canada', url: 'https://www.canada.ca/en/revenue-agency/services/forms-publications.html' },
+        { label: 'Australia', url: 'https://www.ato.gov.au/' },
+        { label: 'UAE', url: 'https://tax.gov.ae/en/' },
+        { label: 'Singapore', url: 'https://www.iras.gov.sg/taxes/individual-income-tax' },
+        { label: 'Germany', url: 'https://www.elster.de/eportal/start' },
+        { label: 'New Zealand', url: 'https://www.ird.govt.nz/' },
+      ],
+    },
+    'tax-agent-register': {
+      label: 'Find or verify a tax agent',
+      authority: 'National tax authority',
+      url: 'https://www.incometax.gov.in/iec/foportal/',
+      jurisdiction: 'MULTI',
+      category: 'guidance',
+      notes: 'Check that anyone preparing or filing on your behalf is registered with the tax authority.',
+      links: [
+        { label: 'India', url: 'https://www.incometax.gov.in/iec/foportal/' },
+        { label: 'United States', url: 'https://www.irs.gov/tax-professionals' },
+        { label: 'United Kingdom', url: 'https://www.gov.uk/government/collections/tax-agents' },
+        { label: 'Canada', url: 'https://www.canada.ca/en/revenue-agency/services/tax/representative-authorization.html' },
+        { label: 'Australia', url: 'https://www.tpb.gov.au/' },
+        { label: 'UAE', url: 'https://tax.gov.ae/en/' },
+        { label: 'Singapore', url: 'https://www.iras.gov.sg/' },
+        { label: 'Germany', url: 'https://www.elster.de/eportal/start' },
+        { label: 'New Zealand', url: 'https://www.ird.govt.nz/' },
+      ],
+    },
+    'tds-in': {
+      label: 'Form 26AS and TDS statements',
+      authority: 'Income Tax Department — TRACES (India)',
+      url: 'https://www.tdscpc.gov.in/',
+      jurisdiction: 'IN',
+      category: 'guidance',
+      notes: 'Reconcile the tax deducted against Form 26AS and the quarterly TDS statements before filing the ITR.',
+      links: [
+        { label: 'TRACES', url: 'https://www.tdscpc.gov.in/' },
+        { label: 'Income Tax e-Filing', url: 'https://www.incometax.gov.in/iec/foportal/' },
+      ],
+    },
+    'gst-in': {
+      label: 'GST registration and returns',
+      authority: 'Goods and Services Tax Network (India)',
+      url: 'https://www.gst.gov.in/',
+      jurisdiction: 'IN',
+      category: 'application',
+      notes: 'Register, file outward-supply statements and claim input credit on the GST portal.',
+      links: [
+        { label: 'GST portal', url: 'https://www.gst.gov.in/' },
+        { label: 'GST help', url: 'https://selfservice.gstsystem.in/' },
+      ],
+    },
   };
 
   /* Ordered form ids for each guided set. */
@@ -289,6 +410,18 @@
     'travel/first-week': ['residence-permit', 'arrival-card', 'customs-declaration'],
     'travel/minor-travel': ['passport-in', 'minor-travel-rules', 'eta-travel'],
     'travel/relocation': ['residence-permit', 'customs-declaration', 'medical-exam'],
+    'tax/in-itr': ['tax-portal', 'tax-payment', 'tds-in', 'tax-residency-cert'],
+    'tax/in-tds': ['tds-in', 'tax-portal', 'tax-payment'],
+    'tax/in-gst': ['gst-in', 'tax-payment', 'tax-portal'],
+    'tax/us-federal': ['tax-portal', 'tax-payment', 'tax-agent-register'],
+    'tax/us-freelance': ['tax-portal', 'tax-payment', 'tax-agent-register'],
+    'tax/gb-self-assessment': ['tax-portal', 'tax-payment', 'tax-agent-register'],
+    'tax/ca-t1': ['tax-portal', 'tax-payment', 'tax-agent-register'],
+    'tax/au-individual': ['tax-portal', 'tax-payment', 'tax-residency-cert'],
+    'tax/ae-corporate': ['tax-portal', 'tax-payment', 'tax-agent-register'],
+    'tax/sg-individual': ['tax-portal', 'tax-payment', 'tax-residency-cert'],
+    'tax/de-est': ['tax-portal', 'tax-payment', 'tax-residency-cert'],
+    'tax/nz-ir3': ['tax-portal', 'tax-payment', 'tax-residency-cert'],
   };
 
   root.QD_OFFICIAL_FORMS = FORMS;

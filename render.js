@@ -42,6 +42,32 @@ function stampLayer(ws, doc) {
   return `<div class="stamp-layer" aria-hidden="true">${marks.join('')}</div>`;
 }
 
+/* signature fields requested from a signer, unsigned boxes included */
+function signatureLayer(doc) {
+  const fields = Array.isArray(doc.signatureFields) ? doc.signatureFields : [];
+  if (!fields.length) return '';
+  const marks = fields.map((f) => {
+    const left = clamp(+f.x || 64, 2, 92);
+    const top = clamp(+f.y || 78, 1, 98);
+    const width = clamp(+f.w || 26, 10, 60);
+    const signed = !!(f.signed && f.signature);
+    const stamp = signed && f.signedAt ? new Date(f.signedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+    return `<span class="sign-mark${signed ? ' is-signed' : ''}"${signed ? '' : ` data-action="share-sign-field" data-field="${esc(f.id)}" role="button" tabindex="0"`} style="left:${left}%;top:${top}%;width:${width}%">
+      <span class="sign-label">${esc(f.label || 'Signature')}</span>
+      ${signed ? `<img src="${esc(f.signature)}" alt="" />` : '<span class="sign-line"></span>'}
+      <small>${signed ? esc(f.signer || 'Signed') + (stamp ? ' · ' + esc(stamp) : '') : 'Sign here'}</small>
+    </span>`;
+  }).join('');
+  return `<div class="sign-layer">${marks}</div>`;
+}
+
+/* a verification or reference QR printed into the sheet */
+function qrLayer(doc) {
+  const qr = doc.qr;
+  if (!qr || !qr.enabled || !qr.dataUrl) return '';
+  return `<div class="qr-mark"><img src="${esc(qr.dataUrl)}" alt="" /><small>${esc(qr.caption || 'Scan to verify')}</small></div>`;
+}
+
 /* shared letterhead: logo + name + address + contact */
 function letterhead(ctx, opts = {}) {
   const b = ctx.brand;
@@ -621,7 +647,7 @@ function renderDocument(ws, rawDoc) {
 
   if (layout === 'payslip') {
     const tpl = PAYSLIP_TEMPLATES[doc.template] || PAYSLIP_TEMPLATES.classic;
-    return `<article class="slip ${tpl.cls} doc-payslip ${paperClass(doc)}${fx}" data-doc="${esc(doc.id)}">${tpl.render(ctx)}${stampLayer(ws, rawDoc)}</article>` +
+    return `<article class="slip ${tpl.cls} doc-payslip ${paperClass(doc)}${fx}" data-doc="${esc(doc.id)}">${tpl.render(ctx)}${stampLayer(ws, rawDoc)}${signatureLayer(rawDoc)}${qrLayer(rawDoc)}</article>` +
       annexures(doc);
   }
 
@@ -640,7 +666,7 @@ function renderDocument(ws, rawDoc) {
     : layout === 'marksheet' ? marksheetLayout(ctx)
     : letterLayout(ctx);
 
-  return `<article class="slip ${bodyClass} ${paperClass(doc)}${fx}" data-doc="${esc(doc.id)}">${inner}${stampLayer(ws, rawDoc)}</article>` + annexures(doc);
+  return `<article class="slip ${bodyClass} ${paperClass(doc)}${fx}" data-doc="${esc(doc.id)}">${inner}${stampLayer(ws, rawDoc)}${signatureLayer(rawDoc)}${qrLayer(rawDoc)}</article>` + annexures(doc);
 }
 
 /* the sheet class carries the paper format onto screen and print */

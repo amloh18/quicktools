@@ -24,6 +24,7 @@
     { id: 'hiring', label: 'Hiring & onboarding', note: 'From offer to first day — contracts, checks and starter paperwork.' },
     { id: 'workplace', label: 'Employee relations', note: 'Confirmation, performance, leave, transfers and exits.' },
     { id: 'benefits', label: 'Pay & benefits', note: 'Salary structures, statutory statements and reimbursements.' },
+    { id: 'tax', label: 'Tax & filing', note: 'Returns, computations, disclosures and tax-authority correspondence.' },
     { id: 'finance', label: 'Finance & accounts', note: 'Quotations, purchase orders, receipts and no-objection letters.' },
     { id: 'legal', label: 'Legal & compliance', note: 'NDAs, policies, declarations and formal notices.' },
     { id: 'sales', label: 'Sales & customers', note: 'Proposals, order confirmations, warranties and renewals.' },

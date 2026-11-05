@@ -1,6 +1,6 @@
 # QuickDoc tools
 
-A document studio for payslips, employment letters, certificates, region-aware invoices, guided immigration and travel sets, scanning, PDF metadata and PDF passwords. The UI is a static SPA with no build step; an optional Node + PostgreSQL service adds guest sessions, passkey accounts and workspace sync on your own VPS.
+A document studio for payslips, employment letters, certificates, region-aware invoices, guided immigration and travel sets, scanning, PDF metadata and PDF passwords. The UI is a static SPA with no build step; an optional Node + PostgreSQL service adds guest sessions, password or passkey accounts and workspace sync on your own VPS.
 
 Run the static app alone:
 
@@ -49,12 +49,13 @@ Nothing is hard-coded into the page markup. The header chip, avatar, organisatio
 
 The workspace starts with a neutral Northwind brand and roster but **no sample documents**. The document previews on the landing page are fixed examples rendered from the same templates and never enter the workspace.
 
-## Guest sessions, passkeys and sync
+## Guest sessions, accounts and sync
 
 `cloud.js` connects the SPA to the VPS API.
 
 - **Guest first.** On first visit the app creates a guest session and saves the workspace to PostgreSQL immediately. Guests expire after 30 days of inactivity (`GUEST_DAYS`).
-- **Passkeys.** “Create a passkey” registers a discoverable WebAuthn credential (Face ID, Touch ID, Windows Hello or a security key). The server stores only the public key. Signing in on another device uses a synced platform passkey; there is no email/password flow.
+- **Email + password.** Sign up or sign in at `#/login` and `#/signup`. Passwords are hashed with scrypt and compared in constant time; sessions are HttpOnly cookies.
+- **Passkeys.** “Create a passkey” registers a discoverable WebAuthn credential (Face ID, Touch ID, Windows Hello or a security key). The server stores only the public key. Signing in on another device uses a synced platform passkey, and an existing password account can add passkeys from `#/account`.
 - **Migration.** Creating an account upgrades the current guest session and moves its workspace to the account owner.
 - **Concurrency.** Workspaces use a `revision` counter. A conflict returns `409` with the remote copy; the client reconciles newer edits by timestamp and keeps a dirty flag for offline work.
 - **Offline.** The static app still boots and saves locally. The next successful sync pushes local changes; the account chip reports guest, user, or local mode.

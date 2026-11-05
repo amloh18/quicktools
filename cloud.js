@@ -1,5 +1,5 @@
 /* ============================================================
-   QuickDoc tools — accounts, passkeys and VPS sync
+   QuickDoc tools — accounts, passkeys and workspace sync
    A guest session starts automatically. Signing up adds a
    passkey and moves the guest workspace onto the account.
    localStorage stays as the offline cache.
@@ -21,10 +21,7 @@ var Cloud = (function () {
     extrasFp: '',
     lastSync: null,
     lastError: '',
-    modalView: 'start',
-    modalDraft: { email: '', name: '' },
-    modalError: '',
-    busy: false,
+    auth: null,
   };
 
   const EXTRA_KEYS = {
@@ -34,6 +31,8 @@ var Cloud = (function () {
 
   const API = '/api';
   const DIRTY_KEY = 'quickdoc-cloud-dirty';
+  let settleReady;
+  const ready = new Promise((resolve) => { settleReady = resolve; });
 
   function markDirty() {
     state.localEdited = true;
@@ -99,34 +98,34 @@ var Cloud = (function () {
       const name = (state.user && (state.user.displayName || state.user.email)) || 'Account';
       return {
         name,
-        sub: state.user && state.user.email ? state.user.email : 'Passkey account',
+        sub: state.user && state.user.email ? state.user.email : 'Signed in',
         avatar: initials(name),
-        role: 'Passkey account',
-        org: 'VPS workspace',
-        meta: state.lastError ? 'Sync paused' : timeLabel(state.lastSync),
-        pill: 'Synced',
+        role: 'Signed in',
+        org: 'Account',
+        meta: 'Signed in',
+        pill: 'Signed in',
         tone: 'user',
       };
     }
     if (state.mode === 'guest') {
       return {
-        name: 'Guest session',
-        sub: 'No passkey yet',
+        name: 'Guest',
+        sub: 'Everything unlocked',
         avatar: 'G',
-        role: 'Guest session',
-        org: state.enabled ? 'VPS guest workspace' : 'This device only',
-        meta: state.lastError ? 'Offline — saved locally' : timeLabel(state.lastSync),
+        role: 'Guest',
+        org: 'Guest',
+        meta: 'No account',
         pill: 'Guest',
         tone: 'guest',
       };
     }
     return {
-      name: 'Local session',
-      sub: 'Not connected to a VPS',
+      name: 'Local',
+      sub: 'Saved on this device',
       avatar: 'L',
-      role: 'Local session',
-      org: 'This browser only',
-      meta: 'Local save',
+      role: 'Local',
+      org: 'Local',
+      meta: 'This device',
       pill: 'Local',
       tone: 'local',
     };
@@ -135,7 +134,11 @@ var Cloud = (function () {
   function paintChip() {
     if (!state.booted) return false;
     const who = identity();
+    const previous = document.body.dataset.cloud;
     document.body.dataset.cloud = who.tone;
+    if (previous !== who.tone) {
+      window.dispatchEvent(new CustomEvent('qd:cloud', { detail: { mode: state.mode } }));
+    }
 
     setText('accountAvatar', who.avatar);
     setText('accountName', who.name);
@@ -152,14 +155,16 @@ var Cloud = (function () {
 
     const btn = document.getElementById('accountBtn');
     if (btn) {
-      btn.setAttribute('aria-label', `${who.name} — account and sync`);
+      btn.setAttribute('aria-label', `${who.name} — account`);
       btn.dataset.mode = who.tone;
     }
     const note = document.getElementById('userMenuNote');
     if (note) {
-      note.textContent = state.enabled
-        ? 'Workspace synced to your VPS. Passkeys protect the account.'
-        : 'The VPS API is not reachable. Data stays in this browser.';
+      note.textContent = state.mode === 'user'
+        ? 'Signed in. Sets and documents follow you to every device.'
+        : state.enabled
+          ? 'All features are unlocked. Sign in only to use this workspace on another device.'
+          : 'All features are unlocked and saved in this browser.';
     }
     const reset = document.getElementById('userReset');
     if (reset) reset.hidden = state.enabled && state.mode === 'user';
@@ -270,7 +275,7 @@ var Cloud = (function () {
     }
     state.saving = true;
     state.queued = false;
-    setStatus('Saving to VPS…');
+    setStatus('Saving…');
     return api('/workspace', {
       method: 'PUT',
       body: { data: withExtras(snapshot), baseRevision },
@@ -281,7 +286,7 @@ var Cloud = (function () {
         state.localEdited = false;
         clearDirty();
         syncStamp();
-        setStatus('Saved ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' · VPS');
+        setStatus('Saved ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) );
         return true;
       })
       .catch(async (err) => {
@@ -289,7 +294,7 @@ var Cloud = (function () {
           const remote = { data: err.data.data, revision: err.data.revision, updatedAt: err.data.updatedAt };
           if (remoteIsNewer(remote, snapshot)) {
             adoptRemote(remote);
-            setStatus('Synced from VPS');
+            setStatus('Saved');
             return true;
           }
           state.revision = Number(err.data.revision || 0);
@@ -310,9 +315,9 @@ var Cloud = (function () {
           }
         }
         state.lastError = err.code || 'offline';
-        setStatus(err.status === 413 ? 'Local only — workspace too large' : 'Saved locally · VPS offline');
+        setStatus(err.status === 413 ? 'Saved locally — workspace too large' : 'Saved locally');
         if (err.status === 413) {
-          if (window.toast) window.toast('The VPS rejected the workspace because it is too large. It is still saved in this browser.', 'bad');
+          if (window.toast) window.toast('This workspace is too large to save online. It is still saved in this browser.', 'bad');
         }
         return false;
       })
@@ -445,207 +450,100 @@ var Cloud = (function () {
       return 'The passkey prompt was cancelled or timed out.';
     }
     if (err.name === 'SecurityError') {
-      return 'The passkey domain does not match this site. Check RP_ID and RP_ORIGIN on the server.';
+      return 'This passkey belongs to a different site. Try again on the address you signed up with.';
     }
-    if (err.code === 'account_exists') return 'An account already exists for that email. Use Sign in instead.';
-    if (err.code === 'unknown_credential') return 'That passkey is not registered on this VPS. Create an account first.';
+    if (err.code === 'account_exists') return 'An account already exists for that email. Sign in instead.';
+    if (err.code === 'unknown_credential') return 'That passkey is not registered. Create an account or use your password.';
     if (err.code === 'challenge_expired') return 'The passkey prompt timed out. Please try again.';
+    if (err.code === 'passkey_unsupported') return 'This browser cannot use passkeys. Sign in with your password instead.';
     if (err.code === 'not_available' || err.code === 'network') {
-      return 'The VPS API is not reachable. Check that /api is proxied and the server is running.';
+      return 'Accounts are unavailable right now. Check your connection and try again.';
     }
     if (err.code === 'invalid_email') return 'Enter a valid email address.';
-    if (err.code === 'rate_limited') return 'Too many attempts. Wait a minute and try again.';
+    if (err.code === 'weak_password') return 'Use at least 8 characters for your password.';
+    if (err.code === 'invalid_credentials') return 'That email and password do not match.';
+    if (err.code === 'rate_limited') return 'Too many attempts. Wait a few minutes and try again.';
     if (err.status === 409 && err.code !== 'account_exists') return 'That account already exists.';
     return err.message || 'Something went wrong.';
   }
 
-  /* ---------------- account modal ---------------- */
-  function accountModal(view, message) {
-    state.modalView = view || 'start';
-    state.modalError = message || '';
-    const who = identity();
-    const error = state.modalError ? `<p class="acct-error">${escapeHtml(state.modalError)}</p>` : '';
-    let body = '';
-
-    if (state.mode === 'user' && state.modalView === 'start') {
-      body = `
-        <div class="acct-status is-user">
-          <span class="acct-avatar">${escapeHtml(who.avatar)}</span>
-          <div>
-            <b>${escapeHtml(who.name)}</b>
-            <small>${escapeHtml(state.user.email || '')}</small>
-          </div>
-          <span class="acct-pill">Passkey</span>
-        </div>
-        <div class="acct-grid">
-          <div><small>Workspace</small><b>${state.enabled ? 'Saved on your VPS' : 'This device only'}</b></div>
-          <div><small>Last sync</small><b>${escapeHtml(state.lastError ? 'Paused' : timeLabel(state.lastSync))}</b></div>
-        </div>
-        <p class="acct-note">Passkeys stay on this device or in your password manager. QuickDoc only stores the public key, so there is no password to leak.</p>
-        <div class="acct-actions">
-          <button class="btn" type="button" data-cloud-action="account-sync">Sync now</button>
-          <a class="btn ghost" href="#/guide">Open guided sets</a>
-          <button class="btn danger" type="button" data-cloud-action="account-logout">Sign out</button>
-        </div>`;
-    } else if (state.modalView === 'signup') {
-      body = `
-        <button class="acct-back" type="button" data-cloud-action="account-back">← Back</button>
-        <h3>Create your passkey</h3>
-        <p class="acct-lede">Your guest documents move to this account. The next prompt uses Face ID, Touch ID, Windows Hello or a security key.</p>
-        <form class="acct-form" data-cloud-form="signup">
-          <label class="field"><span>Email</span>
-            <input type="email" name="email" autocomplete="email" required value="${escapeAttr(state.modalDraft.email)}" placeholder="you@example.com" />
-          </label>
-          <label class="field"><span>Your name</span>
-            <input name="name" autocomplete="name" maxlength="80" value="${escapeAttr(state.modalDraft.name)}" placeholder="Avery Chen" />
-          </label>
-          ${error}
-          <button class="btn primary block-btn" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Waiting for passkey…' : 'Create passkey →'}</button>
-        </form>
-        <p class="acct-fine">By creating an account you agree that your workspace is stored on this QuickDoc server. You can sign out and delete local copies at any time.</p>`;
-    } else if (state.modalView === 'signin') {
-      body = `
-        <button class="acct-back" type="button" data-cloud-action="account-back">← Back</button>
-        <h3>Sign in with a passkey</h3>
-        <p class="acct-lede">Use the passkey saved for this site. The browser will ask for Face ID, Touch ID, Windows Hello or your security key.</p>
-        ${error}
-        <button class="btn primary block-btn" type="button" data-cloud-action="account-passkey-login" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Waiting for passkey…' : 'Use a passkey →'}</button>
-        <p class="acct-fine">No email needed. Discoverable passkeys find the right account for this site.</p>`;
-    } else {
-      body = `
-        <div class="acct-status is-guest">
-          <span class="acct-avatar">G</span>
-          <div>
-            <b>Guest session</b>
-            <small>${state.enabled ? 'Saved to a guest workspace on this VPS' : 'Saved in this browser only'}</small>
-          </div>
-          <span class="acct-pill">Guest</span>
-        </div>
-        <p class="acct-lede">Guests can create documents, sets and invoices immediately. A passkey keeps the same workspace on every device and protects it from anyone else using this browser.</p>
-        <div class="acct-grid">
-          <div><small>Account</small><b>None yet</b></div>
-          <div><small>Storage</small><b>${state.enabled ? 'VPS + this device' : 'This device'}</b></div>
-        </div>
-        <div class="acct-actions">
-          <button class="btn primary" type="button" data-cloud-action="account-signup">Create a passkey</button>
-          <button class="btn" type="button" data-cloud-action="account-signin">I have a passkey</button>
-        </div>
-        <p class="acct-fine">${state.enabled
-          ? 'Signing in on another device replaces that device’s guest workspace with your account workspace.'
-          : 'Start the API and set RP_ID / RP_ORIGIN to enable VPS sync and passkeys. The guide is in docs/VPS_SETUP.md.'}</p>`;
-      if (!state.enabled && state.lastError) {
-        body += `<p class="acct-error">${escapeHtml(errorMessage({ code: state.lastError }))}</p>`;
-      }
-    }
-
-    const html = `
-      <div class="acct">
-        <div class="acct-head">
-          <span class="acct-icon" aria-hidden="true">${typeof icon === 'function' ? icon('award') : ''}</span>
-          <div>
-            <p class="kicker">Account &amp; sync</p>
-            <h2>${state.mode === 'user' ? 'Your account' : 'Keep this workspace'}</h2>
-          </div>
-          <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${typeof icon === 'function' ? icon('close') : '✕'}</button>
-        </div>
-        ${body}
-        <p class="acct-foot">${state.enabled ? `QuickDoc VPS · ${escapeHtml(location.host)}` : 'Local mode · VPS API unavailable'}</p>
-      </div>`;
-    openAccountModal(html);
+  /* ---------------- accounts ---------------- */
+  function requireCloud() {
+    if (!state.enabled) throw new CloudError(0, 'not_available');
   }
 
-  function openAccountModal(html) {
-    if (typeof window.openModal === 'function') {
-      window.openModal(html, 'account-modal');
-    }
+  async function finishAuth(result, message) {
+    applyMe(result);
+    state.revision = Number((result.workspace && result.workspace.revision) || state.revision);
+    state.localEdited = false;
+    syncStamp();
+    paintChip();
+    if (window.toast) window.toast(message, 'ok');
+    await pullWorkspace();
+    state.bridge && state.bridge.afterAdopt && state.bridge.afterAdopt();
+    return result;
+  }
+
+  async function passwordSignup(email, name, password) {
+    requireCloud();
+    const result = await api('/auth/password/register', {
+      method: 'POST',
+      body: { email, displayName: name, password },
+    });
+    return finishAuth(result, 'Account created. Your workspace is saved.');
+  }
+
+  async function passwordLogin(email, password) {
+    requireCloud();
+    const result = await api('/auth/password/login', { method: 'POST', body: { email, password } });
+    return finishAuth(result, 'Signed in.');
+  }
+
+  async function passkeySignup(email, name) {
+    requireCloud();
+    if (!supported()) throw new CloudError(0, 'passkey_unsupported');
+    const start = await api('/auth/register/options', { method: 'POST', body: { email, displayName: name } });
+    const response = await createPasskey(start.options);
+    const result = await api('/auth/register/verify', { method: 'POST', body: { response } });
+    return finishAuth(result, 'Passkey created. Your workspace is saved.');
+  }
+
+  async function passkeyLogin() {
+    requireCloud();
+    if (!supported()) throw new CloudError(0, 'passkey_unsupported');
+    const start = await api('/auth/login/options', { method: 'POST', body: {} });
+    const response = await getPasskey(start.options);
+    const result = await api('/auth/login/verify', { method: 'POST', body: { response } });
+    return finishAuth(result, 'Signed in.');
+  }
+
+  async function addPasskey() {
+    requireCloud();
+    if (!supported()) throw new CloudError(0, 'passkey_unsupported');
+    if (!state.user) throw new CloudError(401, 'no_session');
+    const start = await api('/auth/register/options', {
+      method: 'POST',
+      body: { email: state.user.email, displayName: state.user.displayName },
+    });
+    const response = await createPasskey(start.options);
+    await api('/auth/register/verify', { method: 'POST', body: { response } });
+    await refreshMe();
+    paintChip();
+    return true;
+  }
+
+  async function refreshMe() {
+    const me = await api('/me');
+    applyMe(me);
+    return me;
   }
 
   function openAccount() {
-    state.modalView = 'start';
-    state.modalError = '';
-    state.busy = false;
-    accountModal('start');
-  }
-
-  function escapeHtml(value) {
-    return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-  function escapeAttr(value) { return escapeHtml(value); }
-
-  function busy(isBusy) {
-    state.busy = isBusy;
-    const buttons = document.querySelectorAll('.account-modal .btn');
-    buttons.forEach((btn) => { btn.disabled = isBusy; });
-  }
-
-  async function doSignup(email, name) {
-    state.modalDraft = { email, name };
-    if (!supported()) {
-      accountModal('signup', 'Passkeys need HTTPS (or localhost) and a modern browser.');
-      return;
-    }
-    if (!email) {
-      accountModal('signup', 'Enter an email address first.');
-      return;
-    }
-    state.busy = true;
-    busy(true);
-    try {
-      if (!state.enabled) {
-        throw new CloudError(0, 'not_available');
-      }
-      const start = await api('/auth/register/options', { method: 'POST', body: { email, displayName: name } });
-      const response = await createPasskey(start.options);
-      const result = await api('/auth/register/verify', { method: 'POST', body: { response } });
-      applyMe(result);
-      state.revision = Number((result.workspace && result.workspace.revision) || state.revision);
-      state.localEdited = false;
-      state.busy = false;
-      syncStamp();
-      if (typeof window.closeModal === 'function') window.closeModal();
-      if (window.toast) window.toast('Passkey created — this workspace now syncs to your account.', 'ok');
-      paintChip();
-      await pullWorkspace();
-      state.bridge && state.bridge.afterAdopt && state.bridge.afterAdopt();
-    } catch (err) {
-      state.busy = false;
-      busy(false);
-      state.modalDraft = { email, name };
-      accountModal('signup', errorMessage(err));
-    }
-  }
-
-  async function doLogin() {
-    if (!supported()) {
-      accountModal('signin', 'Passkeys need HTTPS (or localhost) and a modern browser.');
-      return;
-    }
-    state.busy = true;
-    busy(true);
-    try {
-      if (!state.enabled) throw new CloudError(0, 'not_available');
-      const start = await api('/auth/login/options', { method: 'POST', body: {} });
-      const response = await getPasskey(start.options);
-      const result = await api('/auth/login/verify', { method: 'POST', body: { response } });
-      applyMe(result);
-      state.revision = Number((result.workspace && result.workspace.revision) || state.revision);
-      state.localEdited = false;
-      state.busy = false;
-      syncStamp();
-      if (typeof window.closeModal === 'function') window.closeModal();
-      if (window.toast) window.toast('Signed in. Pulling your workspace from the VPS.', 'ok');
-      paintChip();
-      await pullWorkspace();
-      state.bridge && state.bridge.afterAdopt && state.bridge.afterAdopt();
-    } catch (err) {
-      state.busy = false;
-      busy(false);
-      accountModal('signin', errorMessage(err));
-    }
+    location.hash = state.mode === 'user' ? '#/account' : '#/login';
   }
 
   async function logout() {
-    if (!confirm('Sign out? This removes this account’s local copy from this browser. Your documents stay on the VPS.')) return;
+    if (!confirm('Sign out? The workspace stays with your account; this browser will start fresh as a guest.')) return;
     try {
       await api('/auth/logout', { method: 'POST', body: {} });
     } catch { /* the cookie may already be gone */ }
@@ -654,14 +552,14 @@ var Cloud = (function () {
     });
     try { localStorage.removeItem('quickdoc-workspace-v1'); } catch { /* ignore */ }
     try { localStorage.removeItem('quickdoc-session-v1'); } catch { /* ignore */ }
-    if (typeof window.closeModal === 'function') window.closeModal();
     state.mode = 'guest';
     state.user = null;
+    state.auth = null;
     state.revision = 0;
     state.localEdited = false;
     paintChip();
-    if (window.toast) window.toast('Signed out. Starting a fresh guest workspace.', 'ok');
-    setTimeout(() => location.reload(), 300);
+    if (window.toast) window.toast('Signed out.', 'ok');
+    setTimeout(() => { location.hash = '#/'; location.reload(); }, 300);
   }
 
   function applyMe(me) {
@@ -669,6 +567,7 @@ var Cloud = (function () {
     state.mode = me.mode === 'user' ? 'user' : (me.mode === 'guest' ? 'guest' : 'local');
     state.user = me.user || null;
     state.guest = me.guest || null;
+    state.auth = me.auth || null;
     if (me.workspace && Number.isFinite(Number(me.workspace.revision))) {
       state.revision = Number(me.workspace.revision);
     }
@@ -689,7 +588,11 @@ var Cloud = (function () {
   }
 
   /* ---------------- boot ---------------- */
-  async function boot(bridge) {
+  function boot(bridge) {
+    return bootInner(bridge).finally(() => settleReady(state));
+  }
+
+  async function bootInner(bridge) {
     state.bridge = bridge;
     state.booted = true;
     state.localEdited = wasDirty();
@@ -739,7 +642,7 @@ var Cloud = (function () {
       state.enabled = false;
       state.mode = 'local';
       state.lastError = err.code || 'not_available';
-      console.info('QuickDoc VPS sync is off:', err.code || err.message);
+      console.info('Cloud sync is off:', err.code || err.message);
       paintChip();
       setStatus('Saved locally');
     }
@@ -763,28 +666,10 @@ var Cloud = (function () {
   document.addEventListener('click', (e) => {
     const el = e.target.closest && e.target.closest('[data-cloud-action]');
     if (!el) return;
-    const action = el.dataset.cloudAction;
-    if (action === 'open-account') { e.preventDefault(); openAccount(); return; }
-    if (action === 'account-signup') { e.preventDefault(); accountModal('signup'); return; }
-    if (action === 'account-signin') { e.preventDefault(); accountModal('signin'); return; }
-    if (action === 'account-back') { e.preventDefault(); accountModal('start'); return; }
-    if (action === 'account-passkey-login') { e.preventDefault(); doLogin(); return; }
-    if (action === 'account-sync') {
+    if (el.dataset.cloudAction === 'open-account') {
       e.preventDefault();
-      if (!state.enabled) { if (window.toast) window.toast('The VPS API is not reachable from this page.', 'bad'); return; }
-      flushNow().then((ok) => { if (ok && window.toast) window.toast('Workspace synced.', 'ok'); });
-      return;
+      openAccount();
     }
-    if (action === 'account-logout') { e.preventDefault(); logout(); }
-  });
-
-  document.addEventListener('submit', (e) => {
-    const form = e.target.closest && e.target.closest('[data-cloud-form="signup"]');
-    if (!form) return;
-    e.preventDefault();
-    const email = (form.elements.email && form.elements.email.value || '').trim();
-    const name = (form.elements.name && form.elements.name.value || '').trim();
-    doSignup(email, name);
   });
 
   window.addEventListener('pagehide', () => {
@@ -809,6 +694,15 @@ var Cloud = (function () {
     pullWorkspace,
     paintChip,
     openAccount,
+    ready: () => ready,
+    passwordSignup,
+    passwordLogin,
+    passkeySignup,
+    passkeyLogin,
+    addPasskey,
+    refreshMe,
+    logout,
+    errorMessage,
     state,
     supported,
   };

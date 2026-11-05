@@ -32,6 +32,10 @@ const QD_ICON_PATHS = {
   chevron: '<path d="m6 9.5 6 6 6-6"/>',
   arrowRight: '<path d="M4.5 12h14"/><path d="m13 6.5 5.5 5.5L13 17.5"/>',
   sparkle: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 11l5.6-2z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
+  layers: '<path d="m12 3.5 8.5 4.5L12 12.5 3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/>',
+  shield: '<path d="M12 3.5 19 6v5.5c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  fingerprint: '<path d="M7 10a5 5 0 0 1 10 0v2"/><path d="M9.3 10a2.7 2.7 0 0 1 5.4 0v3.5c0 2.5-.8 4.6-2.2 6.2"/><path d="M4.8 13.5a10 10 0 0 1 .5-4.6"/><path d="M12 13v3c0 2.6-.7 4.7-2 6.3"/><path d="M16.5 10.8a12 12 0 0 1-.4 5.7"/>',
+  cloud: '<path d="M7.5 18.5a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.6 11a3.8 3.8 0 0 1-.4 7.5z"/>',
   copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   swap: '<path d="M4 8h13"/><path d="m13.5 4.5 3.5 3.5-3.5 3.5"/><path d="M20 16H7"/><path d="m10.5 12.5-3.5 3.5 3.5 3.5"/>',
   trash: '<path d="M4.5 7h15"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10.5 11v5M13.5 11v5"/>',
@@ -55,6 +59,10 @@ const QD_ICON_PATHS = {
   passport: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17h8"/>',
   sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/>',
   briefcase: '<rect x="3.5" y="7.5" width="17" height="12" rx="2.2"/><path d="M9 7.5V5.5h6v2"/><path d="M3.5 12.5h17"/><path d="M10 12.5v2h4v-2"/>',
+  pen: '<path d="m4 20 4.4-1.2L19 8.2a2.2 2.2 0 0 0-3.1-3.1L5.3 15.7z"/><path d="m13.8 7.2 3 3"/>',
+  comment: '<path d="M4.5 5.5h15v10h-8.6l-4.4 3v-3H4.5z"/><path d="M8 9h8M8 12h5"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM18.5 14H20v2.5M14 18.5v1.5h2.5M18.5 18.5H20V20"/>',
+  signature: '<path d="M3.5 16.5c3.2 0 3.5-9 6.2-9 2.2 0 1.4 8-.5 8-1.6 0 .2-6.5 2.8-6.5 2.3 0 .6 6 2.6 6 1.4 0 2-2.2 2.4-3.5"/><path d="M3.5 20.5h17"/>',
 };
 
 /* map document types onto the icon set */

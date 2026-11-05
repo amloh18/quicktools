@@ -11,6 +11,98 @@
   const journeyById = (service, id) => (service ? (service.journeys || []).find((j) => j.id === id) : null) || null;
   const packById = (id) => (ws.packs || []).find((p) => p.id === id) || null;
 
+  const countryApi = () => (window.QDCountry && typeof window.QDCountry.get === 'function' ? window.QDCountry : null);
+  const countryCode = () => { const c = countryApi(); return c ? c.get() : ''; };
+  const countryName = () => { const c = countryApi(); return c ? c.meta().name : 'global'; };
+  const targetCode = () => { const c = countryApi(); return c && typeof c.target === 'function' ? c.target() : ''; };
+  const targetName = () => { const c = countryApi(); return c ? c.targetMeta().name : 'any country'; };
+  const targetMeta = (code) => {
+    const c = countryApi();
+    return c ? c.targetMeta(code) : { code: '', name: 'Any country', short: 'any country', flag: '🌐' };
+  };
+  const usesTarget = (service) => !!service && (service.id === 'immigration' || service.id === 'travel');
+  const journeyVisible = (journey, serviceId) => {
+    const c = countryApi();
+    if (!c) return true;
+    if (!c.matches(journey)) return false;
+    if (serviceId !== 'immigration') return true;
+    return typeof c.matchesTarget === 'function' ? c.matchesTarget(journey) : true;
+  };
+  const journeysOf = (service) => (service && Array.isArray(service.journeys) ? service.journeys : [])
+    .filter((journey) => journeyVisible(journey, service.id));
+
+  /* A rotating sample of guided sets for the landing page. Picked once
+     per page load so a background sync does not reshuffle the shelf. */
+  const featuredCache = { key: '', list: [] };
+  function featuredSets(count = 6) {
+    const key = countryCode() + '>' + targetCode();
+    if (featuredCache.key !== key) {
+      const pool = [];
+      services().forEach((service) => {
+        if (service.soon) return;
+        journeysOf(service).forEach((journey) => {
+          if (!journey.template) return;
+          pool.push({
+            service: service.id,
+            serviceLabel: service.label,
+            icon: service.icon || 'docs',
+            id: journey.id,
+            label: journey.label,
+            note: journey.note || '',
+            docs: (journey.docs || []).length,
+            targets: Array.isArray(journey.targets) ? journey.targets.length : 0,
+          });
+        });
+      });
+      for (let i = pool.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const list = [];
+      const seen = new Set();
+      pool.forEach((set) => {
+        if (seen.has(set.service)) return;
+        seen.add(set.service);
+        list.push(set);
+      });
+      pool.forEach((set) => { if (!list.includes(set)) list.push(set); });
+      featuredCache.key = key;
+      featuredCache.list = list;
+    }
+    return featuredCache.list.slice(0, count);
+  }
+
+  const COUNTRY_LINK_WORDS = {
+    IN: ['india', 'indian'],
+    US: ['united states', 'usa', 'u.s.'],
+    GB: ['united kingdom', 'uk', 'britain'],
+    CA: ['canada'],
+    AU: ['australia'],
+    AE: ['uae', 'united arab emirates'],
+    SG: ['singapore'],
+    DE: ['germany'],
+    NZ: ['new zealand'],
+    IE: ['ireland', 'irish'],
+    NL: ['netherlands', 'holland'],
+    FR: ['france', 'french'],
+    EU: ['schengen', 'europe', 'european union'],
+  };
+  /* Country-level links outrank bloc-level ones, so a Germany target
+     picks the German portal before the EU and Schengen pages. */
+  const REGION_LINK_WORDS = {
+    DE: ['schengen', 'europe', 'european union'],
+    FR: ['schengen', 'europe', 'european union'],
+    NL: ['schengen', 'europe', 'european union'],
+    IE: ['europe', 'european union'],
+  };
+  function linkRank(link, prefer) {
+    const code = String(prefer || countryCode()).toUpperCase();
+    const label = String((link && link.label) || '').toLowerCase();
+    if ((COUNTRY_LINK_WORDS[code] || []).some((word) => label.includes(word))) return 0;
+    if ((REGION_LINK_WORDS[code] || []).some((word) => label.includes(word))) return 1;
+    return 2;
+  }
+
   const docsOf = (pack) => (pack && Array.isArray(pack.docIds) ? pack.docIds : [])
     .map((id) => ws.docs.find((d) => d.id === id))
     .filter(Boolean);
@@ -19,46 +111,58 @@
   const liveForms = () => (Array.isArray(window.QD_LIVE_FORMS) ? window.QD_LIVE_FORMS : []);
   const httpsUrl = (value) => (/^https:\/\//i.test(String(value || '')) ? String(value) : '');
 
-  function normalizeForm(form) {
+  function normalizeForm(form, prefer) {
     if (!form || !form.id) return null;
     const links = (Array.isArray(form.links) ? form.links : [])
       .filter((l) => l && httpsUrl(l.url))
-      .map((l) => ({ label: String(l.label || 'Official site'), url: httpsUrl(l.url) }));
-    const url = httpsUrl(form.url) || (links[0] && links[0].url) || '';
+      .map((l) => ({ label: String(l.label || 'Official site'), url: httpsUrl(l.url) }))
+      .sort((a, b) => linkRank(a, prefer) - linkRank(b, prefer));
+    const local = form.jurisdiction === 'MULTI' && links.length ? links[0].url : '';
+    const url = local || httpsUrl(form.url) || (links[0] && links[0].url) || '';
     if (!url) return null;
     return {
       id: String(form.id),
       label: String(form.label || 'Official form'),
       authority: String(form.authority || 'Official source'),
       url,
+      jurisdiction: String(form.jurisdiction || ''),
       notes: String(form.notes || ''),
       category: form.category || 'application',
       links: links.length ? links : [{ label: 'Official site', url }],
     };
   }
 
-  function formById(id) {
+  function formById(id, prefer) {
     const live = liveForms().find((f) => f && f.id === id);
-    const found = normalizeForm(live) || normalizeForm({ ...(seedForms()[id] || {}), id });
+    const found = normalizeForm(live, prefer) || normalizeForm({ ...(seedForms()[id] || {}), id }, prefer);
     return found;
   }
 
   /* Official forms come from the VPS catalogue when it answers, and
      from the bundled registry on a plane or a first visit. */
-  function journeyForms(service, journey) {
+  function journeyForms(service, journey, prefer) {
     if (!service || !journey) return [];
+    const chosen = prefer || (usesTarget(service) ? targetCode() : '');
     const live = liveForms()
       .filter((f) => f && f.serviceId === service.id && f.setId === journey.id)
       .sort((a, b) => (+a.position || 0) - (+b.position || 0))
-      .map(normalizeForm)
+      .map((form) => normalizeForm(form, chosen))
       .filter(Boolean);
     if (live.length) return live;
-    return (seedSetForms()[service.id + '/' + journey.id] || []).map(formById).filter(Boolean);
+    return (seedSetForms()[service.id + '/' + journey.id] || [])
+      .map((id) => formById(id, chosen))
+      .filter(Boolean);
   }
+
+  const packTarget = (pack) => {
+    if (!pack || !usesTarget(serviceById(pack.service))) return '';
+    return String(pack.target || targetCode() || '').toUpperCase();
+  };
 
   const formsOf = (pack) => (Array.isArray(pack && pack.forms) ? pack.forms : [])
     .map((stored) => {
-      const current = formById(stored.id) || normalizeForm(stored);
+      const prefer = packTarget(pack);
+      const current = formById(stored.id, prefer) || normalizeForm(stored, prefer);
       return current ? { ...current, done: Boolean(stored.done) } : null;
     })
     .filter(Boolean);
@@ -82,36 +186,397 @@
   const journeyDocs = (journey) => (journey && Array.isArray(journey.docs) ? journey.docs : [])
     .filter((entry) => entry && DOC_TYPES[entry[0]]);
 
-  /* a small stage of themed props behind each set, so every checklist
-     has its own bit of Pip animation without changing the layout */
-  const SET_ART = {
-    'student-visa': { art: 'study', icons: ['cap', 'docs', 'sparkle'], say: 'Study file, one page at a time.' },
-    'work-visa': { art: 'work', icons: ['briefcase', 'brand', 'check'], say: 'The work file is in order.' },
-    'business-visa': { art: 'travel', icons: ['plane', 'mail', 'briefcase'], say: 'Boarding papers, ready.' },
-    'family-visa': { art: 'family', icons: ['heart', 'people', 'home'], say: 'Everyone’s papers, together.' },
-    pr: { art: 'home', icons: ['home', 'globe', 'award'], say: 'Making a new place home.' },
-    extensions: { art: 'time', icons: ['clock', 'swap', 'check'], say: 'A little more time, filed.' },
-    passport: { art: 'travel', icons: ['passport', 'stamp', 'plane'], say: 'Fresh pages, stamps ready.' },
-    leisure: { art: 'travel', icons: ['plane', 'sun', 'image'], say: 'Holiday file, almost packed.' },
-    'family-visit': { art: 'family', icons: ['heart', 'home', 'mail'], say: 'A visit worth the paperwork.' },
-    'first-week': { art: 'relocate', icons: ['suitcase', 'home', 'sparkle'], say: 'The first week, sorted.' },
-    'minor-travel': { art: 'family', icons: ['plane', 'heart', 'people'], say: 'Safe travels, all signed.' },
-    relocation: { art: 'relocate', icons: ['suitcase', 'globe', 'home'], say: 'Boxes, keys and papers.' },
+  /* ---------- guided-set scenes ----------
+     Each set gets its own animated stage: Pip on a poolside lounger for a
+     holiday, behind a calculator for tax, under a mortarboard for a student
+     visa. Backdrop, Pip and foreground are separate layers, so the desk or
+     the lounger can sit in front of Pip's feet and make the pose read. */
+  const HOME_FG = {
+    key: `<g class="ss-home-prop">
+      <circle class="ss-stroke" cx="92" cy="140" r="12"/>
+      <path class="ss-stroke" d="M104 140h34v10M126 140v8"/>
+      <path class="ss-stroke" d="M112 146h10M120 146h6"/>
+    </g>`,
+    boxes: `<g class="ss-home-prop">
+      <rect class="ssf-a" x="58" y="118" width="42" height="36" rx="3"/>
+      <rect class="ssf-c" x="98" y="130" width="34" height="24" rx="3"/>
+      <path class="ss-stroke" d="M79 118v36M58 133h42M115 130v24M98 141h34"/>
+    </g>`,
+    suitcase: `<g class="ss-home-prop">
+      <rect class="ssf-a" x="62" y="120" width="46" height="34" rx="7"/>
+      <path class="ss-stroke" d="M75 120v-9h20v9M75 120v34M62 134h46"/>
+    </g>`,
   };
-  const CUSTOM_ART = { art: 'custom', icons: ['sparkle', 'docs', 'star'], say: 'Your set, your way.' };
 
-  function setArt(id) {
-    const art = SET_ART[id] || CUSTOM_ART;
+  const SCENE_BACK = {
+    pool: () => `
+      <circle class="ss-sun" cx="52" cy="40" r="18"/>
+      <g class="ss-cloud ss-cloud-a"><ellipse cx="128" cy="32" rx="24" ry="8"/><ellipse cx="148" cy="27" rx="15" ry="6"/></g>
+      <g class="ss-cloud ss-cloud-b"><ellipse cx="236" cy="48" rx="18" ry="6"/></g>
+      <g class="ss-palm">
+        <path class="ss-stroke" d="M262 124c-3-32 7-56 5-76"/>
+        <path class="ss-stroke" d="M268 50c-14-10-29-8-40 2M268 50c14-11 30-9 42 1M268 50c-5-16 3-28 13-34M268 50c-14 5-21 15-21 27"/>
+      </g>
+      <path class="ssf-b" d="M0 120h320v60H0z"/>
+      <g class="ss-stroke ss-waves">
+        <path d="M-24 132q16-7 32 0t32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0"/>
+        <path d="M-8 148q16-7 32 0t32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0"/>
+        <path d="M-24 164q16-7 32 0t32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0"/>
+      </g>
+      <ellipse class="ssf-d" cx="70" cy="126" rx="64" ry="16"/>
+      <g class="ss-umbrella">
+        <path class="ss-stroke" d="M286 126V64"/>
+        <path class="ssf-a" d="M246 66c0-22 18-38 40-38s40 16 40 38c-13-8-27-8-40 0-13-8-27-8-40 0Z"/>
+        <path class="ss-stroke" d="M286 28v-8"/>
+      </g>
+      <path class="ssf-e" d="M236 140l20-50c2-6 9-9 15-7l7 2c6 3 9 10 6 16l-26 41z"/>`,
+    tax: () => `
+      <g class="ss-window">
+        <rect class="ssf-b" x="26" y="24" width="86" height="62" rx="7"/>
+        <path class="ss-stroke" d="M69 24v62M26 55h86"/>
+      </g>
+      <g class="ss-shelf">
+        <path class="ss-stroke" d="M238 56h58"/>
+        <rect class="ssf-a" x="242" y="38" width="8" height="18" rx="1"/>
+        <rect class="ssf-b" x="252" y="32" width="8" height="24" rx="1"/>
+        <rect class="ssf-c" x="262" y="42" width="8" height="14" rx="1"/>
+        <rect class="ssf-d" x="272" y="28" width="8" height="28" rx="1"/>
+      </g>
+      <g class="ss-coins">
+        <ellipse class="ssf-c" cx="52" cy="124" rx="17" ry="5"/>
+        <path class="ssf-c" d="M35 114h34v10H35z"/>
+        <ellipse class="ssf-c" cx="52" cy="114" rx="17" ry="5"/>
+        <path class="ssf-c" d="M35 106h34v8H35z"/>
+        <ellipse class="ssf-c" cx="52" cy="106" rx="17" ry="5"/>
+      </g>
+      <g class="ss-receipt-bg">
+        <path class="ss-stroke" d="M250 136V82c0-10 12-10 12-20 0-8-8-9-8-14"/>
+        <rect class="ss-soft" x="248" y="38" width="24" height="26" rx="3"/>
+        <path class="ss-stroke" d="M253 46h14M253 52h10"/>
+      </g>
+      <g class="ss-plant">
+        <path class="ss-stroke" d="M206 136v-16"/>
+        <path class="ssf-b" d="M206 120c-12 0-18-8-18-16 10 0 18 6 18 16Z"/>
+        <path class="ssf-b" d="M206 124c11 0 17-8 17-16-10 0-17 6-17 16Z"/>
+      </g>`,
+    study: () => `
+      <g class="ss-window">
+        <path class="ssf-b" d="M40 90V58a22 22 0 0 1 44 0v32z"/>
+        <path class="ss-stroke" d="M62 36v54M40 64h44"/>
+      </g>
+      <circle class="ss-sun" cx="272" cy="40" r="13"/>
+      <g class="ss-shelf">
+        <path class="ss-stroke" d="M214 96h82"/>
+        <rect class="ssf-a" x="220" y="76" width="9" height="20" rx="1"/>
+        <rect class="ssf-c" x="231" y="70" width="9" height="26" rx="1"/>
+        <rect class="ssf-b" x="242" y="80" width="9" height="16" rx="1"/>
+        <rect class="ssf-d" x="253" y="72" width="9" height="24" rx="1"/>
+      </g>
+      <g class="ss-pennant">
+        <path class="ss-stroke" d="M120 24q40 22 80 0"/>
+        <path class="ssf-a" d="M132 30l12 10-14 6z"/>
+        <path class="ssf-c" d="M156 38l12 10-14 6z"/>
+        <path class="ssf-b" d="M180 40l12 10-14 6z"/>
+      </g>
+      <path class="ssf-d" d="M0 140h320v40H0z"/>`,
+    office: () => `
+      <g class="ss-window">
+        <rect class="ssf-b" x="26" y="26" width="92" height="66" rx="7"/>
+        <path class="ss-stroke" d="M26 56h92M72 26v66"/>
+        <path class="ssf-soft" d="M34 84v-12h10v12zM52 84v-18h12v18zM74 84v-10h10v10zM90 84v-16h10v16z"/>
+      </g>
+      <g class="ss-clock">
+        <circle class="ss-soft" cx="268" cy="52" r="20"/>
+        <circle class="ss-stroke" cx="268" cy="52" r="20"/>
+        <path class="ss-stroke" d="M268 52v-9M268 52h6"/>
+      </g>
+      <g class="ss-plant">
+        <path class="ss-stroke" d="M232 136v-18"/>
+        <path class="ssf-b" d="M232 118c-14 0-20-9-20-18 11 0 20 7 20 18Z"/>
+        <path class="ssf-b" d="M232 124c12 0 19-9 19-18-11 0-19 7-19 18Z"/>
+        <path class="ssf-d" d="M222 134h20l-3 8h-14z"/>
+      </g>`,
+    flight: () => `
+      <circle class="ss-sun" cx="262" cy="42" r="15"/>
+      <g class="ss-cloud ss-cloud-a"><ellipse cx="84" cy="44" rx="28" ry="10"/><ellipse cx="106" cy="37" rx="18" ry="8"/></g>
+      <g class="ss-cloud ss-cloud-b"><ellipse cx="208" cy="72" rx="22" ry="7"/><ellipse cx="226" cy="68" rx="14" ry="5"/></g>
+      <path class="ss-stroke ss-path" d="M36 120C96 62 214 58 288 72" stroke-dasharray="4 8"/>
+      <g class="ss-plane">
+        <path class="ssf-a" d="M276 70l-26 12 7 5 24-6 10 9 5-3-5-12 9-8z"/>
+      </g>
+      <path class="ssf-b" d="M0 150c40-26 74-26 114 0z"/>
+      <path class="ssf-d" d="M0 150h320v30H0z"/>`,
+    family: () => `
+      <path class="ssf-d" d="M0 142h320v38H0z"/>
+      <path class="ssf-e" d="M38 132V86l46-32 46 32v46z"/>
+      <path class="ssf-a" d="M28 90l56-40 56 40-4 8-52-36-52 36z"/>
+      <rect class="ssf-b" x="70" y="106" width="17" height="26" rx="2"/>
+      <rect class="ssf-c" x="98" y="92" width="17" height="17" rx="2"/>
+      <circle class="ss-sun" cx="278" cy="36" r="14"/>
+      <path class="ssf-b" d="M238 142c0-14 10-22 22-22s22 8 22 22z"/>
+      <g class="ss-hearts-bg">
+        <path class="ssf-a" d="M250 62c-4-5-12-1-10 5 1 4 10 10 10 10s9-6 10-10c2-6-6-10-10-5Z"/>
+        <path class="ssf-a" d="M290 92c-3-4-9-1-8 4 1 3 8 7 8 7s7-4 8-7c1-5-5-8-8-4Z"/>
+      </g>`,
+    home: () => `
+      <path class="ssf-d" d="M0 146h320v34H0z"/>
+      <path class="ssf-e" d="M28 136V84l54-36 54 36v52z"/>
+      <path class="ssf-a" d="M18 88l64-42 64 42-4 8-60-38-60 38z"/>
+      <rect class="ssf-b" x="84" y="104" width="18" height="32" rx="2"/>
+      <rect class="ssf-c" x="110" y="94" width="16" height="16" rx="2"/>
+      <g class="ss-tree">
+        <path class="ss-stroke" d="M282 142v-24"/>
+        <circle class="ssf-b" cx="282" cy="98" r="19"/>
+        <circle class="ssf-b" cx="268" cy="108" r="12"/>
+        <circle class="ssf-b" cx="296" cy="108" r="12"/>
+      </g>
+      <g class="ss-fence">
+        <path class="ss-stroke" d="M206 142v-14M218 142v-14M230 142v-14M242 142v-14M254 142v-14"/>
+        <path class="ss-stroke" d="M202 134h56"/>
+      </g>`,
+    clock: () => `
+      <g class="ss-clock-big">
+        <circle class="ss-soft" cx="82" cy="72" r="42"/>
+        <circle class="ss-stroke" cx="82" cy="72" r="42"/>
+        <g class="ssf-ink" opacity=".35">
+          <circle cx="82" cy="38" r="1.8"/><circle cx="82" cy="106" r="1.8"/><circle cx="48" cy="72" r="1.8"/><circle cx="116" cy="72" r="1.8"/>
+          <circle cx="58" cy="48" r="1.5"/><circle cx="106" cy="48" r="1.5"/><circle cx="58" cy="96" r="1.5"/><circle cx="106" cy="96" r="1.5"/>
+        </g>
+        <g class="ss-hand-hour"><path class="ss-stroke" d="M82 72V50"/></g>
+        <g class="ss-hand-min"><path class="ss-stroke" d="M82 72h24"/></g>
+        <circle class="ssf-a" cx="82" cy="72" r="4"/>
+      </g>
+      <g class="ss-calendar">
+        <rect class="ss-soft" x="226" y="34" width="62" height="62" rx="7"/>
+        <path class="ssf-a" d="M226 48h62v-7a7 7 0 0 0-7-7h-48a7 7 0 0 0-7 7z"/>
+        <path class="ss-stroke" d="M240 48v48M254 48v48M268 48v48M226 62h62M226 76h62"/>
+      </g>
+      <path class="ssf-d" d="M0 138h320v42H0z"/>`,
+    passport: () => `
+      <g class="ss-globe">
+        <circle class="ssf-b" cx="248" cy="62" r="36"/>
+        <circle class="ss-stroke" cx="248" cy="62" r="36"/>
+        <ellipse class="ss-stroke" cx="248" cy="62" rx="15" ry="36"/>
+        <path class="ss-stroke" d="M212 62h72M218 44h60M218 80h60"/>
+      </g>
+      <g class="ss-shelf">
+        <path class="ss-stroke" d="M28 96h76"/>
+        <rect class="ssf-a" x="34" y="76" width="9" height="20" rx="1"/>
+        <rect class="ssf-c" x="45" y="70" width="9" height="26" rx="1"/>
+        <rect class="ssf-b" x="56" y="80" width="9" height="16" rx="1"/>
+      </g>
+      <path class="ssf-d" d="M0 138h320v42H0z"/>`,
+    custom: () => `
+      <g class="ss-sparkles">
+        <path class="ssf-a" d="M60 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+        <path class="ssf-c" d="M258 36l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
+        <path class="ssf-b" d="M286 96l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/>
+        <path class="ssf-a" d="M42 116l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/>
+      </g>
+      <path class="ss-stroke ss-dash" d="M14 14h292v152H14z" stroke-dasharray="6 9"/>
+      <path class="ssf-d" d="M0 140h320v40H0z"/>`,
+  };
+
+  const SCENE_FRONT = {
+    pool: () => `
+      <g class="ss-lounger">
+        <path class="ssf-e" d="M128 138h134l-12 18H140z"/>
+        <path class="ss-stroke" d="M148 156v12M244 156v12"/>
+        <rect class="ssf-c" x="150" y="132" width="92" height="9" rx="4.5"/>
+      </g>
+      <g class="ss-table">
+        <rect class="ssf-e" x="62" y="144" width="30" height="5" rx="2.5"/>
+        <path class="ss-stroke" d="M77 149v15M68 164h18"/>
+        <g class="ss-drink">
+          <path class="ssf-c" d="M68 128h18l-2 16H70z"/>
+          <path class="ss-stroke" d="M80 128l5-16"/>
+          <circle class="ssf-a" cx="70" cy="126" r="4"/>
+          <circle class="ssf-a" cx="77" cy="124" r="2.5"/>
+        </g>
+      </g>
+      <path class="ss-stroke ss-ripple" d="M112 136q10-5 20 0M106 146q10-5 20 0"/>`,
+    tax: () => `
+      <rect class="ssf-d" x="0" y="136" width="320" height="44"/>
+      <path class="ss-stroke" d="M0 136h320"/>
+      <g class="ss-calc">
+        <rect class="ssf-ink" x="120" y="116" width="80" height="48" rx="9" opacity=".12"/>
+        <rect class="ssf-e" x="120" y="110" width="80" height="50" rx="9"/>
+        <rect class="ssf-a" x="130" y="117" width="60" height="14" rx="3"/>
+        <rect class="ss-screen-line" x="135" y="122" width="30" height="5" rx="2.5"/>
+        <g class="ssf-ink" opacity=".35">
+          <circle cx="136" cy="141" r="3"/><circle cx="149" cy="141" r="3"/><circle cx="162" cy="141" r="3"/><circle cx="175" cy="141" r="3"/><circle cx="188" cy="141" r="3"/>
+          <circle cx="136" cy="152" r="3"/><circle cx="149" cy="152" r="3"/><circle cx="162" cy="152" r="3"/><circle cx="175" cy="152" r="3"/><circle cx="188" cy="152" r="3"/>
+        </g>
+        <circle class="ss-paw" cx="127" cy="114" r="6.5"/>
+        <circle class="ss-paw" cx="193" cy="114" r="6.5"/>
+      </g>
+      <g class="ss-pencil">
+        <rect class="ssf-c" x="214" y="142" width="46" height="7" rx="3.5" transform="rotate(-7 237 145)"/>
+        <path class="ssf-ink" d="M258 139l10 3-10 4z" transform="rotate(-7 237 145)" opacity=".5"/>
+      </g>
+      <g class="ss-receipt">
+        <rect class="ss-soft" x="198" y="40" width="24" height="34" rx="2"/>
+        <path class="ss-stroke" d="M203 48h14M203 55h10M203 62h14"/>
+        <path class="ss-stroke" d="M210 74c-4 12 2 18-4 28"/>
+      </g>`,
+    study: () => `
+      <path class="ssf-d" d="M0 140h320v40H0z"/>
+      <g class="ss-book-stack">
+        <rect class="ssf-a" x="34" y="150" width="66" height="12" rx="3"/>
+        <rect class="ssf-b" x="40" y="138" width="58" height="12" rx="3"/>
+        <rect class="ssf-c" x="28" y="126" width="50" height="12" rx="3"/>
+        <path class="ss-stroke" d="M42 132h20M46 144h18M40 156h22"/>
+      </g>
+      <g class="ss-notebook" transform="rotate(-6 246 152)">
+        <rect class="ss-soft" x="208" y="138" width="76" height="28" rx="4"/>
+        <path class="ss-stroke" d="M218 146h56M218 153h42M218 160h50"/>
+      </g>
+      <g class="ss-pencil">
+        <rect class="ssf-c" x="206" y="120" width="48" height="6" rx="3" transform="rotate(18 230 123)"/>
+        <path class="ssf-a" d="M252 122l8 2-8 4z" transform="rotate(18 230 123)"/>
+      </g>`,
+    office: () => `
+      <rect class="ssf-d" x="0" y="136" width="320" height="44"/>
+      <path class="ss-stroke" d="M0 136h320"/>
+      <g class="ss-laptop">
+        <rect class="ssf-ink" x="116" y="94" width="96" height="56" rx="6" opacity=".12"/>
+        <rect class="ssf-e" x="114" y="92" width="96" height="56" rx="6"/>
+        <rect class="ssf-b" x="121" y="99" width="82" height="38" rx="3"/>
+        <path class="ss-stroke" d="M129 108h44M129 115h56M129 122h32"/>
+        <path class="ssf-e" d="M102 154h120l-10 8H112z"/>
+        <circle class="ss-paw" cx="140" cy="152" r="6"/>
+        <circle class="ss-paw" cx="180" cy="152" r="6"/>
+      </g>
+      <g class="ss-mug">
+        <rect class="ssf-c" x="224" y="140" width="26" height="22" rx="5"/>
+        <path class="ss-stroke" d="M250 145h7a6 6 0 0 1 0 12h-7"/>
+        <path class="ss-stroke ss-steam" d="M231 134c3-6-3-8 0-14M239 134c3-6-3-8 0-14"/>
+      </g>
+      <g class="ss-badge">
+        <rect class="ssf-a" x="48" y="142" width="30" height="20" rx="3"/>
+        <path class="ss-stroke" d="M54 142v-10a9 9 0 0 1 18 0v10"/>
+        <path class="ssf-soft" d="M56 148h14v3H56z"/>
+      </g>`,
+    flight: () => `
+      <path class="ssf-e" d="M0 156h320v24H0z"/>
+      <g class="ss-suitcase">
+        <rect class="ssf-a" x="206" y="128" width="46" height="36" rx="7"/>
+        <path class="ss-stroke" d="M219 128v-9h20v9M219 128v36M206 142h46"/>
+      </g>
+      <g class="ss-ticket" transform="rotate(-7 66 148)">
+        <rect class="ss-soft" x="34" y="132" width="64" height="32" rx="4"/>
+        <path class="ss-stroke" d="M42 140h34M42 147h24M42 154h44"/>
+        <path class="ss-stroke" d="M84 132v32" stroke-dasharray="3 3"/>
+      </g>`,
+    family: () => `
+      <g class="ss-heart-float ss-hf-1"><path class="ssf-a" d="M170 118c-5-6-15-1-13 6 1 5 13 12 13 12s12-7 13-12c2-7-8-12-13-6Z"/></g>
+      <g class="ss-heart-float ss-hf-2"><path class="ssf-a" d="M210 100c-4-5-11-1-9 5 1 4 9 9 9 9s8-5 9-9c1-6-5-10-9-5Z"/></g>
+      <g class="ss-heart-float ss-hf-3"><path class="ssf-c" d="M132 106c-3-4-9-1-8 4 1 3 8 7 8 7s7-4 8-7c1-5-5-8-8-4Z"/></g>`,
+    home: (scene) => `
+      <path class="ssf-e" d="M0 156h320v24H0z"/>
+      ${HOME_FG[scene.fg] || HOME_FG.key}`,
+    clock: () => `
+      <rect class="ssf-d" x="0" y="136" width="320" height="44"/>
+      <path class="ss-stroke" d="M0 136h320"/>
+      <g class="ss-paper-stack">
+        <rect class="ss-soft" x="52" y="132" width="62" height="8" rx="3"/>
+        <rect class="ss-soft" x="46" y="124" width="62" height="8" rx="3"/>
+        <rect class="ssf-c" x="58" y="116" width="62" height="8" rx="3"/>
+      </g>
+      <g class="ss-hourglass">
+        <path class="ss-stroke" d="M238 116h36M238 152h36"/>
+        <path class="ssf-a" d="M242 118h28l-14 16z"/>
+        <path class="ssf-a" d="M242 150h28l-14-16z"/>
+        <path class="ss-stroke" d="M242 118l14 16 14-16M242 150l14-16 14 16"/>
+      </g>`,
+    passport: () => `
+      <g class="ss-passport">
+        <rect class="ssf-e" x="82" y="112" width="70" height="46" rx="7"/>
+        <rect class="ssf-a" x="82" y="112" width="16" height="46" rx="7"/>
+        <rect class="ss-soft" x="102" y="120" width="42" height="30" rx="3"/>
+        <circle class="ss-stroke" cx="123" cy="130" r="6"/>
+        <path class="ss-stroke" d="M112 144h22"/>
+      </g>
+      <g class="ss-stamp">
+        <rect class="ssf-c" x="258" y="96" width="18" height="12" rx="4"/>
+        <path class="ssf-ink" d="M262 108h10v14h-10z" opacity=".35"/>
+        <path class="ss-stroke" d="M262 108h10v14h-10z"/>
+      </g>
+      <g class="ss-stamp-mark">
+        <circle class="ssf-a" cx="242" cy="140" r="16" opacity=".4"/>
+        <circle class="ss-stroke" cx="242" cy="140" r="16" opacity=".6"/>
+        <path class="ss-stroke" d="M234 140h16M242 132v16" opacity=".6"/>
+      </g>`,
+    custom: () => `
+      <g class="ss-sheet" transform="rotate(-4 232 150)">
+        <rect class="ss-soft" x="196" y="126" width="80" height="40" rx="4"/>
+        <path class="ss-stroke" d="M206 136h44M206 144h58M206 152h36"/>
+      </g>
+      <g class="ss-pen">
+        <rect class="ssf-a" x="56" y="138" width="54" height="7" rx="3.5" transform="rotate(-12 83 141)"/>
+        <path class="ssf-ink" d="M108 132l9 2-9 5z" transform="rotate(-12 83 141)" opacity=".45"/>
+      </g>`,
+  };
+
+  const SET_SCENES = {
+    'student-visa': { kind: 'study', hat: 'cap', props: ['docs', 'sparkle'], say: 'Study file, one page at a time.' },
+    'work-visa': { kind: 'office', props: ['briefcase', 'check'], say: 'The work file is in order.' },
+    'business-visa': { kind: 'flight', props: ['mail', 'briefcase'], say: 'Boarding papers, ready.' },
+    'family-visa': { kind: 'family', props: ['heart', 'people'], say: 'Everyone’s papers, together.' },
+    pr: { kind: 'home', fg: 'key', props: ['globe', 'award'], say: 'Making a new place home.' },
+    extensions: { kind: 'clock', props: ['swap', 'check'], say: 'A little more time, filed.' },
+    passport: { kind: 'passport', props: ['stamp', 'plane'], say: 'Fresh pages, stamps ready.' },
+    leisure: { kind: 'pool', say: 'Holiday file, almost packed.' },
+    'family-visit': { kind: 'family', props: ['mail', 'heart'], say: 'A visit worth the paperwork.' },
+    'first-week': { kind: 'home', fg: 'suitcase', props: ['home', 'sparkle'], say: 'The first week, sorted.' },
+    'minor-travel': { kind: 'flight', props: ['heart', 'people'], say: 'Safe travels, all signed.' },
+    relocation: { kind: 'home', fg: 'boxes', props: ['globe', 'suitcase'], say: 'Boxes, keys and papers.' },
+    'in-itr': { kind: 'tax', props: ['rupee', 'docs'], say: 'Every deduction, accounted for.' },
+    'in-tds': { kind: 'tax', props: ['docs', 'check'], say: 'Form 16, filed neatly.' },
+    'in-gst': { kind: 'tax', props: ['invoice', 'rupee'], say: 'Returns, reconciled.' },
+    'us-federal': { kind: 'tax', props: ['star', 'docs'], say: 'Return season, sorted.' },
+    'us-freelance': { kind: 'tax', props: ['briefcase', 'rupee'], say: 'Every gig, tallied.' },
+    'gb-self-assessment': { kind: 'tax', props: ['clock', 'check'], say: 'Filed before the deadline.' },
+    'ca-t1': { kind: 'tax', props: ['docs', 'check'], say: 'T4s and receipts, in order.' },
+    'au-individual': { kind: 'tax', props: ['sun', 'docs'], say: 'Income statement, reconciled.' },
+    'ae-corporate': { kind: 'tax', props: ['briefcase', 'rupee'], say: 'The corporate file, in order.' },
+    'sg-individual': { kind: 'tax', props: ['docs', 'check'], say: 'IR8A, reliefs and receipts.' },
+    'de-est': { kind: 'tax', props: ['docs', 'check'], say: 'Wage statement, accounted for.' },
+    'nz-ir3': { kind: 'tax', props: ['docs', 'check'], say: 'IR3, balanced and filed.' },
+  };
+  const CUSTOM_SCENE = { kind: 'custom', props: ['sparkle', 'star'], say: 'Your set, your way.' };
+
+  function setScene(id, opts = {}) {
+    const scene = SET_SCENES[id] || CUSTOM_SCENE;
+    const back = (SCENE_BACK[scene.kind] || SCENE_BACK.custom)(scene);
+    const front = (SCENE_FRONT[scene.kind] || SCENE_FRONT.custom)(scene);
     return `
-      <div class="set-art" data-art="${esc(art.art)}" aria-hidden="true">
-        <span class="sa-halo"></span>
-        ${art.icons.map((name, i) => `<span class="sa-prop sa-prop-${i + 1}">${icon(name)}</span>`).join('')}
-        <span class="sa-pip">${mascotSvg('pet-art', art.say)}</span>
+      <div class="set-scene is-${esc(opts.size || 'banner')}" data-scene="${esc(scene.kind)}" aria-hidden="true">
+        <span class="ss-halo"></span>
+        <svg class="ss-bg" viewBox="0 0 320 180" aria-hidden="true" focusable="false">${back}</svg>
+        <span class="ss-pip">${mascotSvg('pet-art')}${scene.hat ? `<span class="ss-hat">${icon(scene.hat)}</span>` : ''}</span>
+        ${(scene.props || []).map((name, i) => `<span class="ss-prop ss-p${i + 1}">${icon(name)}</span>`).join('')}
+        <svg class="ss-fg" viewBox="0 0 320 180" aria-hidden="true" focusable="false">${front}</svg>
+        ${opts.say === false ? '' : `<span class="ss-say">${esc(scene.say)}</span>`}
+      </div>`;
+  }
+
+  function regionContext(service) {
+    const C = countryApi();
+    if (!C) return '';
+    const user = C.meta();
+    const target = targetMeta();
+    const showTarget = !service || usesTarget(service);
+    return `
+      <div class="guide-context">
+        <span class="gcx"><i aria-hidden="true">${esc(user.flag)}</i> Issued in <b>${esc(user.name)}</b></span>
+        ${showTarget ? `<span class="gcx"><i aria-hidden="true">${esc(target.flag)}</i> Destination <b>${esc(target.name)}</b></span>` : ''}
+        <small>Change regions in the sidebar.</small>
       </div>`;
   }
 
   function guideHome() {
-    const active = services().filter((s) => !s.soon && (s.journeys || []).length);
+    const active = services().filter((s) => !s.soon && journeysOf(s).length);
     const soon = services().filter((s) => s.soon);
     const packs = sortedPacks();
     return `
@@ -121,7 +586,7 @@
         <div class="guide-hero-copy">
           <p class="kicker">Guided setup</p>
           <h1>Start with a set,<br />not the template.</h1>
-          <p class="lede">Pick what you are doing — a student visa, a first week abroad, a family visit. Pip lists the documents that set usually needs, you tick what applies, and every item opens in the editor in order.</p>
+          <p class="lede">Pick what you are doing — a student visa, a first week abroad, a tax return. Pip lists the documents that set usually needs, you tick what applies, and every item opens in the editor in order.</p>
           <div class="guide-hero-points">
             <span><i>1</i> Choose a service</span>
             <span><i>2</i> Choose the set</span>
@@ -130,6 +595,8 @@
           </div>
         </div>
       </header>
+
+      ${regionContext(null)}
 
       <a class="guide-custom-banner" href="#/guide/custom">
         <span class="gcb-icon">${icon('sparkle')}</span>
@@ -153,7 +620,7 @@
 
       <section class="guide-block">
         <div class="guide-block-head">
-          <div><h2>What are you making?</h2><p>Immigration and travel are ready. Tax, work and HR sets are next.</p></div>
+          <div><h2>What are you making?</h2><p>Sets follow your region and destination. Change both in the sidebar — the list and the official links update.</p></div>
         </div>
         <div class="guide-svc-grid">
           ${active.map((s) => guideServiceCard(s)).join('')}
@@ -180,15 +647,16 @@
   }
 
   function guideServiceCard(service) {
-    const journeys = service.journeys || [];
+    const journeys = journeysOf(service);
     const total = new Set(journeys.flatMap((j) => journeyDocs(j).map(([type]) => type))).size;
+    const destination = service.id === 'immigration' && targetCode() ? ` · for ${targetMeta().name}` : '';
     return `
       <a class="guide-svc" href="#/guide/${esc(service.id)}">
         <span class="guide-svc-icon">${icon(service.icon || 'docs')}</span>
         <div class="guide-svc-copy">
           <h3>${esc(service.label)}</h3>
           <p>${esc(service.note || '')}</p>
-          <span class="guide-svc-meta">${journeys.length} set${journeys.length === 1 ? '' : 's'} · ${total} documents</span>
+          <span class="guide-svc-meta">${journeys.length} set${journeys.length === 1 ? '' : 's'} · ${total} documents${esc(destination)}</span>
         </div>
         <span class="guide-svc-arrow">→</span>
       </a>`;
@@ -199,12 +667,13 @@
     const service = serviceById(pack.service);
     const j = journeyById(service, pack.journey);
     const scope = j ? j.label : 'Custom set';
+    const destination = packTarget(pack) ? targetMeta(packTarget(pack)).name : '';
     return `
       <a class="guide-pack-row" href="#/set/${esc(pack.id)}">
         <span class="gpr-ring" style="--pct:${p.pct}"><b>${p.done}/${p.total}</b></span>
         <span class="gpr-copy">
           <b>${esc(pack.label || 'Document set')}</b>
-          <small>${service ? esc(service.label) + ' · ' : ''}${esc(scope)} · ${esc(personLabel(pack.personId))}</small>
+          <small>${service ? esc(service.label) + ' · ' : ''}${esc(scope)}${destination ? ' · ' + esc(destination) : ''} · ${esc(personLabel(pack.personId))}</small>
           <span class="gpr-bar"><i style="width:${p.pct}%"></i></span>
         </span>
         <span class="gpr-go">${p.done === p.total ? 'Open' : 'Resume'} →</span>
@@ -213,7 +682,7 @@
 
   function serviceView(service) {
     if (!service) return missingView('service');
-    const journeys = service.journeys || [];
+    const journeys = journeysOf(service);
     return `
     <div class="page guide-page">
       ${guideCrumbs([['#/guide', 'Guided setup'], [null, service.label]])}
@@ -225,11 +694,15 @@
           <p class="lede">${esc(service.note || '')} Pick the closest match — you can add or remove documents on the next step, or build a set of your own.</p>
         </div>
       </header>
+      ${regionContext(service)}
       <div class="guide-journey-grid">
         ${journeys.map((j) => {
           const docs = journeyDocs(j);
           return `<a class="guide-journey" href="#/guide/${esc(service.id)}/${esc(j.id)}">
-            <span class="gj-count">${docs.length}<small>docs</small></span>
+            <span class="gj-scene">
+              ${setScene(j.id, { size: 'card', say: false })}
+              <span class="gj-count">${docs.length}<small>docs</small></span>
+            </span>
             <span class="gj-copy">
               <b>${esc(j.label)}</b>
               <p>${esc(j.note || '')}</p>
@@ -237,7 +710,7 @@
             </span>
             <span class="guide-svc-arrow">→</span>
           </a>`;
-        }).join('') || `<div class="guide-empty">${mascotScene({ compact: true, title: 'Sets are on the way', copy: 'This service is being written. Try immigration or travel for now.' })}</div>`}
+        }).join('') || `<div class="guide-empty">${mascotScene({ compact: true, title: 'No sets for these regions yet', copy: 'Change your region or destination in the sidebar, or build a set from the library yourself.' })}</div>`}
         <a class="guide-journey is-custom" href="#/guide/custom">
           <span class="gj-count gj-count-icon">${icon('sparkle')}</span>
           <span class="gj-copy">
@@ -254,22 +727,24 @@
   function journeyView(service, journey) {
     if (!service || !journey) return missingView('journey');
     const docs = journeyDocs(journey);
-    const forms = journeyForms(service, journey);
+    const prefer = usesTarget(service) ? targetCode() : '';
+    const forms = journeyForms(service, journey, prefer);
     const totalItems = docs.length + forms.length;
     const person = ws.team[0] || { id: '', name: '' };
     const savedFor = (type) => ws.docs.filter((d) => d.type === type && d.employeeId === person.id).length;
     return `
     <div class="page guide-page">
-      ${setArt(journey.id)}
       ${guideCrumbs([['#/guide', 'Guided setup'], ['#/guide/' + service.id, service.label], [null, journey.label]])}
-      <header class="guide-head">
+      <header class="guide-head guide-head-scene-row">
         <span class="guide-head-icon">${icon(service.icon || 'docs')}</span>
         <div>
           <p class="kicker">${esc(service.label)} · ${esc(journey.label)}</p>
           <h1>Pick the documents you need.</h1>
           <p class="lede">${esc(journey.note || '')} Everything is ticked by default — untick what does not apply. Pip will put the rest into one set.</p>
         </div>
+        <div class="guide-head-scene">${setScene(journey.id)}</div>
       </header>
+      ${regionContext(service)}
 
       <div class="guide-check-layout">
         <section class="guide-check-card">
@@ -294,7 +769,7 @@
             ${forms.length ? `
               <div class="guide-form-head">
                 <span>${icon('globe')} Official forms &amp; portals</span>
-                <small>${forms.length} item${forms.length === 1 ? '' : 's'} you file on a government site</small>
+                <small>${forms.length} item${forms.length === 1 ? '' : 's'} you file on a government site · ${esc(prefer ? targetName() : countryName())} links first</small>
               </div>
               ${forms.map((form) => `<div class="guide-check-row guide-form-row">
                 <input type="checkbox" id="gf-${esc(form.id)}" data-guide-form value="${esc(form.id)}" checked />
@@ -350,13 +825,14 @@
     return `
     <div class="page guide-page">
       ${guideCrumbs([['#/guide', 'Guided setup'], [null, 'Build your own set']])}
-      <header class="guide-head">
+      <header class="guide-head guide-head-scene-row">
         <span class="guide-head-icon">${icon('sparkle')}</span>
         <div>
           <p class="kicker">Custom set</p>
           <h1>Build a set your way.</h1>
           <p class="lede">Mix documents from any service, name the set, and they open in the editor in this order. ${types.length} templates available.</p>
         </div>
+        <div class="guide-head-scene">${setScene('custom')}</div>
       </header>
 
       <div class="guide-check-layout">
@@ -434,11 +910,10 @@
       : ['#/guide/' + (service ? service.id : '') + '/' + (journey ? journey.id : ''), 'Use this checklist again →'];
     return `
     <div class="page guide-page pack-page">
-      ${setArt(custom ? 'custom' : journey.id)}
       ${guideCrumbs(crumbs)}
       <header class="guide-head pack-head">
         <div>
-          <p class="kicker">${custom ? 'Custom set' : esc(service.label) + (journey ? ' · ' + esc(journey.label) : '')}</p>
+          <p class="kicker">${custom ? 'Custom set' : esc(service.label) + (journey ? ' · ' + esc(journey.label) : '')}${packTarget(pack) ? ' · ' + esc(targetMeta(packTarget(pack)).name) : ''}</p>
           <h1>${esc(pack.label || 'Document set')}</h1>
           <p class="lede">${p.total} item${p.total === 1 ? '' : 's'} for ${esc(personLabel(pack.personId))}: ${docs.length} template${docs.length === 1 ? '' : 's'} here${forms.length ? ` and ${forms.length} official form link${forms.length === 1 ? '' : 's'}` : ''}. Edit the documents in order, mark each item done, and the set closes itself at the end.</p>
         </div>
@@ -452,7 +927,7 @@
 
       <section class="pack-progress-card ${complete ? 'is-complete' : ''}">
         <div class="pack-progress-copy">
-          <div class="pack-progress-pet">${mascotSvg('', complete ? 'All done. Beautifully filed.' : 'One at a time — I have the list.')}</div>
+          <div class="pack-progress-scene">${setScene(custom ? 'custom' : journey.id, { size: 'mini', say: false })}</div>
           <div>
             <b>${p.done} of ${p.total} done</b>
             <small>${complete ? (docs.length ? 'Every item is marked done. Print the set or download the ZIP.' : 'Every official item is marked done.') : `${p.total - p.done} left · last saved ${esc(fmtDate((pack.updatedAt || '').slice(0, 10), 'short'))}`}</small>
@@ -576,13 +1051,14 @@
     const service = custom ? null : serviceById(el.dataset.service);
     const journey = custom ? null : journeyById(service, el.dataset.journey);
     if (!custom && (!service || !journey)) { toast('That set is not available.', 'bad'); return; }
+    const target = usesTarget(service) ? targetCode() : '';
     const picked = Array.from(document.querySelectorAll('[data-guide-doc]'))
       .filter((input) => input.checked)
       .map((input) => input.value)
       .filter((type) => DOC_TYPES[type]);
     const pickedForms = Array.from(document.querySelectorAll('[data-guide-form]'))
       .filter((input) => input.checked)
-      .map((input) => formById(input.value))
+      .map((input) => formById(input.value, target))
       .filter(Boolean);
     if (!picked.length && !pickedForms.length) { toast('Tick at least one document or official form first.'); return; }
     const nameInput = document.querySelector('[data-guide-name]');
@@ -595,6 +1071,7 @@
       journey: custom ? 'custom' : journey.id,
       label: (nameInput && nameInput.value.trim()) || fallback,
       personId: employeeId,
+      target,
       docIds: [],
       forms: pickedForms.map((f) => ({
         id: f.id, label: f.label, authority: f.authority, url: f.url,
@@ -603,10 +1080,21 @@
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    const destination = target ? targetMeta() : null;
     picked.forEach((type, order) => {
       const doc = makeDoc(type, employeeId, { packId: pack.id, packOrder: order, packDone: false });
       if (ws.prefs.autoRef) doc.refNo = suggestRef(ws, type);
       if (!doc.place) doc.place = ws.brand.city || '';
+      if (destination) {
+        const defs = typeDef(type).fields || [];
+        [['destination', destination.short], ['destinationCountry', destination.short], ['country', destination.name]]
+          .forEach(([key, value]) => {
+            const field = defs.find((entry) => entry.k === key);
+            if (!field) return;
+            const current = doc.fields[key];
+            if (current === undefined || current === '' || current === field.def) doc.fields[key] = value;
+          });
+      }
       prefillDates(doc);
       ws.docs.push(doc);
       pack.docIds.push(doc.id);
@@ -727,7 +1215,16 @@
     updateCount();
   }
 
+  function onChange() {
+    return false;
+  }
+
   function handles(view) { return view === 'guide' || view === 'pack'; }
+
+  function journeyAvailable(serviceId, journeyId) {
+    const journey = journeyById(serviceById(serviceId), journeyId);
+    return !!journey && journeyVisible(journey, serviceId);
+  }
 
   function mount(route, app) {
     if (route.view === 'pack') {
@@ -776,5 +1273,5 @@
     return false;
   }
 
-  window.GuideUI = { handles, mount, onAction, onInput, packBar, packRail, packById, docsOf, progress };
+  window.GuideUI = { handles, mount, onAction, onInput, onChange, packBar, packRail, packById, docsOf, progress, journeyAvailable, featured: featuredSets, scene: setScene };
 })();

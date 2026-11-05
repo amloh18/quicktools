@@ -12,6 +12,9 @@
   const DATE = (k, label) => [k, label, 'date'];
   const APPLICANT = (def = '{{name}}') => F('applicant', 'Applicant', 'text', def);
   const DESTINATION = (def = 'Singapore') => F('destination', 'Destination country', 'text', def);
+  /* destinations supported by the immigration sets; the region list itself
+     lives in the regions table on the VPS */
+  const MAJOR_TARGETS = ['US', 'GB', 'CA', 'AU', 'NZ', 'IE', 'DE', 'NL', 'FR', 'EU'];
 
   QDCatalog.register([
 
@@ -1065,7 +1068,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
       note: 'Visas, permits and the proof that goes with them.',
       journeys: [
         {
-          id: 'student-visa', label: 'Student visa', template: 'studentVisaCover',
+          id: 'student-visa', label: 'Student visa', template: 'studentVisaCover', targets: MAJOR_TARGETS,
           note: 'Study abroad — admission, money, accommodation and the visa letter.',
           docs: [
             ['studentVisaCover', 'Covering letter to the visa officer'],
@@ -1082,7 +1085,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'work-visa', label: 'Work visa or permit', template: 'workVisaSupport',
+          id: 'work-visa', label: 'Work visa or permit', template: 'workVisaSupport', targets: MAJOR_TARGETS,
           note: 'An overseas role, the employer undertaking and the proof around it.',
           docs: [
             ['workVisaSupport', 'Core work visa support letter'],
@@ -1102,7 +1105,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'business-visa', label: 'Business visa', template: 'companyCoverBusinessVisa',
+          id: 'business-visa', label: 'Business visa', template: 'companyCoverBusinessVisa', targets: MAJOR_TARGETS,
           note: 'A short business trip with a host, a hotel and a funding letter.',
           docs: [
             ['companyCoverBusinessVisa', 'Company covers the traveller'],
@@ -1118,7 +1121,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'family-visa', label: 'Family or dependent visa', template: 'dependentVisaSupport',
+          id: 'family-visa', label: 'Family or dependent visa', template: 'dependentVisaSupport', targets: MAJOR_TARGETS,
           note: 'A spouse, child or parent joining the primary visa holder.',
           docs: [
             ['dependentVisaSupport', 'Dependent joins the primary holder'],
@@ -1131,7 +1134,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'pr', label: 'Permanent residency', template: 'prCoverLetter',
+          id: 'pr', label: 'Permanent residency', template: 'prCoverLetter', targets: MAJOR_TARGETS,
           note: 'The long application: residence, work, family and the cover letter.',
           docs: [
             ['prCoverLetter', 'Main permanent residency cover letter'],
@@ -1145,7 +1148,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'extensions', label: 'Extensions & changes', template: 'visaExtensionRequest',
+          id: 'extensions', label: 'Extensions & changes', template: 'visaExtensionRequest', targets: MAJOR_TARGETS,
           note: 'Stay longer, change status or document a return home.',
           docs: [
             ['visaExtensionRequest', 'Ask to extend the current visa'],
@@ -1156,7 +1159,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'passport', label: 'Passport & civil papers', template: 'passportApplicationCover',
+          id: 'passport', label: 'Passport & civil papers', template: 'passportApplicationCover', countries: ['IN'],
           note: 'Passport, name changes, birth and marriage records.',
           docs: [
             ['passportApplicationCover', 'Passport application covering letter'],
@@ -1234,7 +1237,146 @@ I understand that overstaying would breach the conditions of the visa. The retur
         },
       ],
     },
-    { id: 'tax', label: 'Tax', icon: 'rupee', note: 'Coming next: income, GST and filing papers.', soon: true, journeys: [] },
+    {
+      id: 'tax', label: 'Tax', icon: 'rupee',
+      note: 'Returns, deductions and filing papers for the country you work in.',
+      journeys: [
+        {
+          id: 'in-itr', label: 'Income tax return (ITR)', template: 'taxFilingCover', countries: ['IN'],
+          note: 'Salary, house property and deductions — the schedule an Indian ITR usually needs.',
+          docs: [
+            ['taxFilingCover', 'Covering letter for the return'],
+            ['incomeTaxSummary', 'Income, deductions and tax computed'],
+            ['taxPaymentDeclaration', 'Advance tax and self-assessment payments'],
+            ['rentalIncomeStatement', 'Rent received and property expenses'],
+            ['foreignIncomeDisclosure', 'Foreign income or assets, if any'],
+            ['taxDocumentChecklist', 'Form 16, AIS and proofs enclosed'],
+          ],
+        },
+        {
+          id: 'in-tds', label: 'TDS & Form 16', template: 'taxStatement', countries: ['IN'],
+          note: 'Reconcile tax deducted by the employer and claim the deductions behind it.',
+          docs: [
+            ['taxStatement', 'TDS summary for the year'],
+            ['form16Summary', 'Form 16 Part A and Part B summary'],
+            ['investmentDeclaration', 'Tax-saving investments declared'],
+            ['taxPaymentDeclaration', 'Tax already paid and the balance'],
+          ],
+        },
+        {
+          id: 'in-gst', label: 'GST return', template: 'businessExpenseSummary', countries: ['IN'],
+          note: 'Turnover, input credit and the working papers behind a GST return.',
+          docs: [
+            ['businessExpenseSummary', 'Turnover, expenses and net profit'],
+            ['incomeTaxSummary', 'Income and tax computation'],
+            ['taxFilingCover', 'Covering note to the tax officer'],
+            ['taxDocumentChecklist', 'Invoices and returns enclosed'],
+          ],
+        },
+        {
+          id: 'us-federal', label: 'Federal income tax return', template: 'taxFilingCover', countries: ['US'],
+          note: 'Wages, deductions, estimated payments and the schedules filed with the IRS.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, deductions and tax'],
+            ['taxPaymentDeclaration', 'Estimated tax and withholding'],
+            ['rentalIncomeStatement', 'Rental income schedule'],
+            ['foreignIncomeDisclosure', 'Foreign accounts and income'],
+            ['taxDocumentChecklist', 'W-2, 1099 and receipts enclosed'],
+          ],
+        },
+        {
+          id: 'us-freelance', label: 'Freelance & 1099 taxes', template: 'businessExpenseSummary', countries: ['US'],
+          note: 'Self-employment income, business expenses and quarterly estimates.',
+          docs: [
+            ['businessExpenseSummary', 'Income and deductible expenses'],
+            ['incomeTaxSummary', 'Net profit and tax computed'],
+            ['taxPaymentDeclaration', 'Quarterly estimates paid'],
+            ['taxAgentAuthorization', 'Authorise a preparer, if used'],
+            ['taxDocumentChecklist', '1099s and expense receipts'],
+          ],
+        },
+        {
+          id: 'gb-self-assessment', label: 'Self Assessment', template: 'taxFilingCover', countries: ['GB'],
+          note: 'Employment, self-employment and rental income for a UK Self Assessment.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, allowances and tax'],
+            ['rentalIncomeStatement', 'Property income and expenses'],
+            ['foreignIncomeDisclosure', 'Foreign income and assets'],
+            ['taxPaymentDeclaration', 'Payments on account made'],
+            ['taxDocumentChecklist', 'P60, P11D and receipts enclosed'],
+          ],
+        },
+        {
+          id: 'ca-t1', label: 'T1 income tax return', template: 'taxFilingCover', countries: ['CA'],
+          note: 'Employment, deductions and credits for a Canadian T1 return.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, deductions and tax'],
+            ['taxPaymentDeclaration', 'Instalments and withholding'],
+            ['rentalIncomeStatement', 'Rental income and expenses'],
+            ['foreignIncomeDisclosure', 'Foreign property and income'],
+            ['taxDocumentChecklist', 'T4, T5 and receipts enclosed'],
+          ],
+        },
+        {
+          id: 'au-individual', label: 'Individual tax return', template: 'taxFilingCover', countries: ['AU'],
+          note: 'Salary, deductions and offsets for an Australian individual return.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, deductions and tax'],
+            ['rentalIncomeStatement', 'Rental property schedule'],
+            ['foreignIncomeDisclosure', 'Foreign income and assets'],
+            ['taxDocumentChecklist', 'Income statement and receipts enclosed'],
+          ],
+        },
+        {
+          id: 'ae-corporate', label: 'Corporate tax', template: 'businessExpenseSummary', countries: ['AE'],
+          note: 'Taxable income, adjustments and the working papers for a UAE corporate return.',
+          docs: [
+            ['businessExpenseSummary', 'Revenue, expenses and profit'],
+            ['incomeTaxSummary', 'Taxable income and tax due'],
+            ['taxPaymentDeclaration', 'Advance payments and references'],
+            ['taxAgentAuthorization', 'Authorise the tax agent'],
+            ['taxDocumentChecklist', 'Financial statements and schedules'],
+          ],
+        },
+        {
+          id: 'sg-individual', label: 'Individual income tax', template: 'taxFilingCover', countries: ['SG'],
+          note: 'Employment income, reliefs and the IRAS filing pack.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, reliefs and tax'],
+            ['rentalIncomeStatement', 'Rental income and expenses'],
+            ['foreignIncomeDisclosure', 'Foreign income, where taxable'],
+            ['taxDocumentChecklist', 'IR8A and supporting receipts'],
+          ],
+        },
+        {
+          id: 'de-est', label: 'Income tax return (ESt)', template: 'taxFilingCover', countries: ['DE'],
+          note: 'Employment, freelance income and deductions for a German Einkommensteuer return.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, allowances and tax'],
+            ['businessExpenseSummary', 'Freelance or business income'],
+            ['taxPaymentDeclaration', 'Prepayments and withholding'],
+            ['taxDocumentChecklist', 'Wage statement and receipts enclosed'],
+          ],
+        },
+        {
+          id: 'nz-ir3', label: 'IR3 individual return', template: 'taxFilingCover', countries: ['NZ'],
+          note: 'Income, expenses and credits for a New Zealand IR3 return.',
+          docs: [
+            ['taxFilingCover', 'Cover letter for the return'],
+            ['incomeTaxSummary', 'Income, deductions and tax'],
+            ['rentalIncomeStatement', 'Rental income and expenses'],
+            ['foreignIncomeDisclosure', 'Foreign income and assets'],
+            ['taxDocumentChecklist', 'Income summary and receipts enclosed'],
+          ],
+        },
+      ],
+    },
     { id: 'work', label: 'Work', icon: 'brand', note: 'Coming next: offers, contracts and workplace letters.', soon: true, journeys: [] },
     { id: 'hr', label: 'HR', icon: 'people', note: 'Coming next: onboarding, leave and exit papers.', soon: true, journeys: [] },
   ];

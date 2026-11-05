@@ -15,6 +15,10 @@ create table if not exists users (
   last_seen_at  timestamptz not null default now()
 );
 
+-- Email + password sign-in. Accounts created before this column existed
+-- keep working with passkeys only.
+alter table users add column if not exists password_hash text;
+
 create table if not exists webauthn_credentials (
   id             uuid primary key default gen_random_uuid(),
   user_id        uuid not null references users(id) on delete cascade,
@@ -142,3 +146,54 @@ create table if not exists official_form_sources (
   last_crawled_at  timestamptz,
   created_at       timestamptz not null default now()
 );
+
+-- Regions --------------------------------------------------------
+-- Countries and areas the workspace can issue documents in and
+-- generate documents for. Edited on the VPS, served to the app.
+create table if not exists regions (
+  code            text primary key,
+  name            text not null,
+  short_name      text not null default '',
+  flag            text not null default '',
+  user_region     boolean not null default false,
+  target_region   boolean not null default false,
+  sort_order      integer not null default 100,
+  active          boolean not null default true,
+  updated_at      timestamptz not null default now()
+);
+
+create index if not exists regions_active_idx
+  on regions (active, sort_order);
+
+-- Shared links, review comments and signatures -------------------
+-- A share is an immutable snapshot of one document plus a small
+-- event log. The owner can revoke it; expiry is enforced on read.
+create table if not exists shares (
+  token         text primary key,
+  kind          text not null check (kind in ('view', 'sign')),
+  owner_kind    text not null check (owner_kind in ('guest', 'user')),
+  owner_id      text not null,
+  workspace     jsonb not null default '{}'::jsonb,
+  doc           jsonb not null,
+  settings      jsonb not null default '{}'::jsonb,
+  status        text not null default 'active' check (status in ('active', 'revoked')),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  expires_at    timestamptz not null default now() + interval '30 days'
+);
+
+create index if not exists shares_owner_idx on shares (owner_kind, owner_id);
+create index if not exists shares_expiry_idx on shares (expires_at);
+
+create table if not exists share_events (
+  id           bigserial primary key,
+  token        text not null references shares(token) on delete cascade,
+  kind         text not null check (kind in ('comment', 'signature', 'view')),
+  author       text not null default '',
+  body         text not null default '',
+  data         jsonb not null default '{}'::jsonb,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists share_events_token_idx
+  on share_events (token, created_at);

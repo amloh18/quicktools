@@ -107,6 +107,59 @@ function validEmail(value) {
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : '';
 }
 
+/* ---------------- passwords ---------------- */
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64, maxmem: 64 * 1024 * 1024 };
+
+function scryptAsync(password, salt, params) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, params.keylen, { N: params.N, r: params.r, p: params.p, maxmem: params.maxmem }, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+}
+
+function scryptText(salt, key) {
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64url')}$${key.toString('base64url')}`;
+}
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return scryptText(salt, await scryptAsync(password, salt, SCRYPT));
+}
+
+// Verified against a throwaway hash when the email is unknown so a wrong
+// address costs the same time as a wrong password.
+const DUMMY_PASSWORD_HASH = (() => {
+  const salt = crypto.randomBytes(16);
+  const options = { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, maxmem: SCRYPT.maxmem };
+  return scryptText(salt, crypto.scryptSync(crypto.randomBytes(24).toString('hex'), salt, SCRYPT.keylen, options));
+})();
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const params = {
+    N: Number(parts[1]),
+    r: Number(parts[2]),
+    p: Number(parts[3]),
+    keylen: 0,
+    maxmem: SCRYPT.maxmem,
+  };
+  if (!Number.isInteger(params.N) || !Number.isInteger(params.r) || !Number.isInteger(params.p)) return false;
+  const salt = Buffer.from(parts[4], 'base64url');
+  const expected = Buffer.from(parts[5], 'base64url');
+  if (!salt.length || !expected.length) return false;
+  params.keylen = expected.length;
+  const key = await scryptAsync(password, salt, params);
+  return key.length === expected.length && crypto.timingSafeEqual(key, expected);
+}
+
+function validPassword(value) {
+  const password = String(value == null ? '' : value);
+  return password.length >= 8 && password.length <= 200 ? password : '';
+}
+
 function validId(value, max = 80) {
   return typeof value === 'string' && value.length <= max && /^[a-z0-9][a-z0-9._:-]*$/i.test(value);
 }
@@ -348,6 +401,118 @@ async function workspaceFor(session) {
   };
 }
 
+/* ---------------- client country ---------------- */
+const GEO_TTL_MS = 24 * 3600000;
+const GEO_MISS_TTL_MS = 3600000;
+const GEO_COUNTRIES = new Set(['IN', 'US', 'GB', 'CA', 'AU', 'AE', 'SG', 'DE', 'NZ']);
+const geoCache = new Map();
+
+function normalizeIp(value) {
+  const ip = String(value || '').trim().replace(/^::ffff:/i, '');
+  return /^[0-9a-f.:]+$/i.test(ip) ? ip : '';
+}
+
+function privateIp(ip) {
+  if (!ip) return true;
+  if (ip === '::1' || ip === '::') return true;
+  if (/^(fe80|fc|fd)/i.test(ip)) return true;
+  const v4 = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!v4) return false;
+  const a = Number(v4[1]);
+  const b = Number(v4[2]);
+  return a === 0 || a === 10 || a === 127
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || (a === 100 && b >= 64 && b <= 127);
+}
+
+function clientIp(req) {
+  const chain = [req.ip, ...String(req.get('x-forwarded-for') || '').split(',')]
+    .map(normalizeIp)
+    .filter(Boolean);
+  return chain.find((ip) => !privateIp(ip)) || chain[0] || '';
+}
+
+function localeCountry(req) {
+  const header = String(req.get('accept-language') || '');
+  for (const part of header.split(',')) {
+    const tag = part.split(';')[0].trim();
+    const match = tag.match(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*-([a-z]{2})$/i);
+    if (match) return match[1].toUpperCase();
+  }
+  return '';
+}
+
+app.get('/api/geo', rateLimit('geo', 90, 600000), async (req, res) => {
+  const ip = clientIp(req);
+  const cached = ip ? geoCache.get(ip) : null;
+  if (cached && cached.until > Date.now()) {
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.json({ country: cached.country, source: cached.source });
+  }
+
+  let country = '';
+  let source = 'none';
+  if (ip && !privateIp(ip)) {
+    try {
+      const response = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code`, {
+        signal: AbortSignal.timeout(2500),
+        headers: { Accept: 'application/json' },
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const code = String((data && data.country_code) || '').toUpperCase();
+        if (data && data.success !== false && GEO_COUNTRIES.has(code)) {
+          country = code;
+          source = 'ip';
+        }
+      }
+    } catch { /* the lookup is best-effort; fall back to the language hint */ }
+  }
+  if (!country) {
+    const code = localeCountry(req);
+    if (GEO_COUNTRIES.has(code)) {
+      country = code;
+      source = 'locale';
+    }
+  }
+
+  if (ip) {
+    geoCache.set(ip, { country, source, until: Date.now() + (country ? GEO_TTL_MS : GEO_MISS_TTL_MS) });
+    if (geoCache.size > 5000) geoCache.delete(geoCache.keys().next().value);
+  }
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.json({ country, source });
+});
+
+/* regions come from the database so new countries are added on the VPS,
+   not by shipping a new frontend */
+app.get('/api/regions', rateLimit('regions', 120, 600000), async (req, res, next) => {
+  try {
+    const result = await query(
+      `select code, name, short_name, flag, user_region, target_region, sort_order
+         from regions where active = true
+        order by sort_order, name`
+    );
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({
+      regions: result.rows.map((row) => ({
+        code: row.code,
+        name: row.name,
+        short: row.short_name || row.name,
+        flag: row.flag,
+        user: row.user_region,
+        target: row.target_region,
+        sort: row.sort_order,
+      })),
+    });
+  } catch (err) {
+    if (err.code === '42P01') return res.json({ regions: [] });
+    next(err);
+  }
+});
+
 /* ---------------- health and session ---------------- */
 app.get('/api/health', async (req, res) => {
   try {
@@ -363,8 +528,21 @@ app.get('/api/me', async (req, res, next) => {
     const session = await loadSession(req);
     if (!session) return fail(res, 401, 'no_session');
     const workspace = await workspaceFor(session);
+    let auth = null;
+    if (session.kind === 'user') {
+      const result = await query(
+        `select (select count(*)::int from webauthn_credentials where user_id = $1) as passkeys,
+                (password_hash is not null) as has_password
+           from users where id = $1`,
+        [session.user_id]
+      );
+      auth = result.rowCount
+        ? { passkeys: Number(result.rows[0].passkeys || 0), password: Boolean(result.rows[0].has_password) }
+        : { passkeys: 0, password: false };
+    }
     res.json({
       ...mePayload(session),
+      auth,
       workspace: {
         revision: workspace.revision,
         updatedAt: workspace.updatedAt,
@@ -648,16 +826,7 @@ app.post('/api/auth/register/verify', requireSession, async (req, res, next) => 
     );
     if (!saved.rowCount) return fail(res, 409, 'credential_exists');
 
-    await upgradeSession(req, res, user.id, req.session.kind === 'guest' ? req.session.guest_id : null);
-    const workspace = await workspaceFor({ kind: 'user', user_id: user.id });
-    res.json({
-      ok: true,
-      mode: 'user',
-      user: { id: user.id, email: user.email, displayName: user.display_name },
-      guest: null,
-      serverTime: nowIso(),
-      workspace: { revision: workspace.revision, updatedAt: workspace.updatedAt },
-    });
+    res.json(await userAuthResponse(req, res, user));
   } catch (err) {
     next(err);
   }
@@ -736,17 +905,332 @@ app.post('/api/auth/login/verify', rateLimit('login', 30, 600000), async (req, r
     );
     await query('update users set last_seen_at = now() where id = $1', [stored.user_id]).catch(() => {});
 
-    const guestId = req.session && req.session.kind === 'guest' ? req.session.guest_id : null;
-    await upgradeSession(req, res, stored.user_id, guestId);
-    const workspace = await workspaceFor({ kind: 'user', user_id: stored.user_id });
+    res.json(await userAuthResponse(req, res, {
+      id: stored.user_id,
+      email: stored.email,
+      display_name: stored.display_name,
+    }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ---------------- email + password ---------------- */
+async function userAuthResponse(req, res, user) {
+  const guestId = req.session && req.session.kind === 'guest' ? req.session.guest_id : null;
+  await upgradeSession(req, res, user.id, guestId);
+  const auth = await query(
+    `select (select count(*)::int from webauthn_credentials where user_id = $1) as passkeys,
+            (password_hash is not null) as has_password
+       from users where id = $1`,
+    [user.id]
+  );
+  await query('update users set last_seen_at = now() where id = $1', [user.id]).catch(() => {});
+  const workspace = await workspaceFor({ kind: 'user', user_id: user.id });
+  return {
+    ok: true,
+    mode: 'user',
+    user: { id: user.id, email: user.email, displayName: user.display_name },
+    guest: null,
+    auth: {
+      passkeys: Number((auth.rows[0] && auth.rows[0].passkeys) || 0),
+      password: Boolean(auth.rows[0] && auth.rows[0].has_password),
+    },
+    serverTime: nowIso(),
+    workspace: { revision: workspace.revision, updatedAt: workspace.updatedAt },
+  };
+}
+
+app.post('/api/auth/password/register', requireSession, async (req, res, next) => {
+  try {
+    const email = validEmail(req.body && req.body.email);
+    const password = validPassword(req.body && req.body.password);
+    if (!email) return fail(res, 400, 'invalid_email');
+    if (!password) return fail(res, 400, 'weak_password');
+    const displayName = String((req.body && req.body.displayName) || '').trim().slice(0, 80) || email.split('@')[0];
+    const passwordHash = await hashPassword(password);
+
+    let user = (await query('select id, password_hash from users where email = $1', [email])).rows[0];
+    if (user) {
+      if (user.password_hash) return fail(res, 409, 'account_exists');
+      const creds = await query('select count(*)::int as count from webauthn_credentials where user_id = $1', [user.id]);
+      // An account that already has a passkey must be linked from inside that
+      // session, otherwise anyone who knows the email could set a password.
+      if (creds.rows[0].count > 0) return fail(res, 409, 'account_exists');
+      user = (await query(
+        `update users set display_name = $2, password_hash = $3, updated_at = now()
+          where id = $1
+          returning *`,
+        [user.id, displayName, passwordHash]
+      )).rows[0];
+    } else {
+      try {
+        user = (await query(
+          `insert into users (email, display_name, password_hash)
+           values ($1, $2, $3)
+           returning *`,
+          [email, displayName, passwordHash]
+        )).rows[0];
+      } catch (err) {
+        if (err.code === '23505') return fail(res, 409, 'account_exists');
+        throw err;
+      }
+    }
+
+    res.json(await userAuthResponse(req, res, user));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/password/login', rateLimit('pwlogin', 25, 600000), async (req, res, next) => {
+  try {
+    const email = validEmail(req.body && req.body.email);
+    const password = String((req.body && req.body.password) || '').slice(0, 400);
+    if (!email || !password) return fail(res, 401, 'invalid_credentials');
+    const user = (await query('select * from users where email = $1', [email])).rows[0];
+    let ok = false;
+    if (user && user.password_hash) ok = await verifyPassword(password, user.password_hash);
+    else await verifyPassword(password, DUMMY_PASSWORD_HASH);
+    if (!ok) return fail(res, 401, 'invalid_credentials');
+
+    res.json(await userAuthResponse(req, res, user));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ---------------- shared links, comments and signatures ---------------- */
+const SHARE_DAYS = Math.max(1, Number(process.env.SHARE_DAYS || 30));
+
+function shareOwner(req) {
+  const session = req.session;
+  if (!session) return null;
+  const id = session.kind === 'user' ? session.user_id : session.guest_id;
+  return id ? { kind: session.kind, id } : null;
+}
+
+function isShareOwner(session, row) {
+  if (!session || !row) return false;
+  const id = session.kind === 'user' ? session.user_id : session.guest_id;
+  return session.kind === row.owner_kind && id === row.owner_id;
+}
+
+function shareState(row) {
+  if (row.status !== 'active') return { ok: false, status: 410, error: 'share_revoked' };
+  if (new Date(row.expires_at) <= new Date()) return { ok: false, status: 410, error: 'share_expired' };
+  return { ok: true };
+}
+
+async function loadShareRow(token) {
+  const result = await query('select * from shares where token = $1', [String(token || '')]);
+  return result.rows[0] || null;
+}
+
+async function shareEvents(token) {
+  const result = await query(
+    `select id, kind, author, body, data, created_at
+       from share_events where token = $1
+      order by created_at asc, id asc`,
+    [token]
+  );
+  return result.rows.map((row) => ({
+    id: String(row.id),
+    kind: row.kind,
+    author: row.author,
+    body: row.body,
+    data: row.data || {},
+    at: row.created_at,
+  }));
+}
+
+function shareView(row, owner) {
+  const settings = row.settings || {};
+  return {
+    token: row.token,
+    kind: row.kind,
+    title: (row.doc && (row.doc.subject || row.doc.refNo)) || 'Document',
+    status: row.status,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    message: settings.message || '',
+    hasPassword: Boolean(settings.passwordHash),
+    owner: owner || false,
+  };
+}
+
+/* resolve a share for a request: owner sessions skip the password,
+   everyone else needs the header when the link is protected */
+async function authorizeShare(req, res, row) {
+  const state = shareState(row);
+  if (!state.ok) { fail(res, state.status, state.error); return null; }
+  const settings = row.settings || {};
+  if (settings.passwordHash) {
+    const session = await loadSession(req).catch(() => null);
+    if (!isShareOwner(session, row)) {
+      const given = String(req.get('x-share-password') || req.query.password || '');
+      if (!given || sha256(given) !== settings.passwordHash) {
+        res.status(401).json({ error: 'password_required', requiresPassword: true });
+        return null;
+      }
+    }
+  }
+  return row;
+}
+
+app.post('/api/shares', requireSession, rateLimit('sharecreate', 60, 600000), async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const kind = body.kind === 'sign' ? 'sign' : 'view';
+    const doc = body.doc;
+    const workspace = body.workspace;
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return fail(res, 400, 'invalid_document');
+    if (!workspace || typeof workspace !== 'object' || Array.isArray(workspace)) return fail(res, 400, 'invalid_workspace');
+    if (kind === 'sign' && !(Array.isArray(doc.signatureFields) && doc.signatureFields.length)) {
+      return fail(res, 400, 'signature_fields_required');
+    }
+    const raw = JSON.stringify({ doc, workspace });
+    if (Buffer.byteLength(raw) > 12 * 1024 * 1024) return fail(res, 413, 'share_too_large');
+    const password = String(body.password || '').slice(0, 120);
+    const owner = shareOwner(req);
+    const token = randomId('shr_');
+    const settings = {
+      passwordHash: password ? sha256(password) : '',
+      message: String(body.message || '').slice(0, 600),
+    };
+    const inserted = await query(
+      `insert into shares (token, kind, owner_kind, owner_id, workspace, doc, settings, expires_at)
+       values ($1, $2, $3, $4, $5, $6, $7, now() + $8::interval)
+       returning token, kind, created_at, expires_at`,
+      [token, kind, owner.kind, owner.id, JSON.stringify(workspace), JSON.stringify(doc), JSON.stringify(settings), days(SHARE_DAYS)]
+    );
+    const row = inserted.rows[0];
+    res.status(201).json({ token: row.token, kind: row.kind, createdAt: row.created_at, expiresAt: row.expires_at });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/shares', requireSession, async (req, res, next) => {
+  try {
+    const owner = shareOwner(req);
+    const result = await query(
+      `select s.token, s.kind, s.status, s.created_at, s.expires_at, s.doc,
+              (select count(*) from share_events e where e.token = s.token and e.kind = 'comment') as comments,
+              (select count(*) from share_events e where e.token = s.token and e.kind = 'signature') as signatures
+         from shares s
+        where s.owner_kind = $1 and s.owner_id = $2
+        order by s.created_at desc
+        limit 100`,
+      [owner.kind, owner.id]
+    );
     res.json({
-      ok: true,
-      mode: 'user',
-      user: { id: stored.user_id, email: stored.email, displayName: stored.display_name },
-      guest: null,
-      serverTime: nowIso(),
-      workspace: { revision: workspace.revision, updatedAt: workspace.updatedAt },
+      shares: result.rows.map((row) => ({
+        token: row.token,
+        kind: row.kind,
+        status: row.status,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        docId: row.doc && row.doc.id,
+        title: (row.doc && (row.doc.subject || row.doc.refNo)) || 'Document',
+        comments: Number(row.comments || 0),
+        signatures: Number(row.signatures || 0),
+      })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/shares/:token', rateLimit('shareopen', 180, 600000), async (req, res, next) => {
+  try {
+    const row = await loadShareRow(req.params.token);
+    if (!row) return fail(res, 404, 'share_not_found');
+    const authorized = await authorizeShare(req, res, row);
+    if (!authorized) return;
+    const session = await loadSession(req).catch(() => null);
+    const events = await shareEvents(row.token);
+    res.json({
+      share: shareView(row, isShareOwner(session, row)),
+      doc: row.doc,
+      workspace: row.workspace,
+      comments: events.filter((e) => e.kind === 'comment'),
+      signatures: events.filter((e) => e.kind === 'signature'),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/shares/:token/comments', rateLimit('sharecomment', 120, 600000), async (req, res, next) => {
+  try {
+    const row = await loadShareRow(req.params.token);
+    if (!row) return fail(res, 404, 'share_not_found');
+    if (!(await authorizeShare(req, res, row))) return;
+    const author = String((req.body && req.body.author) || 'Reviewer').trim().slice(0, 80) || 'Reviewer';
+    const text = String((req.body && req.body.body) || '').trim();
+    if (!text) return fail(res, 400, 'comment_required');
+    if (text.length > 4000) return fail(res, 413, 'comment_too_long');
+    const page = Math.max(0, Math.round(Number(req.body.page) || 0));
+    const inserted = await query(
+      `insert into share_events (token, kind, author, body, data)
+       values ($1, 'comment', $2, $3, $4)
+       returning id, created_at`,
+      [row.token, author, text, JSON.stringify({ page })]
+    );
+    res.status(201).json({
+      comment: { id: String(inserted.rows[0].id), kind: 'comment', author, body: text, data: { page }, at: inserted.rows[0].created_at },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/shares/:token/sign', rateLimit('sharesign', 60, 600000), async (req, res, next) => {
+  try {
+    const row = await loadShareRow(req.params.token);
+    if (!row) return fail(res, 404, 'share_not_found');
+    if (!(await authorizeShare(req, res, row))) return;
+    if (row.kind !== 'sign') return fail(res, 400, 'not_a_signature_request');
+    const body = req.body || {};
+    const fieldId = String(body.fieldId || '');
+    const signer = String(body.signer || '').trim().slice(0, 120);
+    const signature = String(body.signature || '');
+    if (!fieldId || !signer) return fail(res, 400, 'signer_and_field_required');
+    if (!/^data:image\/(png|jpeg);base64,/.test(signature)) return fail(res, 400, 'invalid_signature');
+    if (Buffer.byteLength(signature) > 2 * 1024 * 1024) return fail(res, 413, 'signature_too_large');
+    const fields = Array.isArray(row.doc.signatureFields) ? row.doc.signatureFields : [];
+    const field = fields.find((f) => f.id === fieldId);
+    if (!field) return fail(res, 404, 'signature_field_not_found');
+    if (field.signed) return fail(res, 409, 'already_signed');
+    const at = nowIso();
+    const nextFields = fields.map((f) => (f.id === fieldId ? {
+      ...f, signed: true, signer, signedAt: at, signature,
+    } : f));
+    const nextDoc = { ...row.doc, signatureFields: nextFields };
+    await query('update shares set doc = $1, updated_at = now() where token = $2', [JSON.stringify(nextDoc), row.token]);
+    const inserted = await query(
+      `insert into share_events (token, kind, author, body, data)
+       values ($1, 'signature', $2, $3, $4)
+       returning id, created_at`,
+      [row.token, signer, field.label || 'Signature', JSON.stringify({ fieldId, signature, signedAt: at })]
+    );
+    res.status(201).json({
+      field: nextFields.find((f) => f.id === fieldId),
+      signature: { id: String(inserted.rows[0].id), kind: 'signature', author: signer, body: field.label || 'Signature', data: { fieldId, signature, signedAt: at }, at: inserted.rows[0].created_at },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/shares/:token', requireSession, async (req, res, next) => {
+  try {
+    const row = await loadShareRow(req.params.token);
+    if (!row) return fail(res, 404, 'share_not_found');
+    if (!isShareOwner(req.session, row)) return fail(res, 403, 'not_owner');
+    await query(`update shares set status = 'revoked', updated_at = now() where token = $1`, [row.token]);
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

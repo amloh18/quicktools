@@ -20,11 +20,15 @@ async function prune() {
   const challenges = await query(
     `delete from webauthn_challenges where expires_at < now()`
   );
+  const shares = await query(
+    `delete from shares where expires_at < now() - interval '30 days'`
+  );
   return {
     sessions: sessions.rowCount,
     guests: guests.rowCount,
     workspaces: workspaces.rowCount,
     challenges: challenges.rowCount,
+    shares: shares.rowCount,
   };
 }
 
