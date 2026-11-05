@@ -1,0 +1,16 @@
+# macOS metadata files
+._*
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Freebuff project metadata
+.freebuff/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Environment
+.env
+.env.local

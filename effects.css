@@ -1,0 +1,326 @@
+/* ============================================================
+   QuickDoc tools — paper finishes
+   Ten finishes layered over a rendered document. Every texture is
+   an inline SVG so the page, the print output and the HTML export
+   all carry the same paper without external files.
+   ============================================================ */
+
+.fx-surface{
+  position:relative;
+  --fx-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)' opacity='.42'/%3E%3C/svg%3E");
+  --fx-mottle:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.011' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23m)' opacity='.35'/%3E%3C/svg%3E");
+  --fx-fiber:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.24 .29' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23f)' opacity='.36'/%3E%3C/svg%3E");
+  --fx-laid:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.003 .5' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23l)' opacity='.28'/%3E%3C/svg%3E");
+  --fx-drum:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='300'%3E%3Cfilter id='u'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72 .004' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='420' height='300' filter='url(%23u)' opacity='.5'/%3E%3C/svg%3E");
+  --fx-speck:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 .10 0 0 0 0 .09 0 0 0 0 .08 0 0 0 1 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 0 0 0 0 0 0 0 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23s)' opacity='.55'/%3E%3C/svg%3E");
+  --fx-dropout:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='d'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.58' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 0 0 0 0 0 0 0 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23d)' opacity='.6'/%3E%3C/svg%3E");
+}
+
+.fx-surface::before,
+.fx-surface::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  border-radius:inherit;background-repeat:repeat;background-position:center;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact;
+}
+.fx-surface::before{z-index:5}
+.fx-surface::after{z-index:6}
+
+/* ---------- 01 photocopied ---------- */
+.fx-surface.fx-photocopy{filter:grayscale(1) contrast(1.4) brightness(1.01) blur(.24px);background:#f6f6f3}
+.fx-surface.fx-photocopy::before{
+  background-image:
+    var(--fx-dropout),
+    linear-gradient(102deg, rgba(255,255,255,.55), transparent 42%, rgba(255,255,255,.3) 72%, transparent);
+  background-size:260px 260px,100% 100%;
+  mix-blend-mode:screen;opacity:.5;
+}
+.fx-surface.fx-photocopy::after{
+  background-image:
+    var(--fx-drum),
+    var(--fx-mottle),
+    var(--fx-grain),
+    radial-gradient(ellipse at 47% 43%, transparent 44%, rgba(20,20,18,.26) 100%);
+  background-size:420px 100%,520px 520px,220px 220px,100% 100%;
+  background-repeat:repeat,repeat,repeat,no-repeat;
+  mix-blend-mode:multiply;opacity:.8;
+}
+
+/* ---------- 02 aged ---------- */
+.fx-surface.fx-old{filter:sepia(.38) saturate(.8) contrast(.91) brightness(1) blur(.06px);background:#f3e8d1}
+.fx-surface.fx-old::before{
+  background-image:
+    radial-gradient(120% 90% at 22% 4%, rgba(255,253,242,.42), transparent 58%),
+    linear-gradient(100deg, rgba(255,255,255,.14), transparent 35%, transparent 70%, rgba(120,80,30,.08));
+  background-size:100% 100%,100% 100%;
+  mix-blend-mode:screen;opacity:.5;
+}
+.fx-surface.fx-old::after{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='x' x='-20%25' y='-20%25' width='140%25' height='140%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.016' numOctaves='3' seed='11' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='58' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='2.2'/%3E%3C/filter%3E%3Cg filter='url(%23x)' fill='%23764a19'%3E%3Ccircle cx='92' cy='120' r='14' opacity='.34'/%3E%3Ccircle cx='128' cy='102' r='6' opacity='.26'/%3E%3Ccircle cx='330' cy='250' r='10' opacity='.22'/%3E%3Ccircle cx='502' cy='94' r='18' opacity='.3'/%3E%3Ccircle cx='552' cy='134' r='7' opacity='.2'/%3E%3Ccircle cx='148' cy='470' r='8' opacity='.24'/%3E%3Ccircle cx='424' cy='532' r='14' opacity='.28'/%3E%3Ccircle cx='606' cy='432' r='6' opacity='.2'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--fx-laid),
+    var(--fx-fiber),
+    var(--fx-mottle),
+    linear-gradient(180deg, rgba(96,60,18,.2), transparent 14%, transparent 82%, rgba(96,60,18,.24)),
+    linear-gradient(90deg, rgba(96,60,18,.16), transparent 8%, transparent 92%, rgba(96,60,18,.14)),
+    radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(94,58,16,.22) 100%);
+  background-size:640px 640px,320px 100%,300px 300px,460px 460px,100% 100%,100% 100%,100% 100%;
+  mix-blend-mode:multiply;opacity:.95;
+}
+
+/* ---------- 03 water damaged ---------- */
+.fx-surface.fx-wet{filter:sepia(.08) saturate(.72) contrast(.955) brightness(1);background:#f1f2ec}
+.fx-surface.fx-wet::before{
+  background-image:
+    linear-gradient(128deg, rgba(255,255,255,.3), transparent 44%),
+    radial-gradient(ellipse 54% 22% at 48% 0, rgba(255,255,255,.22), transparent 72%);
+  background-size:100% 100%,100% 100%;
+  mix-blend-mode:screen;opacity:.5;
+}
+.fx-surface.fx-wet::after{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 794 1123' preserveAspectRatio='none'%3E%3Cfilter id='w' x='-25%25' y='-25%25' width='150%25' height='150%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.005 .008' numOctaves='4' seed='5' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='110' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='4'/%3E%3C/filter%3E%3Cg filter='url(%23w)'%3E%3Cellipse cx='112' cy='978' rx='262' ry='212' fill='%235c6b63' opacity='.1'/%3E%3Cellipse cx='112' cy='978' rx='242' ry='192' fill='none' stroke='%234c5a53' stroke-width='18' opacity='.1'/%3E%3Cellipse cx='112' cy='978' rx='208' ry='160' fill='none' stroke='%2355645c' stroke-width='5' opacity='.07'/%3E%3Cellipse cx='694' cy='166' rx='172' ry='136' fill='%235c6b63' opacity='.08'/%3E%3Cellipse cx='694' cy='166' rx='156' ry='122' fill='none' stroke='%234c5a53' stroke-width='14' opacity='.08'/%3E%3Cellipse cx='430' cy='34' rx='320' ry='78' fill='%235c6b63' opacity='.06'/%3E%3Cellipse cx='430' cy='36' rx='300' ry='64' fill='none' stroke='%23505f58' stroke-width='12' opacity='.06'/%3E%3C/g%3E%3Cg filter='url(%23w)'%3E%3Cellipse cx='640' cy='758' rx='28' ry='11' fill='%2356655d' opacity='.1'/%3E%3Cellipse cx='682' cy='800' rx='16' ry='7' fill='%2356655d' opacity='.09'/%3E%3Cellipse cx='222' cy='704' rx='20' ry='8' fill='%2356655d' opacity='.08'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--fx-fiber),
+    var(--fx-mottle),
+    linear-gradient(94deg, rgba(44,58,52,.05), transparent 18%, transparent 82%, rgba(44,58,52,.06)),
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(44,58,52,.12) 100%);
+  background-size:100% 100%,300px 300px,460px 460px,100% 100%,100% 100%;
+  mix-blend-mode:multiply;opacity:.95;
+}
+
+/* ---------- 04 coffee ring ---------- */
+.fx-surface.fx-coffee{filter:sepia(.28) saturate(.88) contrast(.99);background:#f8efdd}
+.fx-surface.fx-coffee::before{
+  background-image:
+    radial-gradient(120% 90% at 26% 6%, rgba(255,254,247,.45), transparent 60%),
+    radial-gradient(ellipse 40% 28% at 79% 74%, rgba(255,246,225,.3), transparent 70%);
+  background-size:100% 100%,100% 100%;
+  mix-blend-mode:screen;opacity:.55;
+}
+.fx-surface.fx-coffee::after{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 794 1123' preserveAspectRatio='none'%3E%3Cfilter id='c' x='-25%25' y='-25%25' width='150%25' height='150%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .009' numOctaves='4' seed='9' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='94' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='1.2'/%3E%3C/filter%3E%3Cg filter='url(%23c)'%3E%3Cellipse cx='610' cy='814' rx='126' ry='120' fill='%235d3711' opacity='.05'/%3E%3Ccircle cx='610' cy='812' r='118' fill='none' stroke='%235a340f' stroke-width='8' opacity='.52' stroke-dasharray='420 14 176 18 92 10'/%3E%3Ccircle cx='612' cy='810' r='112' fill='none' stroke='%23623c16' stroke-width='3' opacity='.26' stroke-dasharray='250 12 300 16 120 8'/%3E%3Ccircle cx='606' cy='816' r='124' fill='none' stroke='%235d3711' stroke-width='5' opacity='.14'/%3E%3Ccircle cx='600' cy='800' r='96' fill='none' stroke='%235d3711' stroke-width='1.6' opacity='.1'/%3E%3Ccircle cx='626' cy='826' r='132' fill='none' stroke='%235d3711' stroke-width='3' opacity='.1'/%3E%3C/g%3E%3Cg filter='url(%23c)' fill='%235a340f'%3E%3Ccircle cx='462' cy='700' r='7' opacity='.3'/%3E%3Ccircle cx='492' cy='728' r='3.4' opacity='.24'/%3E%3Ccircle cx='448' cy='742' r='1.8' opacity='.2'/%3E%3Ccircle cx='742' cy='936' r='2.4' opacity='.16'/%3E%3Ccircle cx='504' cy='958' r='1.5' opacity='.14'/%3E%3Ccircle cx='726' cy='684' r='2' opacity='.18'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--fx-mottle),
+    var(--fx-fiber),
+    radial-gradient(ellipse at 50% 50%, transparent 58%, rgba(94,56,18,.1) 100%);
+  background-size:100% 100%,460px 460px,300px 300px,100% 100%;
+  mix-blend-mode:multiply;opacity:.96;
+}
+
+/* ---------- 05 creased ---------- */
+.fx-surface.fx-creased{filter:brightness(.997) contrast(1.008);background:#fcfaf4}
+.fx-surface.fx-creased::before{
+  background-image:
+    linear-gradient(100deg, rgba(255,255,255,.22), transparent 28%, transparent 72%, rgba(70,58,42,.045)),
+    radial-gradient(ellipse at 50% 50%, transparent 60%, rgba(70,58,42,.06) 100%);
+  background-size:100% 100%,100% 100%;
+  opacity:.9;
+}
+.fx-surface.fx-creased::after{
+  background-image:
+    linear-gradient(0deg,
+      transparent calc(33.6% - 18px), rgba(70,58,42,.025) calc(33.6% - 11px), rgba(70,58,42,.1) calc(33.6% - 2px),
+      rgba(70,58,42,.22) calc(33.6% - .5px), rgba(255,255,255,.7) calc(33.6% + 1.5px),
+      rgba(255,255,255,.18) calc(33.6% + 8px), transparent calc(33.6% + 19px)),
+    linear-gradient(0deg,
+      transparent calc(66.4% - 18px), rgba(70,58,42,.02) calc(66.4% - 11px), rgba(70,58,42,.08) calc(66.4% - 2px),
+      rgba(70,58,42,.19) calc(66.4% - .5px), rgba(255,255,255,.62) calc(66.4% + 1.5px),
+      rgba(255,255,255,.15) calc(66.4% + 8px), transparent calc(66.4% + 19px)),
+    linear-gradient(86deg,
+      transparent calc(50% - 26px), rgba(70,58,42,.02) calc(50% - 12px), rgba(70,58,42,.055) calc(50% - 1px),
+      rgba(255,255,255,.26) calc(50% + 1px), rgba(255,255,255,.08) calc(50% + 10px), transparent calc(50% + 28px)),
+    var(--fx-fiber),
+    var(--fx-mottle);
+  background-size:100% 100%,100% 100%,100% 100%,300px 300px,460px 460px;
+  opacity:.95;filter:blur(.55px);
+}
+
+/* ---------- 06 fax ---------- */
+.fx-surface.fx-fax{filter:grayscale(1) contrast(1.68) brightness(1.02) blur(.3px);background:#f8f8f4}
+.fx-surface.fx-fax::before{
+  background-image:var(--fx-dropout);
+  background-size:260px 260px;
+  mix-blend-mode:screen;opacity:.45;
+}
+.fx-surface.fx-fax::after{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='380' height='380'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.0015 .17' numOctaves='2' seed='9' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 .05 0 0 0 0 .05 0 0 0 0 .05 0 0 0 1 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='0 .5 .05 .6 .02 .5 .06 .34'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='380' height='380' filter='url(%23b)' opacity='.55'/%3E%3C/svg%3E"),
+    var(--fx-fiber),
+    var(--fx-speck),
+    repeating-linear-gradient(0deg, rgba(8,8,8,.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 50%, transparent 50%, rgba(16,16,16,.2) 100%);
+  background-size:380px 380px,320px 320px,200px 200px,100% 100%,100% 100%;
+  mix-blend-mode:multiply;opacity:.62;
+}
+
+/* ---------- 07 carbon copy ---------- */
+.fx-surface.fx-carbon{filter:contrast(1.07) saturate(.9) blur(.1px);background:#f4f6fa;text-shadow:.5px .4px 0 rgba(28,52,110,.2), -.3px -.2px 0 rgba(28,52,110,.08)}
+.fx-surface.fx-carbon::before{
+  background-image:
+    linear-gradient(126deg, rgba(255,255,255,.45), transparent 45%),
+    radial-gradient(ellipse 62% 40% at 30% 18%, rgba(255,255,255,.3), transparent 70%);
+  background-size:100% 100%,100% 100%;
+  mix-blend-mode:screen;opacity:.55;
+}
+.fx-surface.fx-carbon::after{
+  background-image:
+    radial-gradient(ellipse 46% 34% at 24% 22%, rgba(36,64,148,.13), transparent 70%),
+    radial-gradient(ellipse 38% 28% at 82% 74%, rgba(36,64,148,.1), transparent 72%),
+    var(--fx-mottle),
+    var(--fx-fiber),
+    linear-gradient(94deg, rgba(36,64,148,.06), transparent 16%, transparent 84%, rgba(36,64,148,.07)),
+    radial-gradient(ellipse at 50% 50%, transparent 56%, rgba(26,48,112,.13) 100%);
+  background-size:100% 100%,100% 100%,460px 460px,300px 300px,100% 100%,100% 100%;
+  mix-blend-mode:multiply;opacity:.72;
+}
+
+/* ---------- 08 sun-faded ---------- */
+.fx-surface.fx-faded{filter:saturate(.32) contrast(.77) brightness(1.1);background:#fdfaec}
+.fx-surface.fx-faded::before{
+  background-image:
+    radial-gradient(105% 82% at 16% 10%, rgba(255,255,248,.88), rgba(255,252,235,.4) 40%, transparent 66%),
+    radial-gradient(80% 60% at 62% 34%, rgba(255,255,250,.45), transparent 70%),
+    linear-gradient(180deg, rgba(255,255,255,.26), transparent 30%);
+  background-size:100% 100%,100% 100%,100% 100%;
+  mix-blend-mode:screen;opacity:.95;
+}
+.fx-surface.fx-faded::after{
+  background-image:
+    linear-gradient(186deg, rgba(166,134,56,.08), transparent 20%, transparent 74%, rgba(166,134,56,.16)),
+    radial-gradient(ellipse 70% 50% at 88% 92%, rgba(168,136,58,.18), transparent 62%),
+    radial-gradient(ellipse 45% 32% at 8% 78%, rgba(168,136,58,.09), transparent 70%),
+    var(--fx-mottle),
+    var(--fx-fiber);
+  background-size:100% 100%,100% 100%,100% 100%,460px 460px,300px 300px;
+  mix-blend-mode:multiply;opacity:.6;
+}
+
+/* ---------- 09 ink smudged ---------- */
+.fx-surface.fx-smudge{filter:blur(.38px) contrast(1.03) saturate(.95);background:#fbfaf5}
+.fx-surface.fx-smudge::after{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='460'%3E%3Cfilter id='s' x='-20%25' y='-40%25' width='140%25' height='180%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 .09' numOctaves='3' seed='3' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='42' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='2.4'/%3E%3C/filter%3E%3Cg filter='url(%23s)' fill='%2314161a'%3E%3Crect x='24' y='76' width='248' height='5' opacity='.2'/%3E%3Crect x='300' y='118' width='206' height='4' opacity='.17'/%3E%3Crect x='96' y='158' width='150' height='3' opacity='.14'/%3E%3Crect x='118' y='238' width='322' height='7' opacity='.14'/%3E%3Crect x='430' y='306' width='134' height='5' opacity='.18'/%3E%3Crect x='52' y='352' width='186' height='3' opacity='.15'/%3E%3Crect x='356' y='396' width='160' height='4' opacity='.13'/%3E%3C/g%3E%3Cg filter='url(%23s)' fill='%2314161a'%3E%3Cellipse cx='586' cy='62' rx='52' ry='26' opacity='.1'/%3E%3Cellipse cx='76' cy='430' rx='46' ry='22' opacity='.09'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--fx-grain);
+  background-size:640px 460px,220px 220px;
+  mix-blend-mode:multiply;opacity:.8;
+}
+
+/* ---------- 10 worn edges ---------- */
+.fx-surface.fx-worn{filter:sepia(.22) contrast(1.005) brightness(1);background:#faf3e5}
+.fx-surface.fx-worn::before{
+  background-image:
+    linear-gradient(to bottom right, transparent 0 calc(50% - 4px), rgba(60,42,18,.4) calc(50% - 2px), rgba(255,255,255,.8) calc(50% + 1px), #f9f1e0 calc(50% + 3px), #e8d9bd 100%),
+    radial-gradient(circle at 100% 100%, rgba(90,64,30,.22), transparent 32%),
+    linear-gradient(100deg, rgba(255,255,255,.16), transparent 30%, transparent 72%, rgba(90,64,30,.05));
+  background-size:86px 86px,240px 240px,100% 100%;
+  background-position:100% 100%,100% 100%,center;
+  background-repeat:no-repeat,no-repeat,no-repeat;
+  opacity:.95;
+}
+.fx-surface.fx-worn::after{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 794 1123' preserveAspectRatio='none'%3E%3Cfilter id='e' x='-10%25' y='-10%25' width='120%25' height='120%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.014' numOctaves='3' seed='7' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='60' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='5'/%3E%3C/filter%3E%3Cg filter='url(%23e)' fill='none' stroke='%23694a1c'%3E%3Crect x='10' y='10' width='774' height='1103' rx='7' stroke-width='20' opacity='.17'/%3E%3Crect x='22' y='22' width='750' height='1079' rx='5' stroke-width='7' opacity='.1'/%3E%3C/g%3E%3Cg filter='url(%23e)' fill='%236b4a1b'%3E%3Cellipse cx='44' cy='342' rx='22' ry='12' opacity='.2'/%3E%3Cellipse cx='756' cy='618' rx='26' ry='14' opacity='.18'/%3E%3Cellipse cx='388' cy='18' rx='58' ry='9' opacity='.16'/%3E%3Cellipse cx='210' cy='1110' rx='42' ry='8' opacity='.14'/%3E%3C/g%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='x' x='-20%25' y='-20%25' width='140%25' height='140%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.016' numOctaves='3' seed='11' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='52' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='2.2'/%3E%3C/filter%3E%3Cg filter='url(%23x)' fill='%23724d1d'%3E%3Ccircle cx='118' cy='104' r='10' opacity='.22'/%3E%3Ccircle cx='512' cy='520' r='9' opacity='.2'/%3E%3Ccircle cx='604' cy='148' r='7' opacity='.18'/%3E%3Ccircle cx='88' cy='556' r='6' opacity='.18'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--fx-fiber),
+    var(--fx-mottle),
+    linear-gradient(90deg, rgba(104,74,34,.1), transparent 3.6%),
+    linear-gradient(270deg, rgba(104,74,34,.08), transparent 3.2%),
+    radial-gradient(ellipse at 50% 50%, transparent 60%, rgba(104,74,34,.11) 100%);
+  background-size:100% 100%,640px 640px,300px 300px,460px 460px,100% 100%,100% 100%,100% 100%;
+  mix-blend-mode:multiply;opacity:.9;
+}
+
+/* ============================================================
+   Finish picker used by the download dialog
+   ============================================================ */
+.fx-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.fx-card{
+  display:flex;align-items:center;gap:9px;text-align:left;width:100%;
+  background:var(--ax-surface);border:1px solid var(--ax-line);border-radius:10px;
+  padding:6px;cursor:pointer;color:var(--ax-ink);font:inherit;
+  transition:border-color var(--ax-fast) var(--ax-ease),box-shadow var(--ax-fast) var(--ax-ease),transform var(--ax-fast) var(--ax-ease);
+}
+.fx-card:hover{border-color:var(--ax-line-strong);transform:translateY(-1px)}
+.fx-card:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ax-focus)}
+.fx-card.on{border-color:var(--ax-accent);background:var(--ax-accent-soft);box-shadow:0 0 0 2px var(--ax-focus)}
+.fx-card-copy{min-width:0}
+.fx-card b{display:block;font-size:11px;font-weight:640;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-card small{display:block;font-size:9px;line-height:1.3;color:var(--ax-muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-chip{
+  display:block;position:relative;flex:0 0 38px;width:38px;height:48px;border-radius:4px;overflow:hidden;
+  background:#fff;border:1px solid var(--ax-line);
+}
+.fx-chip i{display:block;height:2px;margin:4px 5px 0;border-radius:1px;background:#3f3f3f}
+.fx-chip i:first-child{margin-top:7px;width:60%}
+.fx-chip i:nth-child(2){width:78%}
+.fx-chip i:nth-child(3){width:70%}
+.fx-chip i:nth-child(4){width:48%}
+
+/* ============================================================
+   Download dialog
+   ============================================================ */
+.export-modal{width:min(980px,100%)}
+.export-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.export-head h2{font-size:15px}
+.export-head p{margin:2px 0 0;font-size:10.5px;color:var(--ax-muted);line-height:1.4}
+.ex-body{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+.ex-preview{
+  background:var(--ax-bg-deep);border:1px solid var(--ax-line);border-radius:12px;
+  padding:12px;overflow:hidden;display:flex;justify-content:center;
+}
+.ex-preview .doc-scale{width:794px;max-width:none;flex:0 0 auto;zoom:.64}
+.ex-preview .slip{box-shadow:0 12px 28px rgba(45,34,20,.16)}
+.ex-side{min-width:0}
+.ex-side h3{font-size:12px;margin-bottom:3px}
+.ex-side .ex-note{font-size:10.5px;line-height:1.5;color:var(--ax-muted);margin-bottom:10px}
+.ex-side .fx-grid{grid-template-columns:1fr;max-height:330px;overflow:auto;padding-right:2px}
+.ex-metaline{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:var(--ax-muted);margin:10px 0 0}
+.ex-metaline b{font-weight:600;color:var(--ax-ink-2)}
+.ex-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.ex-actions .btn{flex:1 1 auto}
+.ex-hint{font-size:10px;color:var(--ax-muted);line-height:1.45;margin-top:9px}
+
+@media (max-width:860px){
+  .ex-body{grid-template-columns:1fr}
+  .ex-side{order:-1}
+  .ex-side .fx-grid{grid-template-columns:1fr 1fr;max-height:none}
+  .ex-preview{display:none}
+  .fx-card{padding:7px}
+  .fx-card b{white-space:normal}
+  .fx-card small{display:none}
+}
+@media (max-width:520px){
+  .ex-actions .btn{flex:1 1 100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .fx-card{transition:none}
+}
+
+/* ============================================================
+   Paper-aware print preview inside the download dialog
+   ============================================================ */
+.ex-preview{overflow:auto;max-height:min(70vh,660px);justify-content:flex-start;align-items:flex-start}
+.ex-preview .doc-scale{zoom:.62}
+.ex-side > h3:first-of-type{margin-top:0}
+.ex-side h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:14px 0 4px}
+.fmt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:13px}
+.fmt-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 8px;border:1px solid var(--ax-line);border-radius:10px;background:var(--ax-surface);color:var(--ax-ink-2);cursor:pointer;text-align:left;min-width:0;transition:border-color var(--ax-fast),background var(--ax-fast),box-shadow var(--ax-fast),transform var(--ax-fast)}
+.fmt-btn .ico{width:14px;height:14px;color:var(--ax-muted);margin-bottom:2px}
+.fmt-btn b{font-size:11px;font-weight:640}
+.fmt-btn small{font-size:8.5px;line-height:1.25;color:var(--ax-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.fmt-btn:hover{border-color:var(--ax-line-strong);background:var(--ax-surface-2);transform:translateY(-1px)}
+.fmt-btn.on{border-color:var(--ax-accent);background:var(--ax-accent-soft);color:var(--ax-accent-strong);box-shadow:0 0 0 2px var(--ax-focus)}
+.fmt-btn.on .ico{color:var(--ax-accent-strong)}
+.ex-hintword{font-size:8.5px;letter-spacing:.06em;text-transform:none;color:var(--ax-muted-2);font-weight:520}
+.ex-preview-wrap{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ex-preview-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ax-muted);font-weight:660}
+.ex-preview-head b{font-size:10px;letter-spacing:.02em;text-transform:none;color:var(--ax-ink-2);font-weight:560}
+.paper-chip{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:var(--ax-muted);background:var(--ax-surface-2);border:1px solid var(--ax-line);border-radius:999px;padding:3px 8px;white-space:nowrap}
+.paper-chip .ico{width:12px;height:12px}
+.export-stage{position:fixed;left:-12000px;top:0;z-index:-1;background:#fff;pointer-events:none}
+.export-stage .slip{width:794px;max-width:794px;margin:0;zoom:1}
+.slip.export-flat{zoom:1 !important}
+@media (max-width:860px){
+  .ex-preview .doc-scale{zoom:.55}
+}
+/* the raster export keeps the sheet clean and fast: no decorative grain */
+.export-stage .slip{background-image:none}
