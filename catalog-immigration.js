@@ -1055,8 +1055,8 @@ I understand that overstaying would breach the conditions of the visa. The retur
   ]);
 
   /* ============================================================
-     Guided journeys
-     A journey is an ordered checklist of template ids with a
+     Guided sets
+     A set is an ordered checklist of template ids with a
      plain-language note. The guide screen reads this list.
      ============================================================ */
   window.QD_GUIDES = [
@@ -1070,6 +1070,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
           docs: [
             ['studentVisaCover', 'Covering letter to the visa officer'],
             ['statementOfPurpose', 'Why this course, why now'],
+            ['gapYearExplanation', 'Explain a break in study'],
             ['admissionConfirmation', 'Institution confirms the place'],
             ['tuitionFeeDeclaration', 'Fees paid and balance due'],
             ['financialSponsorship', 'Who is paying and how much'],
@@ -1093,6 +1094,11 @@ I understand that overstaying would breach the conditions of the visa. The retur
             ['policeClearanceRequest', 'Police clearance request'],
             ['medicalFitnessVisa', 'Medical fitness declaration'],
             ['proofOfFunds', 'Funds available for the move'],
+            ['workPermitSupport', 'Permit application support'],
+            ['labourMarketClearance', 'Labour market clearance'],
+            ['secondmentLetter', 'Temporary posting to the host'],
+            ['deputationLetter', 'Deputation to a client site'],
+            ['internationalAssignment', 'Long-term assignment terms'],
           ],
         },
         {
@@ -1106,6 +1112,8 @@ I understand that overstaying would breach the conditions of the visa. The retur
             ['businessHotelConfirmation', 'Corporate hotel booking'],
             ['expenseUndertakingBusiness', 'Company meets the costs'],
             ['tradeFairInvitation', 'Invitation or stand confirmation'],
+            ['conferenceInvitation', 'Conference or summit invitation'],
+            ['branchOfficeSupport', 'Set up a branch or representative office'],
             ['travelItineraryLetter', 'Route, dates and bookings'],
           ],
         },
@@ -1116,6 +1124,7 @@ I understand that overstaying would breach the conditions of the visa. The retur
             ['dependentVisaSupport', 'Dependent joins the primary holder'],
             ['spouseRelationshipDeclaration', 'Relationship is genuine'],
             ['familyInvitation', 'Host invites the family member'],
+            ['visaInvitation', 'Formal invitation from the host'],
             ['hostGuarantee', 'Accommodation and support guaranteed'],
             ['proofOfFunds', 'Money available for the family'],
             ['travelInsuranceDeclaration', 'Medical cover for the stay'],
@@ -1132,6 +1141,17 @@ I understand that overstaying would breach the conditions of the visa. The retur
             ['policeClearanceRequest', 'Police clearances'],
             ['medicalFitnessVisa', 'Medical fitness'],
             ['proofOfFunds', 'Funds and settlement capacity'],
+            ['travelHistoryDeclaration', 'Previous travel and compliance'],
+          ],
+        },
+        {
+          id: 'extensions', label: 'Extensions & changes', template: 'visaExtensionRequest',
+          note: 'Stay longer, change status or document a return home.',
+          docs: [
+            ['visaExtensionRequest', 'Ask to extend the current visa'],
+            ['changeOfStatusRequest', 'Switch to another visa category'],
+            ['returnUndertaking', 'Promise to return at the end of the stay'],
+            ['immigrationSupport', 'Employer supports the application'],
             ['travelHistoryDeclaration', 'Previous travel and compliance'],
           ],
         },

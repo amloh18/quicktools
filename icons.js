@@ -46,6 +46,15 @@ const QD_ICON_PATHS = {
   grid2: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
   filter: '<path d="M4 5.5h16l-6.2 7.4V20l-3.6-2v-5.1z"/>',
   stamp: '<circle cx="12" cy="11" r="7.5"/><circle cx="12" cy="11" r="4.6"/><path d="M12 6.5v2M12 13.5v2M7.5 11h2M14.5 11h2"/><path d="M7 18.5h10l1.5 2h-13z"/>',
+  plane: '<path d="M3.5 11.5 20.5 4l-6 16-3.5-6.5z"/><path d="M11 13.5 20.5 4"/>',
+  suitcase: '<rect x="3.5" y="7.5" width="17" height="12" rx="2.2"/><path d="M9 7.5V5h6v2.5"/><path d="M3.5 12.5h17"/><path d="M12 7.5v12"/>',
+  cap: '<path d="m3 10 9-4.5L21 10l-9 4.5z"/><path d="M7 12v4c0 1.7 2.2 3 5 3s5-1.3 5-3v-4"/><path d="M21 10v5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.4 3.8 5.4 3.8 8.5S14.5 18.1 12 20.5c-2.5-2.4-3.8-5.4-3.8-8.5S9.5 5.9 12 3.5Z"/>',
+  heart: '<path d="M12 20.2S4 15.2 4 9.8C4 7 6.2 5 8.7 5c1.4 0 2.6.7 3.3 1.8C12.7 5.7 14 5 15.3 5 17.8 5 20 7 20 9.8c0 5.4-8 10.4-8 10.4Z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  passport: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17h8"/>',
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/>',
+  briefcase: '<rect x="3.5" y="7.5" width="17" height="12" rx="2.2"/><path d="M9 7.5V5.5h6v2"/><path d="M3.5 12.5h17"/><path d="M10 12.5v2h4v-2"/>',
 };
 
 /* map document types onto the icon set */
@@ -82,10 +91,12 @@ function mascotSvg(cls = '', say = "Hi! I'm Pip.") {
         <circle class="pet-bulb" cx="32" cy="3.6" r="2.6"/>
         <path class="pet-shell" d="M32 8c11.6 0 19.5 7.2 19.5 18v12.5c0 7.6-5.6 12.5-13 12.5H25.5c-7.4 0-13-4.9-13-12.5V26C12.5 15.2 20.4 8 32 8Z"/>
         <path class="pet-belly" d="M22 42.5c0-4.4 4.5-7.5 10-7.5s10 3.1 10 7.5c0 4-3.4 6.5-9.6 6.5S22 47.4 22 42.5Z"/>
-        <ellipse class="pet-eye pet-eye-l" cx="25.4" cy="27.5" rx="2.5" ry="3"/>
-        <ellipse class="pet-eye pet-eye-r" cx="38.6" cy="27.5" rx="2.5" ry="3"/>
-        <circle class="pet-glint pet-glint-l" cx="26.4" cy="26.4" r=".8"/>
-        <circle class="pet-glint pet-glint-r" cx="39.6" cy="26.4" r=".8"/>
+        <g class="pet-eyes">
+          <ellipse class="pet-eye pet-eye-l" cx="25.4" cy="27.5" rx="2.5" ry="3"/>
+          <ellipse class="pet-eye pet-eye-r" cx="38.6" cy="27.5" rx="2.5" ry="3"/>
+          <circle class="pet-glint pet-glint-l" cx="26.4" cy="26.4" r=".8"/>
+          <circle class="pet-glint pet-glint-r" cx="39.6" cy="26.4" r=".8"/>
+        </g>
         <path class="pet-mouth" d="M27.5 34.5c1.6 1.8 7.4 1.8 9 0"/>
         <ellipse class="pet-cheek pet-cheek-l" cx="20.5" cy="33" rx="2.6" ry="1.5"/>
         <ellipse class="pet-cheek pet-cheek-r" cx="43.5" cy="33" rx="2.6" ry="1.5"/>
@@ -127,8 +138,8 @@ const PET_TIPS = [
   'Open People, Documents or Branding without leaving the editor.',
   'Files never leave this tab. I checked.',
   'Ten paper finishes, from photocopy to coffee ring.',
-  'Start with a journey — I will gather every paper for the visa.',
-  'A pack keeps its place, so you can finish it tomorrow.',
+  'Start with a set — I will gather every paper for the visa.',
+  'A set keeps its place, so you can finish it tomorrow.',
   'Scan a supporting page and attach it as an annexure.',
   'The chevron by Workspace folds a whole rail group.',
   'Click me again. I promise I will say something new.',

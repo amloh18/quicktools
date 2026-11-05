@@ -1,0 +1,22 @@
+{
+  "name": "quickdoc-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "QuickDoc tools — document studio with guest sessions, passkey accounts and a VPS-backed workspace API.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "migrate": "node server/migrate.js",
+    "seed:forms": "node server/migrate.js --seed-only",
+    "prune": "node server/prune.js"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^14.0.3",
+    "dotenv": "^18.0.9",
+    "express": "^4.22.3",
+    "pg": "^8.23.1"
+  }
+}

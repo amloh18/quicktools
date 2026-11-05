@@ -4,15 +4,15 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>QuickDoc tools — Every document, made in minutes</title>
-<meta name="description" content="QuickDoc tools generates payslips, letters, certificates and region-aware invoices, and gives PDF metadata, password and scanning tools a home. Everything runs in this browser — no account, no upload, no server." />
+<meta name="description" content="QuickDoc tools generates payslips, letters, certificates, region-aware invoices and guided immigration or travel document sets. Start as a guest, add a passkey when you want the same workspace on every device, and keep everything in sync on your own VPS." />
 <meta name="author" content="QuickDoc tools" />
 <meta name="keywords" content="payslip generator, joining letter, relieving letter, experience letter, termination letter, salary certificate, marksheet, degree certificate, PDF metadata, PDF password" />
 <meta name="theme-color" content="#faf8f5" />
 <link rel="preconnect" href="https://rsms.me/" />
 <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-<link rel="stylesheet" href="styles.css?v=20261105a" />
-<link rel="stylesheet" href="theme.css?v=20261105a" />
-<link rel="stylesheet" href="effects.css?v=20261105a" />
+<link rel="stylesheet" href="styles.css?v=20261105n" />
+<link rel="stylesheet" href="theme.css?v=20261105n" />
+<link rel="stylesheet" href="effects.css?v=20261105n" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ff5a1f'/%3E%3Cpath d='M10 9h7.2a4.6 4.6 0 0 1 0 9.2H13v4.8h-3V9Zm3 2.6v4h4.1a1.9 1.9 0 0 0 0-4H13Z' fill='white'/%3E%3Ccircle cx='22.5' cy='22.5' r='2.2' fill='%23fff'/%3E%3C/svg%3E" />
 </head>
 <body>
@@ -33,6 +33,13 @@
   </a>
 
   <div class="tools">
+    <button class="account-btn" id="accountBtn" type="button" data-cloud-action="open-account" aria-haspopup="dialog" aria-label="Account and sync">
+      <span class="account-avatar" id="accountAvatar" aria-hidden="true">G</span>
+      <span class="account-copy">
+        <b id="accountName">Guest session</b>
+        <small id="accountState">Saved on this device</small>
+      </span>
+    </button>
     <button class="btn primary new-doc-btn" data-action="new-menu" type="button">
       <span aria-hidden="true">+</span> New document
     </button>
@@ -87,12 +94,13 @@
             <span id="userVisits">First visit</span>
           </div>
           <div class="user-menu-sep"></div>
+          <button type="button" role="menuitem" data-cloud-action="open-account">Account &amp; sync</button>
           <a href="#/sessions" role="menuitem">Saved sessions</a>
           <a href="#/brand" role="menuitem">Branding &amp; letterhead</a>
           <a href="#/filetools" role="menuitem">File tools</a>
           <div class="user-menu-sep"></div>
-          <button id="userReset" type="button" role="menuitem" class="user-menu-danger">Reset the demo workspace</button>
-          <p class="user-menu-note">Sample session, stored in this browser only.</p>
+          <button id="userReset" type="button" role="menuitem" class="user-menu-danger">Reset this workspace</button>
+          <p class="user-menu-note" id="userMenuNote">Guest workspace. Add a passkey to sync it to your VPS.</p>
         </div>
       </div>
     </div>
@@ -131,7 +139,7 @@
             <a href="#/">Home</a>
           </div>
         </nav>
-        <p class="site-footer-note">Static page. No account, no uploads, no database. Demo data is fictional and lives in localStorage.</p>
+        <p class="site-footer-note">Guest sessions work immediately. Passkeys keep the same workspace on every device, stored in your own QuickDoc VPS. Sample names and documents are fictional.</p>
       </div>
     </footer>
   </div>
@@ -141,22 +149,25 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="modalRoot"></div>
 
-<script src="icons.js?v=20261105a"></script>
-<script src="data.js?v=20261105a"></script>
-<script src="catalog.js?v=20261105a"></script>
-<script src="catalog-hr.js?v=20261105a"></script>
-<script src="catalog-business.js?v=20261105a"></script>
-<script src="catalog-legal.js?v=20261105a"></script>
-<script src="catalog-personal.js?v=20261105a"></script>
-<script src="catalog-immigration.js?v=20261105a"></script>
-<script src="session.js?v=20261105a"></script>
-<script src="render.js?v=20261105a"></script>
-<script src="scan.js?v=20261105a"></script>
-<script src="motion.js?v=20261105a"></script>
-<script src="app.js?v=20261105a"></script>
-<script src="invoice.js?v=20261105a"></script>
-<script src="invoice-ui.js?v=20261105a"></script>
-<script src="filetools.js?v=20261105a"></script>
-<script src="filetools-ui.js?v=20261105a"></script>
+<script src="icons.js?v=20261105n"></script>
+<script src="data.js?v=20261105n"></script>
+<script src="catalog.js?v=20261105n"></script>
+<script src="catalog-hr.js?v=20261105n"></script>
+<script src="catalog-business.js?v=20261105n"></script>
+<script src="catalog-legal.js?v=20261105n"></script>
+<script src="catalog-personal.js?v=20261105n"></script>
+<script src="official-forms.js?v=20261105n"></script>
+<script src="catalog-immigration.js?v=20261105n"></script>
+<script src="session.js?v=20261105n"></script>
+<script src="render.js?v=20261105n"></script>
+<script src="scan.js?v=20261105n"></script>
+<script src="motion.js?v=20261105n"></script>
+<script src="guide.js?v=20261105n"></script>
+<script src="cloud.js?v=20261105n"></script>
+<script src="app.js?v=20261105n"></script>
+<script src="invoice.js?v=20261105n"></script>
+<script src="invoice-ui.js?v=20261105n"></script>
+<script src="filetools.js?v=20261105n"></script>
+<script src="filetools-ui.js?v=20261105n"></script>
 </body>
 </html>

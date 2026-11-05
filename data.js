@@ -209,6 +209,7 @@ function seedWorkspace() {
     activeStampId: '',
     docs: [],
     activeDocId: '',
+    packs: [],
     prefs: { dateStyle: 'long', showZero: true, autoRef: true, stampSeeded: false },
     updatedAt: new Date().toISOString(),
   };

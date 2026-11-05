@@ -16,6 +16,8 @@ var Motion = (() => {
   let lastActive = Date.now();
   let mood = 'calm';
   let moodStep = 0;
+  let eyeFrame = 0;
+  let eyePoint = null;
 
   const isHome = () => document.body.dataset.view === 'home';
 
@@ -62,6 +64,38 @@ var Motion = (() => {
   function wake() {
     lastActive = Date.now();
     if (mood === 'sleepy') setMood('curious');
+  }
+
+  /* pupils drift toward the pointer without touching the blink/bob
+     animations — the eyes live in their own translated group */
+  function lookAt(x, y) {
+    eyeFrame = 0;
+    if (reduced.matches || !eyePoint) return;
+    pets().forEach((pet) => {
+      const r = pet.getBoundingClientRect();
+      if (!r.width) return;
+      const dx = x - (r.left + r.width / 2);
+      const dy = y - (r.top + r.height * 0.44);
+      const dist = Math.hypot(dx, dy) || 1;
+      const max = Math.max(1.2, Math.min(2.8, r.width * 0.055));
+      const reach = Math.min(1, dist / 220);
+      pet.style.setProperty('--eye-x', ((dx / dist) * max * reach).toFixed(2) + 'px');
+      pet.style.setProperty('--eye-y', ((dy / dist) * max * reach).toFixed(2) + 'px');
+    });
+  }
+
+  function queueEyes(e) {
+    eyePoint = { x: e.clientX, y: e.clientY };
+    if (!eyeFrame) eyeFrame = requestAnimationFrame(() => { if (eyePoint) lookAt(eyePoint.x, eyePoint.y); });
+  }
+
+  function restEyes() {
+    eyePoint = null;
+    if (eyeFrame) { cancelAnimationFrame(eyeFrame); eyeFrame = 0; }
+    pets().forEach((pet) => {
+      pet.style.setProperty('--eye-x', '0px');
+      pet.style.setProperty('--eye-y', '0px');
+    });
   }
 
   function progress() {
@@ -141,6 +175,10 @@ var Motion = (() => {
         document.addEventListener(ev, wake, { passive: true });
       });
       document.addEventListener('visibilitychange', wake);
+      document.addEventListener('pointermove', queueEyes, { passive: true });
+      document.addEventListener('mouseleave', restEyes);
+      window.addEventListener('blur', restEyes);
+      reduced.addEventListener('change', () => { if (reduced.matches) restEyes(); });
       bound = true;
       tipTimer = window.setInterval(idleTick, 9000);
     }

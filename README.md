@@ -1,15 +1,31 @@
 # QuickDoc tools
 
-A browser-only document studio: payslips, employment letters, certificates, region-aware invoices, scanning, PDF metadata and PDF passwords. No build step, no bundler, no server-side database — just static files with a few optional libraries fetched from a CDN the first time they are used.
+A document studio for payslips, employment letters, certificates, region-aware invoices, guided immigration and travel sets, scanning, PDF metadata and PDF passwords. The UI is a static SPA with no build step; an optional Node + PostgreSQL service adds guest sessions, passkey accounts and workspace sync on your own VPS.
 
-Open `index.html` in any modern browser, or serve the folder:
+Run the static app alone:
 
 ```bash
 python3 -m http.server 4173
 # then visit http://localhost:4173
 ```
 
-> Internet is only needed once for **Scan & OCR** (Tesseract), **PDF statement import** (pdf.js) and **PDF metadata / passwords / recovery** (pdf-lib). Everything else, including invoicing, printing, the demo session and metadata cloning, runs from the files in this folder.
+Run the full app with guest sync and passkeys:
+
+```bash
+cp .env.example .env      # set DATABASE_URL, RP_ID and RP_ORIGIN
+npm install
+npm run migrate
+npm run dev               # http://localhost:8080
+```
+
+> Internet is only needed for the CDN libraries used by **Scan & OCR** (Tesseract), **PDF statement import** (pdf.js) and **PDF metadata / passwords / recovery** (pdf-lib), and for the official form links you open yourself. Everything else, including invoicing, printing, guided sets and metadata cloning, runs from the files in this folder.
+
+Deployment and operations:
+
+- [VPS setup](docs/VPS_SETUP.md) — Ubuntu, PostgreSQL, systemd, nginx, TLS, backups, Docker
+- [Document agent](docs/DOCUMENT_AGENT.md) — how the VPS agent discovers, versions and updates official forms
+
+Without a server the app stays fully usable: it boots as a local session, saves to `localStorage`, and the bundled official-form registry still renders.
 
 ## Design
 
@@ -33,18 +49,29 @@ Nothing is hard-coded into the page markup. The header chip, avatar, organisatio
 
 The workspace starts with a neutral Northwind brand and roster but **no sample documents**. The document previews on the landing page are fixed examples rendered from the same templates and never enter the workspace.
 
-There is no database in the hosting layer and no account system. Clearing site data removes everything.
+## Guest sessions, passkeys and sync
+
+`cloud.js` connects the SPA to the VPS API.
+
+- **Guest first.** On first visit the app creates a guest session and saves the workspace to PostgreSQL immediately. Guests expire after 30 days of inactivity (`GUEST_DAYS`).
+- **Passkeys.** “Create a passkey” registers a discoverable WebAuthn credential (Face ID, Touch ID, Windows Hello or a security key). The server stores only the public key. Signing in on another device uses a synced platform passkey; there is no email/password flow.
+- **Migration.** Creating an account upgrades the current guest session and moves its workspace to the account owner.
+- **Concurrency.** Workspaces use a `revision` counter. A conflict returns `409` with the remote copy; the client reconciles newer edits by timestamp and keeps a dirty flag for offline work.
+- **Offline.** The static app still boots and saves locally. The next successful sync pushes local changes; the account chip reports guest, user, or local mode.
+- **Extras.** Invoices and named snapshots travel inside the workspace payload as `__extras`, so signing in on a second device brings them along.
+- **Official forms.** `official-forms.js` is the bundled registry. `GET /api/forms` overlays live records maintained by the VPS document agent, including links and version metadata.
 
 ### Storage keys
 
 | Key | Contents |
 | --- | --- |
 | `quickdoc-session-v1` | demo user, organisation, team and activity |
-| `quickdoc-workspace-v1` | brand, roster and generated documents |
+| `quickdoc-workspace-v1` | brand, roster, documents and sets (offline cache + sync source) |
 | `quickdoc-invoicing-v1` | invoices, bills, payments and reconciliation |
 | `quickdoc-sessions-v1` | named workspace snapshots |
+| `quickdoc-cloud-dirty` | unsynced local edits, cleared after a successful push |
 
-The old `ream-*` keys are read once and migrated where present.
+The old `ream-*` keys are read once and migrated where present. Signed-in users can reset their local cache; resetting never deletes the VPS copy.
 
 ## What it does
 

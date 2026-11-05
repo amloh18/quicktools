@@ -1,12 +1,14 @@
-FROM nginx:alpine
+FROM node:22-bookworm-slim
 
-# Copy nginx config
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+WORKDIR /app
+ENV NODE_ENV=production
 
-# Copy all static files into nginx's default serve directory
-COPY . /usr/share/nginx/html
+COPY package*.json ./
+RUN npm ci --omit=dev
 
-# Remove build artifacts from served files
-RUN rm -f /usr/share/nginx/html/Dockerfile /usr/share/nginx/html/nginx.conf
+COPY . .
 
-EXPOSE 80
+USER node
+EXPOSE 8080
+
+CMD ["node", "server/index.js"]

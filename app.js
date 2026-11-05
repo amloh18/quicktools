@@ -87,6 +87,32 @@ function normalizeWorkspace(data) {
     activeStampId: data.activeStampId || '',
     docs: [],
     activeDocId: data.activeDocId || '',
+    packs: (Array.isArray(data.packs) ? data.packs : [])
+      .filter((p) => p && p.id)
+      .map((p) => ({
+        id: p.id,
+        service: p.service || '',
+        journey: p.journey || '',
+        label: p.label || 'Document set',
+        personId: p.personId || '',
+        docIds: Array.isArray(p.docIds) ? p.docIds : [],
+        forms: (Array.isArray(p.forms) ? p.forms : [])
+          .filter((f) => f && f.id && /^https:\/\//i.test(String(f.url || '')))
+          .map((f) => ({
+            id: String(f.id),
+            label: String(f.label || 'Official form'),
+            authority: String(f.authority || 'Official source'),
+            url: String(f.url),
+            notes: String(f.notes || ''),
+            category: f.category || 'application',
+            links: (Array.isArray(f.links) ? f.links : [])
+              .filter((l) => l && /^https:\/\//i.test(String(l.url || '')))
+              .map((l) => ({ label: String(l.label || 'Official site'), url: String(l.url) })),
+            done: Boolean(f.done),
+          })),
+        createdAt: p.createdAt || new Date().toISOString(),
+        updatedAt: p.updatedAt || p.createdAt || new Date().toISOString(),
+      })),
     prefs: { ...seed.prefs, ...(data.prefs || {}) },
     updatedAt: data.updatedAt || new Date().toISOString(),
   };
@@ -173,6 +199,7 @@ function scheduleSave() {
       localStorage.setItem(APP.storage, JSON.stringify(ws));
       lastSaved = new Date();
       $('#saveState').textContent = 'Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      if (window.Cloud) Cloud.save(ws);
     } catch (err) {
       $('#saveState').textContent = 'Not saved';
       toast('Storage is full — remove a logo, a signature or old sessions.', 'bad');
@@ -231,6 +258,8 @@ function parseRoute() {
   if (parts[0] === 'doc' && parts[1]) return { view: 'doc', id: parts[1] };
   if (parts[0] === 'invoice' && parts[1]) return { view: 'invoice', id: parts[1] };
   if (parts[0] === 'new' && parts[1]) return { view: 'new', type: parts[1] };
+  if ((parts[0] === 'set' || parts[0] === 'pack') && parts[1]) return { view: 'pack', id: parts[1] };
+  if (parts[0] === 'guide') return { view: 'guide', service: parts[1] || '', journey: parts[2] || '' };
   if (parts[0] === 'documents') return { view: 'documents' };
   return { view: parts[0], sub: parts[1] || '' };
 }
@@ -268,9 +297,14 @@ function renderRoute() {
 
   $$('#mainNav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === route.view));
   const workspaceBtn = $('#workspaceNavBtn');
-  if (workspaceBtn) workspaceBtn.classList.toggle('active', ['team', 'brand', 'sessions', 'invoices', 'bills', 'invoice', 'receivables', 'payables', 'reconcile', 'regions', 'statement', 'sample'].includes(route.view));
+  if (workspaceBtn) workspaceBtn.classList.toggle('active', ['team', 'brand', 'sessions', 'invoices', 'bills', 'invoice', 'receivables', 'payables', 'reconcile', 'regions', 'statement', 'sample', 'guide', 'pack'].includes(route.view));
   const toolsBtn = $('#toolsNavBtn');
   if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools'].includes(route.view));
+
+  if (window.GuideUI && window.GuideUI.handles(route.view)) {
+    window.GuideUI.mount(route, app);
+    return;
+  }
 
   if (window.InvoiceUI && window.InvoiceUI.handles(route.view)) {
     window.InvoiceUI.mount(route, app);
@@ -455,15 +489,16 @@ function viewHome() {
   <div class="qd-home">
     <section class="qd-hero">
       <div class="qd-orbit" aria-hidden="true" data-parallax="0.06"><span></span><span></span><span></span></div>
-      <a class="qd-announce" href="#/services" data-reveal style="--i:0">
+      <a class="qd-announce" href="#/guide" data-reveal style="--i:0">
         <span class="qd-announce-dot"></span>
-        Everything the studio makes, in one place
+        New · Guided sets for visas, travel and more
         <span class="qd-arrow">→</span>
       </a>
       <h1 data-reveal style="--i:1">Every document your team signs,<br /><span>made in minutes.</span></h1>
       <p class="qd-hero-lede" data-reveal style="--i:2">Payslips, letters, certificates and region-aware invoices — filled from one roster, dressed in your letterhead and ready to print. The file bench handles the metadata and passwords around them.</p>
       <div class="qd-hero-actions" data-reveal style="--i:3">
         <a class="btn primary qd-cta" href="#/services">Start a document</a>
+        <a class="btn qd-cta" href="#/guide">Guided setup</a>
         <a class="btn qd-cta" href="#/documents">Open my documents</a>
       </div>
       <div class="qd-assurance" data-reveal style="--i:4">
@@ -574,6 +609,15 @@ function viewServices() {
       </div>
     </header>
 
+    <a class="guide-banner" href="#/guide">
+      <span class="guide-banner-pet">${mascotSvg('', "Don't know the template? Tell me the set.")}</span>
+      <span class="guide-banner-copy">
+        <b>Not sure which documents you need?</b>
+        <small>Pip builds a set for a student visa, a work move, a first week abroad — then opens the editor in order. Or pick the documents yourself.</small>
+      </span>
+      <span class="guide-banner-cta">Start guided setup →</span>
+    </a>
+
     <div class="searchbar">
       <input id="svcSearch" type="search" placeholder="Search ${TYPE_ORDER.length} templates — rent agreement, purchase order, visa letter…" autocomplete="off" aria-label="Search services" />
       <span class="search-hint">${categories} categories · invoicing · tools</span>
@@ -666,6 +710,7 @@ function viewDocuments() {
         <p class="lede">${ws.docs.length} documents across ${ws.team.length} people. Select rows to print or download them together.</p>
       </div>
       <div class="page-actions">
+        <a class="btn" href="#/guide">Guided setup</a>
         <button class="btn" data-action="batch-payslips">Batch payslips</button>
         <button class="btn primary" data-action="new-menu">New document</button>
       </div>
@@ -719,7 +764,7 @@ function viewDocuments() {
           center: true,
           title: 'No documents match',
           copy: 'Try a different search, or make the first one now.',
-          actions: '<button class="btn mini" data-action="new-menu">Create one</button><button class="btn mini ghost" data-action="clear-doc-filters">Clear filters</button>',
+          actions: '<button class="btn mini" data-action="new-menu">Create one</button><a class="btn mini ghost" href="#/guide">Guided setup</a><button class="btn mini ghost" data-action="clear-doc-filters">Clear filters</button>',
         })}</div>`}
     </div>
   </div>`;
@@ -974,7 +1019,7 @@ function viewWorkspace(doc) {
     </section>
     <div id="drawerHost">${drawerTab ? drawerHtml(doc) : ''}</div>
   </div>
-  ${docTilesHtml(doc)}
+  ${window.GuideUI && doc.packId && window.GuideUI.packById(doc.packId) ? window.GuideUI.packRail(doc) : docTilesHtml(doc)}
   <div id="switcherHost"></div>
   </div>`;
 }
@@ -1111,6 +1156,8 @@ function editorHtml(doc) {
         <button class="btn mini danger" data-action="del-doc" data-id="${doc.id}" title="Delete this document">${icon('trash')}</button>
       </div>
     </div>
+
+    ${window.GuideUI ? window.GuideUI.packBar(doc) : ''}
 
     ${edCard('Document', `
       <div class="grid2">
@@ -2126,6 +2173,8 @@ function onAppInput(e) {
   const el = e.target;
   if (!el.dataset) return;
 
+  if (window.GuideUI && window.GuideUI.onInput(el)) return;
+
   if (el.dataset.stampField) { onStampFieldInput(el); return; }
 
   if (el.dataset.path) {
@@ -2241,6 +2290,8 @@ function onAppClick(e) {
   const el = e.target.closest('[data-action], [data-open], [data-insert]');
   if (!el) return;
   const action = el.dataset.action;
+
+  if (action && window.GuideUI && window.GuideUI.onAction(action, el)) return;
 
   if (el.dataset.open) { location.hash = '#/doc/' + el.dataset.open; return; }
 
@@ -2524,6 +2575,10 @@ function openNewMenu() {
       <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
     </div>
     <div class="modal-body new-body">
+      <a class="guide-banner compact" href="#/guide">
+        <span class="guide-banner-copy"><b>Making a visa or travel file?</b><small>Start with a guided set and Pip will list every document you need.</small></span>
+        <span class="guide-banner-cta">Guided setup →</span>
+      </a>
       <label class="new-search">${icon('search')}
         <input id="newSearch" type="search" placeholder="Search templates — offer letter, NDAs, rent agreement, purchase order…" autocomplete="off" aria-label="Search document templates" />
       </label>
@@ -3236,7 +3291,7 @@ function viewSessions() {
       </div>` : mascotScene({
         compact: true,
         title: 'No snapshots yet',
-        copy: 'Save the current workspace before a payroll run or a big immigration pack, so you can come back to it.',
+        copy: 'Save the current workspace before a payroll run or a big immigration set, so you can come back to it.',
         actions: '<button class="btn mini primary" data-action="save-session">Save a snapshot</button>',
       })}
     </section>
@@ -3480,6 +3535,7 @@ const RAIL_GROUPS = [
     { href: '#/sessions', nav: 'sessions', label: 'Sessions', note: 'Snapshots & backups', icon: 'sessions' },
   ] },
   { id: 'tools', label: 'Tools', icon: 'sliders', links: [
+    { href: '#/guide', nav: 'guide', label: 'Guided setup', note: 'Build a document set', icon: 'award' },
     { href: '#/scan', nav: 'scan', label: 'Scan & OCR', note: 'Capture a page', icon: 'scan' },
     { href: '#/filetools', nav: 'filetools', label: 'File tools', note: 'Metadata & passwords', icon: 'pdf' },
     { href: '#/documents', nav: 'documents', label: 'Library', note: 'Saved documents', icon: 'docs' },
@@ -3565,6 +3621,7 @@ function updateChrome() {
 }
 
 function renderSessionChip() {
+  if (window.Cloud && Cloud.paintChip()) return;
   if (!window.QDSession) return;
   const demo = QDSession.get();
   const user = demo.user || {};
@@ -3581,6 +3638,26 @@ function renderSessionChip() {
   set('userOrg', org.name || 'Demo workspace');
   set('userVisits', visits ? visits + (visits === 1 ? ' visit' : ' visits') : 'First visit');
 }
+
+/* the cloud module uses this to swap a VPS workspace back into the app */
+window.QDCloudBridge = {
+  snapshot: () => ws,
+  adopt(data) {
+    if (!data) return;
+    ws = normalizeWorkspace(data);
+    ws.updatedAt = data.updatedAt || ws.updatedAt;
+    try { localStorage.setItem(APP.storage, JSON.stringify(ws)); } catch (err) { /* storage may be full */ }
+    lastSaved = new Date();
+    updateChrome();
+    render();
+  },
+  afterAdopt() {
+    const route = parseRoute();
+    if (route.view === 'doc' && !ws.docs.some((d) => d.id === route.id)) {
+      location.replace(ws.docs[0] ? '#/doc/' + ws.docs[0].id : '#/documents');
+    }
+  },
+};
 
 function viewScan() {
   if (!window.ScanView) return '<div class="page">Scanner module missing.</div>';
@@ -3718,7 +3795,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const resetDemo = (e) => {
     if (e) e.preventDefault();
-    if (!confirm('Reset the demo workspace? Documents, invoices, snapshots and the sample session in this browser will be cleared.')) return;
+    if (!confirm('Reset this workspace? Documents, sets, invoices and snapshots will be cleared and replaced with a fresh sample workspace. VPS copies are overwritten on the next save.')) return;
     if (window.QDSession) QDSession.reset();
     else {
       ['quickdoc-workspace-v1', 'quickdoc-invoicing-v1', 'quickdoc-sessions-v1', 'quickdoc-session-v1']
@@ -3751,6 +3828,8 @@ document.addEventListener('DOMContentLoaded', () => {
         team: 'Opened the people roster',
         brand: 'Opened branding',
         sessions: 'Opened sessions',
+        guide: 'Opened guided setup',
+        pack: 'Worked through a document set',
         doc: 'Edited a document',
         invoice: 'Edited an invoice',
       };
@@ -3782,6 +3861,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!mod && !field && e.key === '-') { e.preventDefault(); stepPreviewZoom(-0.1); }
   });
   window.addEventListener('resize', () => { if (!previewZoomTouched) fitPreviewZoom(); });
+
+  if (window.Cloud) Cloud.boot(window.QDCloudBridge);
 
   window.addEventListener('beforeunload', () => {
     try { localStorage.setItem(APP.storage, JSON.stringify(ws)); } catch (err) { /* ignore */ }
