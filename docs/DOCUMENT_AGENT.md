@@ -43,11 +43,15 @@ Anything else is not a source.
 | Layer | Location | Editable by agent |
 | --- | --- | --- |
 | Static registry | `official-forms.js` | No — seed/reference only |
-| Live catalogue | PostgreSQL `official_forms` | Yes, through the API |
-| Set mapping | PostgreSQL `official_form_sets` | Yes, through the API |
-| Version history | PostgreSQL `official_form_versions` | Append-only via the API |
+| Live catalogue | PostgreSQL `official_forms` | Yes, through API or Hermes CLI |
+| Set mapping | PostgreSQL `official_form_sets` | Yes, through API or Hermes CLI |
+| Version history | PostgreSQL `official_form_versions` | Append-only via API / CLI |
 | Source list | PostgreSQL `official_form_sources` | Yes, through `/api/agent/sources` |
+| Hermes Agent & Telegram | `~/.hermes/skills/quickdoc/` | Yes, interactive via Telegram |
+| Hermes CLI Ops | `server/quickdoc_ops.py` | Executed by Hermes / admin |
 | App display | `GET /api/forms` | Read-only, public, 1-minute cache |
+
+For Telegram and interactive bot workflows, see the dedicated [Hermes Telegram Integration Guide](HERMES_TELEGRAM_INTEGRATION.md).
 
 The app merges the live catalogue over the static registry. If the API is unreachable, the bundled registry still renders, so the product never depends on the agent being online.
 

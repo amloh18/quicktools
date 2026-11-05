@@ -24,6 +24,9 @@ Deployment and operations:
 
 - [VPS setup](docs/VPS_SETUP.md) — Ubuntu, PostgreSQL, systemd, nginx, TLS, backups, Docker
 - [Document agent](docs/DOCUMENT_AGENT.md) — how the VPS agent discovers, versions and updates official forms
+- [Hermes Telegram integration](docs/HERMES_TELEGRAM_INTEGRATION.md) — managing guided sets, official forms, and country/target-country link routing via Hermes on Telegram
+- [Hermes skill specification](docs/HERMES_SKILL.md) — skill manifest and commands for the autonomous VPS agent
+- [QuickDoc CLI ops](server/quickdoc_ops.py) — standalone CLI tool for inspecting and updating the PostgreSQL catalogue
 
 Without a server the app stays fully usable: it boots as a local session, saves to `localStorage`, and the bundled official-form registry still renders.
 
