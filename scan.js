@@ -33,7 +33,7 @@ const ScanView = (() => {
         <div class="page-actions">
           <label class="btn primary" for="scanFile">Choose image</label>
           <input type="file" id="scanFile" accept="image/*" hidden />
-          <label class="btn" for="scanCamera">Use camera</label>
+          <button class="btn" type="button" data-scan="camera">Use camera</button>
           <input type="file" id="scanCamera" accept="image/*" capture="environment" hidden />
         </div>
       </header>
@@ -47,7 +47,7 @@ const ScanView = (() => {
               <p>JPG, PNG or HEIC photo of a payslip, certificate, marksheet or any paper.</p>
               <div class="row-btns">
                 <label class="btn" for="scanFile">Browse files</label>
-                <label class="btn" for="scanCamera">Camera</label>
+                <button class="btn" type="button" data-scan="camera">Use camera</button>
               </div>
             </div>
             <div id="scanCanvasWrap" class="scan-canvas-wrap" hidden>
@@ -209,6 +209,162 @@ const ScanView = (() => {
     reader.readAsDataURL(file);
   }
 
+  /* ---------------- live camera capture ---------------- */
+  const Cam = { stream: null, facing: 'environment', root: null };
+
+  function openCamera() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      const fallback = document.getElementById('scanCamera');
+      if (fallback) fallback.click();
+      else toast('This browser cannot open the camera. Choose an image instead.', 'bad');
+      return;
+    }
+    closeCamera();
+    const root = document.createElement('div');
+    root.className = 'cam-overlay';
+    root.id = 'scanCameraModal';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', 'Capture a document');
+    root.innerHTML = `
+      <div class="cam-sheet">
+        <header class="cam-head">
+          <div><b>Capture document</b><small>Fill the frame with the page, then tap the shutter.</small></div>
+          <button class="icon-btn" type="button" data-cam="close" aria-label="Close camera">✕</button>
+        </header>
+        <div class="cam-stage">
+          <video id="scanCamVideo" autoplay playsinline muted></video>
+          <div class="cam-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <p class="cam-error" id="scanCamError" hidden></p>
+        <footer class="cam-actions">
+          <button class="btn ghost" type="button" data-cam="switch">Switch camera</button>
+          <button class="btn primary cam-shutter" type="button" data-cam="shoot" aria-label="Capture page">●</button>
+          <button class="btn ghost" type="button" data-cam="upload">Upload instead</button>
+        </footer>
+      </div>`;
+    document.body.appendChild(root);
+    document.body.classList.add('modal-open');
+    Cam.root = root;
+    root.addEventListener('click', onCameraClick);
+    document.addEventListener('keydown', onCameraKey);
+    window.addEventListener('hashchange', closeCamera, { once: true });
+    startCameraStream();
+  }
+
+  async function startCameraStream() {
+    const root = Cam.root;
+    if (!root) return;
+    const video = root.querySelector('#scanCamVideo');
+    const err = root.querySelector('#scanCamError');
+    const shoot = root.querySelector('[data-cam="shoot"]');
+    stopCameraStream();
+    if (shoot) shoot.disabled = true;
+    try {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: Cam.facing }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+        });
+      } catch (error) {
+        if (error && error.name === 'OverconstrainedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        } else throw error;
+      }
+      if (!Cam.root) { stream.getTracks().forEach((track) => track.stop()); return; }
+      Cam.stream = stream;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+      }
+      if (err) err.hidden = true;
+      if (shoot) shoot.disabled = false;
+      const switchBtn = root.querySelector('[data-cam="switch"]');
+      if (switchBtn) {
+        const track = stream.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        switchBtn.hidden = !(Array.isArray(caps.facingMode) && caps.facingMode.length > 1);
+      }
+    } catch (error) {
+      const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
+      if (err) {
+        err.hidden = false;
+        err.textContent = denied
+          ? 'Camera access is blocked. Allow it in the browser, or upload a picture instead.'
+          : 'The camera could not start. Upload a picture instead.';
+      }
+    }
+  }
+
+  function stopCameraStream() {
+    if (Cam.stream) {
+      Cam.stream.getTracks().forEach((track) => track.stop());
+      Cam.stream = null;
+    }
+    const video = document.querySelector('#scanCamVideo');
+    if (video) video.srcObject = null;
+  }
+
+  function closeCamera() {
+    stopCameraStream();
+    document.removeEventListener('keydown', onCameraKey);
+    if (Cam.root) {
+      Cam.root.remove();
+      Cam.root = null;
+    }
+    document.body.classList.remove('modal-open');
+  }
+
+  function onCameraKey(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeCamera();
+    }
+  }
+
+  function onCameraClick(e) {
+    const root = Cam.root;
+    if (!root) return;
+    if (e.target === root) { closeCamera(); return; }
+    const el = e.target.closest('[data-cam]');
+    if (!el || el.disabled) return;
+    const act = el.dataset.cam;
+    if (act === 'close') { closeCamera(); return; }
+    if (act === 'shoot') { shootCamera(); return; }
+    if (act === 'switch') {
+      Cam.facing = Cam.facing === 'environment' ? 'user' : 'environment';
+      startCameraStream();
+      return;
+    }
+    if (act === 'upload') {
+      closeCamera();
+      const fallback = document.getElementById('scanCamera');
+      if (fallback) fallback.click();
+    }
+  }
+
+  function shootCamera() {
+    const video = document.querySelector('#scanCamVideo');
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      toast('The camera is still starting up.', 'bad');
+      return;
+    }
+    const scale = Math.min(1, MAX_SOURCE / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) { toast('Could not capture that frame.', 'bad'); return; }
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      const name = `scan-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+      closeCamera();
+      pick(new File([blob], name, { type: 'image/jpeg' }));
+    }, 'image/jpeg', 0.92);
+  }
+
   /* ---------------- processing ---------------- */
   function rotatedCanvas() {
     if (!S.img) return null;
@@ -358,6 +514,7 @@ const ScanView = (() => {
     const act = el.dataset.scan;
     if (!document.getElementById('scanCanvas')) return;
 
+    if (act === 'camera') { openCamera(); return; }
     if (act === 'rot-l') { S.rot = (S.rot + 270) % 360; S.crop = null; draw(); return; }
     if (act === 'rot-r') { S.rot = (S.rot + 90) % 360; S.crop = null; draw(); return; }
     if (act === 'crop-reset') { S.crop = null; draw(); return; }

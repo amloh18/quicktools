@@ -1927,6 +1927,43 @@ body.stamping .preview .page:hover::after{opacity:1}
 .scan-recent-more{display:grid;place-items:center;border-style:dashed;color:var(--ax-muted);font-size:11px;padding:9px;border-radius:10px;border:1px dashed var(--ax-line-strong);background:transparent;transition:border-color var(--ax-fast),color var(--ax-fast),background var(--ax-fast)}
 .scan-recent-more:hover{border-color:var(--ax-accent);color:var(--ax-accent-strong);background:var(--ax-accent-soft)}
 
+/* live camera capture */
+.cam-overlay{
+  position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:18px;
+  background:rgba(28,22,15,.72);backdrop-filter:blur(6px);animation:axFadeIn .18s var(--ax-ease) both;
+}
+.cam-sheet{
+  width:min(720px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;
+  background:var(--ax-surface);border:1px solid var(--ax-line);border-radius:var(--ax-radius-lg);
+  box-shadow:var(--ax-shadow-lg);animation:axModal .22s var(--ax-ease) both;
+}
+.cam-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--ax-line)}
+.cam-head b{display:block;font-size:13px;font-weight:660}
+.cam-head small{display:block;font-size:10.5px;color:var(--ax-muted);margin-top:1px}
+.cam-stage{position:relative;flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;background:#1b1712}
+.cam-stage video{display:block;width:100%;height:100%;max-height:60vh;object-fit:contain;background:#1b1712}
+.cam-frame{position:absolute;inset:7%;pointer-events:none}
+.cam-frame i{position:absolute;width:26px;height:26px;border:2px solid rgba(255,255,255,.85)}
+.cam-frame i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0;border-top-left-radius:6px}
+.cam-frame i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0;border-top-right-radius:6px}
+.cam-frame i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0;border-bottom-left-radius:6px}
+.cam-frame i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0;border-bottom-right-radius:6px}
+.cam-error{margin:0;padding:9px 16px;font-size:11px;line-height:1.45;color:var(--ax-bad);background:var(--ax-bad-soft);border-top:1px solid #f0c9c2}
+.cam-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-top:1px solid var(--ax-line);background:var(--ax-surface-2)}
+.cam-shutter{
+  width:52px;height:52px;flex:0 0 auto;padding:0;border-radius:50%;display:grid;place-items:center;
+  font-size:15px;line-height:1;color:#fff;background:var(--ax-accent);
+  border:4px solid var(--ax-surface);box-shadow:0 0 0 1px var(--ax-line-strong),0 8px 20px rgba(255,90,31,.25);
+}
+.cam-shutter:hover{background:var(--ax-accent-strong)}
+.cam-shutter:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:560px){
+  .cam-overlay{padding:0}
+  .cam-sheet{width:100%;height:100%;max-height:none;border:0;border-radius:0}
+  .cam-stage video{max-height:none}
+  .cam-actions{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+}
+
 /* mascot empty scene */
 .pet-scene{display:flex;align-items:center;gap:14px;padding:18px;border:1px dashed var(--ax-line-strong);border-radius:16px;background:var(--ax-surface-2)}
 .pet-scene .pet{align-items:flex-start;flex:0 0 auto}
