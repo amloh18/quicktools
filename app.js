@@ -1129,66 +1129,6 @@ function workCardsHtml() {
   return `<div class="qd-work-grid">${WORK_CARDS.map(workCardHtml).join('')}</div>`;
 }
 
-/* the differentiators, folded into the how-it-works story instead of a separate products page */
-const SMART_LAYER = [
-  {
-    title: 'Fill it in',
-    icon: 'people',
-    caps: [
-      { icon: 'sparkle', name: 'Smart autofill', state: 'live', href: '#/team', copy: 'Names, addresses, company details and dates arrive from the roster and the saved brand the moment a template opens.' },
-      { icon: 'scan', name: 'Document scanner', state: 'live', href: '#/scan', copy: 'Photograph a page, straighten it, pull out the text and file it as an annexure.' },
-      { icon: 'sliders', name: 'Form builder', state: 'live', href: '#/documents', copy: 'Turn any template into a fillable form with inputs, checkboxes and required fields, then export it as a page.' },
-    ],
-  },
-  {
-    title: 'Run it at scale',
-    icon: 'layers',
-    caps: [
-      { icon: 'bolt', name: 'Bulk generation', state: 'live', href: '#/documents', copy: 'A whole roster for one month, or fifty letters from a spreadsheet — generated in one run.' },
-      { icon: 'brand', name: 'Reusable branding', state: 'live', href: '#/brand', copy: 'Logo, letterhead, signature, seal and accent colour apply themselves to every page.' },
-      { icon: 'grid2', name: 'QR codes', state: 'live', href: '#/documents', copy: 'Stamp invoices and certificates with a reference that scans back to the original.' },
-    ],
-  },
-  {
-    title: 'Protect and send',
-    icon: 'shield',
-    caps: [
-      { icon: 'shield', name: 'Password protection', state: 'live', href: '#/filetools', copy: 'AES-256 encryption with print and copy permissions, handled inside this browser.' },
-      { icon: 'stamp', name: 'E-signatures', state: 'live', href: '#/documents', copy: 'Drop signature fields, send the file and collect typed or drawn signatures.' },
-      { icon: 'copy', name: 'Document sharing', state: 'live', href: '#/documents', copy: 'Send a private link instead of an attachment, and revoke it when the deal closes.' },
-      { icon: 'mail', name: 'Comments', state: 'live', href: '#/documents', copy: 'Reviewers leave margin notes; you resolve them before the final print.' },
-    ],
-  },
-];
-
-function smartLayerHtml() {
-  return `<div class="qd-smart" data-reveal>
-    <div class="qd-smart-head">
-      <div>
-        <span class="qd-eyebrow">Beyond templates</span>
-        <h3>Everything a template editor makes you bolt on.</h3>
-      </div>
-      <p>Autofill, spreadsheet runs, your letterhead, scanning, private links and signatures are part of the same flow — not five separate subscriptions.</p>
-    </div>
-    <div class="qd-smart-grid">
-      ${SMART_LAYER.map((group) => `
-        <article class="qd-smart-col">
-          <span class="qd-smart-colhead"><i>${icon(group.icon)}</i>${esc(group.title)}</span>
-          <ul class="qd-caps">
-            ${group.caps.map((cap) => {
-              const inner = `<span class="qd-cap-ico">${icon(cap.icon)}</span>
-                <span class="qd-cap-copy"><b>${esc(cap.name)}<em class="qd-cap-${cap.state}">${cap.state === 'live' ? 'Live' : 'Next'}</em></b><p>${esc(cap.copy)}</p></span>
-                ${cap.state === 'live' ? '<span class="qd-cap-go">→</span>' : ''}`;
-              return cap.state === 'live'
-                ? `<li><a class="qd-cap" href="${esc(cap.href)}">${inner}</a></li>`
-                : `<li><div class="qd-cap is-next">${inner}</div></li>`;
-            }).join('')}
-          </ul>
-        </article>`).join('')}
-    </div>
-  </div>`;
-}
-
 function tickerHtml() {
   const types = window.TICKER_TYPES && window.TICKER_TYPES.length ? window.TICKER_TYPES : TYPE_ORDER.slice(0, 18);
   return types.map((t) => `<span class="qd-tick-chip">${typeIcon(t)}${esc(DOC_TYPES[t].label)}</span>`).join('');
@@ -1352,7 +1292,6 @@ function viewHome() {
           <p>Print one, generate the whole roster, or take a self-contained HTML file with the metadata and protection inside.</p>
         </article>
       </div>
-      ${smartLayerHtml()}
     </section>
 
     <section class="qd-section" aria-labelledby="work-title">

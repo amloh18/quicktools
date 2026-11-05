@@ -1032,49 +1032,6 @@ body[data-view="home"] .user-menu-wrap{display:none}
 .qd-export-arrow{color:var(--ax-muted-2);font-size:15px}
 .qd-export-check{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--ax-ok-soft);border:1px solid #ccebdc;color:var(--ax-ok);font-size:11px;font-weight:700}
 
-/* the smart layer — differentiators folded into how it works */
-.qd-smart{
-  margin-top:16px;padding:24px 22px 22px;border:1px solid var(--ax-line);border-radius:20px;
-  background:linear-gradient(168deg,#fffaf6,#fff);box-shadow:var(--ax-shadow-sm);
-}
-.qd-smart-head{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:10px 30px;align-items:end;margin-bottom:18px}
-.qd-smart-head h3{font-size:clamp(19px,2.1vw,25px);line-height:1.16;letter-spacing:-.028em;font-weight:650;max-width:24ch}
-.qd-smart-head p{font-size:11.5px;color:var(--ax-muted);line-height:1.62;padding-bottom:3px}
-.qd-smart-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.qd-smart-col{min-width:0;background:var(--ax-surface);border:1px solid var(--ax-line);border-radius:14px;padding:13px 14px 7px}
-.qd-smart-colhead{
-  display:flex;align-items:center;gap:8px;padding-bottom:9px;border-bottom:1px solid var(--ax-line);
-  font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;font-weight:680;color:var(--ax-ink-2);
-}
-.qd-smart-colhead i{
-  width:24px;height:24px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;
-  background:var(--ax-accent-soft);border:1px solid var(--ax-accent-line);color:var(--ax-accent-strong);
-}
-.qd-smart-colhead .ico{width:13px;height:13px}
-.qd-caps{list-style:none;display:flex;flex-direction:column;padding:0;margin:2px 0 0}
-.qd-caps li + li{border-top:1px dashed var(--ax-line)}
-.qd-cap{display:grid;grid-template-columns:25px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 2px;color:inherit;text-decoration:none;border-radius:8px}
-a.qd-cap{transition:background var(--ax-fast)}
-a.qd-cap:hover{background:var(--ax-surface-2)}
-a.qd-cap:focus-visible{outline:3px solid var(--ax-focus);outline-offset:1px}
-.qd-cap-ico{
-  width:24px;height:24px;border-radius:8px;display:grid;place-items:center;
-  background:var(--ax-surface-2);border:1px solid var(--ax-line);color:var(--ax-accent-strong);
-}
-.qd-cap-ico .ico{width:13px;height:13px}
-.qd-cap-copy{min-width:0}
-.qd-cap-copy b{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;font-weight:620;line-height:1.3}
-.qd-cap-copy p{font-size:10.5px;color:var(--ax-muted);line-height:1.5;margin-top:2px}
-.qd-cap-live,.qd-cap-next{
-  font-style:normal;font-size:7.5px;letter-spacing:.09em;text-transform:uppercase;font-weight:720;
-  border-radius:999px;padding:1px 5px;white-space:nowrap;
-}
-.qd-cap-live{color:var(--ax-ok);background:var(--ax-ok-soft);border:1px solid #ccebdc}
-.qd-cap-next{color:var(--ax-muted);background:var(--ax-surface-2);border:1px solid var(--ax-line)}
-.qd-cap-go{color:var(--ax-accent);font-size:12px;align-self:center;opacity:.55;transition:opacity var(--ax-fast),transform var(--ax-fast)}
-a.qd-cap:hover .qd-cap-go{opacity:1;transform:translateX(2px)}
-.qd-cap.is-next .qd-cap-ico{opacity:.6}
-
 /* bento */
 .qd-bento{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .qd-bento-card{
@@ -1261,8 +1218,6 @@ body[data-view="doc"] .site-footer{display:none}
   .qd-work-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .qd-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .qd-steps{grid-template-columns:1fr 1fr}
-  .qd-smart-grid{grid-template-columns:1fr 1fr}
-  .qd-smart-col:last-child{grid-column:span 2}
   .qd-bento{grid-template-columns:1fr 1fr}
   .qd-bento-card.qd-span2{grid-column:span 2}
   .site-footer-inner{grid-template-columns:1fr}
@@ -1305,10 +1260,6 @@ body[data-view="doc"] .site-footer{display:none}
   .qd-work-grid{grid-template-columns:1fr}
   .wk-stage{height:196px}
   .qd-steps{grid-template-columns:1fr}
-  .qd-smart{padding:17px 15px 15px}
-  .qd-smart-head{grid-template-columns:1fr;gap:6px;margin-bottom:14px}
-  .qd-smart-grid{grid-template-columns:1fr}
-  .qd-smart-col:last-child{grid-column:auto}
   .qd-feature-grid{grid-template-columns:1fr}
   .qd-plan{padding:21px 20px 20px}
   .qd-bento{grid-template-columns:1fr}
