@@ -30,6 +30,23 @@ COUNTRY_WORDS = {
     "NL": ["netherlands", "holland", "ind.nl"],
     "FR": ["france", "french", "france-visas.gouv.fr"],
     "EU": ["schengen", "europe", "european union", "ec.europa.eu"],
+    "JP": ["japan", "digital agency", "mofa"],
+    "CH": ["switzerland", "swiss", "ch.ch"],
+    "ES": ["spain", "spanish", "comercio.gob.es"],
+    "IT": ["italy", "italian", "esteri.it"],
+    "PT": ["portugal", "portuguese", "vistos.mne.gov.pt"],
+    "SE": ["sweden", "swedish", "migrationsverket"],
+    "SA": ["saudi", "saudi arabia", "mofa"],
+    "QA": ["qatar", "moi.gov.qa"],
+    "MY": ["malaysia", "malaysian", "imi.gov.my"],
+    "TH": ["thailand", "thai", "thaievisa"],
+    "PL": ["poland", "polish", "gov.pl"],
+    "AT": ["austria", "austrian"],
+    "BE": ["belgium", "belgian"],
+    "ZA": ["south africa", "south african"],
+    "KR": ["korea", "korean", "south korea"],
+    "BR": ["brazil", "brazilian", "gov.br"],
+    "MX": ["mexico", "mexican", "inm.gob.mx"],
 }
 
 REGION_WORDS = {
@@ -37,6 +54,13 @@ REGION_WORDS = {
     "FR": ["schengen", "europe", "european union"],
     "NL": ["schengen", "europe", "european union"],
     "IE": ["europe", "european union"],
+    "ES": ["schengen", "europe", "european union"],
+    "IT": ["schengen", "europe", "european union"],
+    "PT": ["schengen", "europe", "european union"],
+    "SE": ["schengen", "europe", "european union"],
+    "AT": ["schengen", "europe", "european union"],
+    "BE": ["schengen", "europe", "european union"],
+    "PL": ["schengen", "europe", "european union"],
 }
 
 

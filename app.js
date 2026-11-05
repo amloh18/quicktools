@@ -382,7 +382,7 @@ function renderRoute() {
   const workspaceBtn = $('#workspaceNavBtn');
   if (workspaceBtn) workspaceBtn.classList.toggle('active', ['team', 'brand', 'sessions', 'invoices', 'bills', 'invoice', 'receivables', 'payables', 'reconcile', 'regions', 'statement', 'sample', 'guide', 'pack'].includes(route.view));
   const toolsBtn = $('#toolsNavBtn');
-  if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools'].includes(route.view));
+  if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools', 'pdftools'].includes(route.view));
 
   if (window.GuideUI && window.GuideUI.handles(route.view)) {
     window.GuideUI.mount(route, app);
@@ -396,6 +396,11 @@ function renderRoute() {
 
   if (window.FileToolsUI && window.FileToolsUI.handles(route.view)) {
     window.FileToolsUI.mount(route, app);
+    return;
+  }
+
+  if (window.PDFStudioUI && window.PDFStudioUI.handles(route.view)) {
+    window.PDFStudioUI.mount(route, app);
     return;
   }
 
@@ -1524,6 +1529,7 @@ function viewDocuments() {
       <span class="bulk-count">${selectedIds.size} selected</span>
       <div class="bulk-actions">
         <button class="btn mini" data-action="bulk-print" ${selectedIds.size ? '' : 'disabled'}>Print → one PDF</button>
+        <button class="btn mini" data-action="bulk-pdf-studio" ${selectedIds.size ? '' : 'disabled'}>PDF studio</button>
         <button class="btn mini" data-action="bulk-zip" ${selectedIds.size ? '' : 'disabled'}>Download ZIP</button>
         <button class="btn mini danger" data-action="bulk-delete" ${selectedIds.size ? '' : 'disabled'}>Delete</button>
       </div>
@@ -1865,6 +1871,7 @@ function viewWorkspace(doc) {
           <span class="paper-chip" title="Paper format">${icon('doc')} ${esc(PAPERS[docPaper(doc)].label)}</span>
           <span class="paper-chip" id="previewPageCount" title="Pages"></span>
           <button class="btn mini" data-action="share-doc">${icon('fingerprint')} Share</button>
+          <button class="btn mini" data-action="pdf-studio" data-id="${doc.id}">${icon('pen')} PDF studio</button>
           <button class="btn mini" data-action="print-doc" data-id="${doc.id}">${icon('print')} Print</button>
           <button class="btn mini primary" data-action="zip-doc" data-id="${doc.id}">${icon('download')} Download</button>
         </div>
@@ -3473,6 +3480,13 @@ function onAppClick(e) {
     return;
   }
 
+  if (action === 'ex-pdf-studio') {
+    const docs = exportDocs.slice();
+    closeModal();
+    openPdfStudio(docs);
+    return;
+  }
+
   const doc = activeDoc();
 
   if (action === 'suggest-ref' && doc) {
@@ -3564,6 +3578,12 @@ function onAppClick(e) {
     return;
   }
 
+  if (action === 'pdf-studio') {
+    const target = ws.docs.find((d) => d.id === el.dataset.id) || doc;
+    if (target) openPdfStudio([target]);
+    return;
+  }
+
   if (action === 'zip-doc') {
     const target = ws.docs.find((d) => d.id === el.dataset.id) || doc;
     if (target) openExportModal([target]);
@@ -3576,6 +3596,7 @@ function onAppClick(e) {
   }
 
   if (action === 'bulk-print') { printDocs(selectedDocs()); return; }
+  if (action === 'bulk-pdf-studio') { openPdfStudio(selectedDocs()); return; }
   if (action === 'bulk-zip') { openExportModal(selectedDocs()); return; }
   if (action === 'bulk-delete') {
     const list = selectedDocs();
@@ -4262,6 +4283,7 @@ function openExportModal(docs) {
         </div>
         <div class="ex-actions">
           <button class="btn" data-action="ex-print" type="button">${icon('print')} Print preview</button>
+          <button class="btn ghost" data-action="ex-pdf-studio" type="button">${icon('pen')} PDF studio</button>
           <button class="btn primary" id="exDownload" data-action="ex-download" type="button">${icon('download')} ${exportDownloadLabel()}</button>
         </div>
         <p class="ex-hint">PDF and images are made in this tab with the chosen paper, filter and document metadata. Printing opens the browser dialog on the same paper size.</p>
@@ -4316,38 +4338,63 @@ async function rasterisePages(doc, paper, scale = 2) {
   return { canvases, count: canvases.length };
 }
 
+async function buildDocsPdfBlob(docs, paper) {
+  if (!window.html2canvas) await loadScriptOnce(HTML2CANVAS_URL);
+  if (!window.jspdf) await loadScriptOnce(JSPDF_URL);
+  const { jsPDF } = window.jspdf;
+  const sheet = PAPERS[paper] || PAPERS.a4;
+  const [pw, ph] = sheet.mm;
+  const pdf = new jsPDF({ unit: 'mm', format: [pw, ph], orientation: 'p', compress: true });
+  const meta = docMeta(ws, docs[0]);
+  pdf.setProperties({
+    title: docs.length === 1 ? meta.title : `${docs.length} documents — ${ws.brand.name}`,
+    author: meta.author,
+    subject: meta.subject,
+    keywords: meta.keywords,
+    creator: 'QuickDoc tools',
+  });
+  let added = 0;
+  for (const doc of docs) {
+    const { canvases } = await rasterisePages(doc, paper, 2);
+    for (const canvas of canvases) {
+      if (added) pdf.addPage([pw, ph], 'p');
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pw, ph, undefined, 'FAST');
+      added++;
+    }
+  }
+  return {
+    blob: pdf.output('blob'),
+    name: `${safeName(docs.length === 1 ? meta.title : ws.brand.shortName || 'documents')}.pdf`,
+  };
+}
+
 async function exportPdf(docs, paper) {
   try {
     toast('Rendering the PDF…');
-    if (!window.html2canvas) await loadScriptOnce(HTML2CANVAS_URL);
-    if (!window.jspdf) await loadScriptOnce(JSPDF_URL);
-    const { jsPDF } = window.jspdf;
-    const sheet = PAPERS[paper] || PAPERS.a4;
-    const [pw, ph] = sheet.mm;
-    const pdf = new jsPDF({ unit: 'mm', format: [pw, ph], orientation: 'p', compress: true });
-    const meta = docMeta(ws, docs[0]);
-    pdf.setProperties({
-      title: docs.length === 1 ? meta.title : `${docs.length} documents — ${ws.brand.name}`,
-      author: meta.author,
-      subject: meta.subject,
-      keywords: meta.keywords,
-      creator: 'QuickDoc tools',
-    });
-    let added = 0;
-    for (const doc of docs) {
-      const { canvases } = await rasterisePages(doc, paper, 2);
-      for (const canvas of canvases) {
-        if (added) pdf.addPage([pw, ph], 'p');
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pw, ph, undefined, 'FAST');
-        added++;
-      }
-    }
-    downloadBlob(pdf.output('blob'), `${safeName(docs.length === 1 ? meta.title : ws.brand.shortName || 'documents')}.pdf`);
+    const { blob, name } = await buildDocsPdfBlob(docs, paper);
+    downloadBlob(blob, name);
     toast(docs.length === 1 ? 'PDF downloaded.' : `${docs.length} documents in one PDF.`);
   } catch (err) {
     console.warn('PDF export fell back to print', err);
     toast('The PDF renderer could not load — opening the print dialog instead.', 'bad');
     printDocs(docs, { paper });
+  }
+}
+
+async function openPdfStudio(docs) {
+  const list = (docs || []).filter(Boolean);
+  if (!list.length) return;
+  if (!window.PDFStudioUI) { toast('The PDF studio is still loading. Try again in a moment.', 'bad'); return; }
+  toast('Preparing the PDF for the studio…');
+  try {
+    const paper = docPaper(list[0]);
+    const { blob, name } = await buildDocsPdfBlob(list, paper);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    window.PDFStudioUI.openBytes(bytes, name, 'editor');
+    toast('Opened in PDF studio.');
+  } catch (err) {
+    console.warn('PDF studio could not open the document', err);
+    toast('That document could not be prepared for editing.', 'bad');
   }
 }
 
@@ -5014,6 +5061,7 @@ const RAIL_GROUPS = [
   { id: 'tools', label: 'Tools', icon: 'sliders', links: [
     { href: '#/guide', nav: 'guide', label: 'Guided setup', note: 'Build a document set', icon: 'award' },
     { href: '#/scan', nav: 'scan', label: 'Scan & OCR', note: 'Capture a page', icon: 'scan' },
+    { href: '#/pdftools', nav: 'pdftools', label: 'PDF studio', note: 'Edit, split, sign', icon: 'pen' },
     { href: '#/filetools', nav: 'filetools', label: 'File tools', note: 'Metadata & passwords', icon: 'pdf' },
     { href: '#/documents', nav: 'documents', label: 'Library', note: 'Saved documents', icon: 'docs' },
     { href: '#/services', nav: 'services', label: 'All services', note: 'The full catalogue', icon: 'grid' },

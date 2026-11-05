@@ -1,0 +1,532 @@
+/* ============================================================
+   QuickDoc tools — PDF studio engine
+   Structural PDF work (merge, split, organise, crop, compress,
+   convert) plus overlays and form fields. Everything runs in
+   this tab: files are read into memory and handed back as
+   downloads, never uploaded.
+   ============================================================ */
+'use strict';
+
+const PDFStudioEngine = (function () {
+  const PDFLIB_URL = 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js';
+  const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+  const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  const MM = 72 / 25.4;
+  const cache = (window.__qdPdfScripts = window.__qdPdfScripts || {});
+
+  function loadScript(src) {
+    if (typeof window.loadScriptOnce === 'function') return window.loadScriptOnce(src);
+    if (!cache[src]) {
+      cache[src] = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = src;
+        el.onload = () => resolve(true);
+        el.onerror = () => reject(new Error('Could not load the PDF engine. Check the connection and try again.'));
+        document.head.appendChild(el);
+      });
+      cache[src].catch(() => { delete cache[src]; });
+    }
+    return cache[src];
+  }
+
+  async function lib() {
+    if (window.PDFLib) return window.PDFLib;
+    if (window.FileTools && typeof window.FileTools.loadPdfLib === 'function') {
+      try { return await window.FileTools.loadPdfLib(); } catch (err) { /* fall through */ }
+    }
+    await loadScript(PDFLIB_URL);
+    if (!window.PDFLib) throw new Error('The PDF engine did not start.');
+    return window.PDFLib;
+  }
+
+  async function pdfjs() {
+    if (!window.pdfjsLib) await loadScript(PDFJS_URL);
+    const api = window.pdfjsLib;
+    if (!api) throw new Error('The PDF reader did not start.');
+    /* A worker script has to be same-origin. Wrap the CDN worker in a blob
+       so browsers do not stall waiting for a cross-origin Worker. */
+    if (!api.__qdWorkerUrl) {
+      try {
+        const response = await fetch(PDFJS_WORKER);
+        if (response.ok) {
+          api.__qdWorkerUrl = URL.createObjectURL(new Blob([await response.text()], { type: 'text/javascript' }));
+        }
+      } catch (err) { /* fall back to the direct URL */ }
+    }
+    api.GlobalWorkerOptions.workerSrc = api.__qdWorkerUrl || PDFJS_WORKER;
+    return api;
+  }
+
+  const copy = (bytes) => new Uint8Array(bytes.slice(0));
+
+  async function loadLibDoc(bytes) {
+    const { PDFDocument } = await lib();
+    try {
+      return await PDFDocument.load(copy(bytes), { updateMetadata: false });
+    } catch (err) {
+      let encrypted = false;
+      try {
+        const probe = await PDFDocument.load(copy(bytes), { ignoreEncryption: true, updateMetadata: false });
+        encrypted = !!probe.isEncrypted;
+      } catch (inner) { /* unreadable */ }
+      if (encrypted) throw new Error('This PDF is password-protected. Remove the password in File tools → Password & permissions, then run it again.');
+      throw new Error('That file could not be read as a PDF.');
+    }
+  }
+
+  async function openReader(bytes) {
+    const api = await pdfjs();
+    return api.getDocument({ data: copy(bytes) }).promise;
+  }
+
+  async function renderPage(reader, pageNumber, scale = 1.4) {
+    const page = await reader.getPage(pageNumber);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    /* The print intent renders in one pass. The display intent schedules
+       frames with requestAnimationFrame, which stalls in a hidden tab. */
+    await page.render({ canvasContext: ctx, viewport, intent: 'print' }).promise;
+    return { canvas, page };
+  }
+
+  function pageText(content) {
+    let out = '';
+    (content.items || []).forEach((item) => {
+      if (typeof item.str !== 'string') return;
+      out += item.str;
+      if (item.hasEOL) out += '\n';
+    });
+    return out;
+  }
+
+  async function textOf(reader, pageNumber) {
+    const page = await reader.getPage(pageNumber);
+    return pageText(await page.getTextContent());
+  }
+
+  /* ---------------- page ranges ---------------- */
+  function parsePages(spec, count) {
+    const raw = String(spec == null ? '' : spec).trim().toLowerCase();
+    if (!raw || raw === 'all') return Array.from({ length: count }, (_, i) => i);
+    const out = new Set();
+    let seen = false;
+    raw.split(',').forEach((token) => {
+      const part = token.trim();
+      if (!part) return;
+      if (part === 'odd') { for (let i = 0; i < count; i += 2) out.add(i); seen = true; return; }
+      if (part === 'even') { for (let i = 1; i < count; i += 2) out.add(i); seen = true; return; }
+      let m = part.match(/^(\d+)$/);
+      if (m) {
+        const n = Number(m[1]);
+        if (n >= 1 && n <= count) out.add(n - 1);
+        seen = true;
+        return;
+      }
+      m = part.match(/^(\d+)?-(\d+)?$/);
+      if (m) {
+        let a = m[1] ? Number(m[1]) : 1;
+        let b = m[2] ? Number(m[2]) : count;
+        if (a > b) [a, b] = [b, a];
+        a = Math.max(1, a);
+        b = Math.min(count, b);
+        for (let n = a; n <= b; n++) out.add(n - 1);
+        seen = true;
+      }
+    });
+    if (!seen) throw new Error('Use page numbers like 1, 3-5, 8- .');
+    return [...out].sort((a, b) => a - b);
+  }
+
+  /* one output document per comma group */
+  function parseGroups(spec, count) {
+    const raw = String(spec == null ? '' : spec).trim();
+    if (!raw) throw new Error('Type the page groups, e.g. 1-3, 4-6.');
+    return raw.split(',').map((part) => {
+      const pages = parsePages(part, count);
+      if (!pages.length) throw new Error(`No pages matched "${part.trim()}".`);
+      return pages;
+    }).filter((pages) => pages.length);
+  }
+
+  /* ---------------- structural operations ---------------- */
+  async function extract(bytes, pages) {
+    const { PDFDocument } = await lib();
+    const src = await loadLibDoc(bytes);
+    const count = src.getPageCount();
+    const keep = (pages || []).map((i) => Number(i)).filter((i) => i >= 0 && i < count);
+    if (!keep.length) throw new Error('Choose at least one page.');
+    const out = await PDFDocument.create();
+    const copied = await out.copyPages(src, keep);
+    copied.forEach((page) => out.addPage(page));
+    return out.save({ useObjectStreams: true });
+  }
+
+  async function remove(bytes, pages) {
+    const src = await loadLibDoc(bytes);
+    const drop = new Set(pages.map((i) => Number(i)));
+    const keep = src.getPageIndices().filter((i) => !drop.has(i));
+    if (!keep.length) throw new Error('You cannot delete every page.');
+    return extract(bytes, keep);
+  }
+
+  async function rotate(bytes, pages, amount) {
+    const { degrees } = await lib();
+    const doc = await loadLibDoc(bytes);
+    const only = pages == null ? null : new Set(pages.map((i) => Number(i)));
+    doc.getPages().forEach((page, i) => {
+      if (only && !only.has(i)) return;
+      const current = page.getRotation().angle || 0;
+      page.setRotation(degrees(((current + Number(amount || 0)) % 360 + 360) % 360));
+    });
+    return doc.save({ useObjectStreams: true });
+  }
+
+  async function reorder(bytes, order) {
+    const src = await loadLibDoc(bytes);
+    const count = src.getPageCount();
+    if (!order.length) throw new Error('Type the page order, e.g. 3, 1, 2.');
+    const bad = order.find((i) => i < 0 || i >= count);
+    if (bad != null) throw new Error(`Page ${bad + 1} is outside this document.`);
+    const { PDFDocument } = await lib();
+    const out = await PDFDocument.create();
+    const copied = await out.copyPages(src, order);
+    copied.forEach((page) => out.addPage(page));
+    return out.save({ useObjectStreams: true });
+  }
+
+  async function merge(entries) {
+    if (!entries.length) throw new Error('Add at least one PDF.');
+    const { PDFDocument } = await lib();
+    const out = await PDFDocument.create();
+    for (const entry of entries) {
+      const src = await loadLibDoc(entry.bytes);
+      const pages = entry.pages && entry.pages.length ? entry.pages : src.getPageIndices();
+      const copied = await out.copyPages(src, pages);
+      copied.forEach((page) => out.addPage(page));
+    }
+    if (!out.getPageCount()) throw new Error('The merged document has no pages.');
+    return out.save({ useObjectStreams: true });
+  }
+
+  async function alternate(entries) {
+    if (entries.length < 2) throw new Error('Add two or more PDFs to mix.');
+    const { PDFDocument } = await lib();
+    const out = await PDFDocument.create();
+    const docs = [];
+    for (const entry of entries) {
+      const src = await loadLibDoc(entry.bytes);
+      docs.push(src);
+    }
+    const longest = Math.max(...docs.map((doc) => doc.getPageCount()));
+    for (let i = 0; i < longest; i++) {
+      for (const doc of docs) {
+        if (i >= doc.getPageCount()) continue;
+        const [page] = await out.copyPages(doc, [i]);
+        out.addPage(page);
+      }
+    }
+    return out.save({ useObjectStreams: true });
+  }
+
+  async function crop(bytes, margins) {
+    const doc = await loadLibDoc(bytes);
+    const left = Math.max(0, Number(margins.left) || 0) * MM;
+    const right = Math.max(0, Number(margins.right) || 0) * MM;
+    const top = Math.max(0, Number(margins.top) || 0) * MM;
+    const bottom = Math.max(0, Number(margins.bottom) || 0) * MM;
+    if (!left && !right && !top && !bottom) throw new Error('Set at least one margin.');
+    doc.getPages().forEach((page) => {
+      const box = page.getCropBox ? page.getCropBox() : { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() };
+      const width = box.width - left - right;
+      const height = box.height - top - bottom;
+      if (width > 12 && height > 12) page.setCropBox(box.x + left, box.y + bottom, width, height);
+    });
+    return doc.save({ useObjectStreams: true });
+  }
+
+  async function splitGroups(bytes, groups) {
+    const src = await loadLibDoc(bytes);
+    const count = src.getPageCount();
+    const { PDFDocument } = await lib();
+    const outputs = [];
+    for (let g = 0; g < groups.length; g++) {
+      const pages = groups[g].filter((i) => i < count);
+      if (!pages.length) continue;
+      const out = await PDFDocument.create();
+      const copied = await out.copyPages(src, pages);
+      copied.forEach((page) => out.addPage(page));
+      outputs.push(await out.save({ useObjectStreams: true }));
+    }
+    return outputs;
+  }
+
+  async function splitHalf(bytes) {
+    const src = await loadLibDoc(bytes);
+    const { PDFDocument } = await lib();
+    const out = await PDFDocument.create();
+    for (const page of src.getPages()) {
+      const [embedded] = await out.embedPages([page]);
+      const width = page.getWidth();
+      const height = page.getHeight();
+      const left = out.addPage([width / 2, height]);
+      left.drawPage(embedded, { x: 0, y: 0, width, height });
+      const right = out.addPage([width / 2, height]);
+      right.drawPage(embedded, { x: -width / 2, y: 0, width, height });
+    }
+    return out.save({ useObjectStreams: true });
+  }
+
+  async function splitBySize(bytes, targetBytes) {
+    const src = await loadLibDoc(bytes);
+    const count = src.getPageCount();
+    const target = Math.max(50 * 1024, Number(targetBytes) || 1024 * 1024);
+    const sizes = [];
+    for (let i = 0; i < count; i++) {
+      const probe = await extract(bytes, [i]);
+      sizes.push(probe.length);
+    }
+    const groups = [];
+    let current = [];
+    let used = 0;
+    sizes.forEach((size, i) => {
+      if (current.length && used + size > target) {
+        groups.push(current);
+        current = [];
+        used = 0;
+      }
+      current.push(i);
+      used += size;
+    });
+    if (current.length) groups.push(current);
+    return splitGroups(bytes, groups);
+  }
+
+  async function splitByText(bytes, marker, mode) {
+    const needle = String(marker || '').trim();
+    if (!needle) throw new Error('Type the text that marks a new document.');
+    const reader = await openReader(bytes);
+    const starts = [];
+    for (let i = 1; i <= reader.numPages; i++) {
+      const text = await textOf(reader, i);
+      starts.push(text.toLowerCase().includes(needle.toLowerCase()));
+    }
+    const groups = [];
+    let current = [];
+    starts.forEach((hit, i) => {
+      if (mode === 'absent' && i > 0 && starts[i - 1] && !hit) {
+        groups.push(current);
+        current = [];
+      } else if (mode !== 'absent' && hit && current.length) {
+        groups.push(current);
+        current = [];
+      }
+      current.push(i);
+    });
+    if (current.length) groups.push(current);
+    return splitGroups(bytes, groups);
+  }
+
+  async function splitBookmarks(bytes) {
+    const reader = await openReader(bytes);
+    const outline = await reader.getOutline();
+    if (!outline || !outline.length) throw new Error('This PDF has no bookmarks. Use Split by pages or Split by text instead.');
+    const destinationPage = async (dest) => {
+      let value = dest;
+      if (typeof value === 'string') value = await reader.getDestination(value);
+      if (!Array.isArray(value) || !value.length) return -1;
+      const ref = value[0];
+      if (typeof ref === 'number') return ref;
+      return reader.getPageIndex(ref);
+    };
+    const starts = new Set();
+    for (const item of outline) {
+      const index = await destinationPage(item.dest);
+      if (index >= 0 && index < reader.numPages) starts.add(index);
+    }
+    if (!starts.size) throw new Error('The bookmarks in this PDF do not point at pages.');
+    const sorted = [...starts].sort((a, b) => a - b);
+    const groups = sorted.map((start, i) => {
+      const end = i + 1 < sorted.length ? sorted[i + 1] : reader.numPages;
+      return Array.from({ length: end - start }, (_, k) => start + k);
+    });
+    return splitGroups(bytes, groups);
+  }
+
+  async function compress(bytes, options) {
+    const quality = Number(options && options.quality) || 0.72;
+    const dpi = Number(options && options.dpi) || 150;
+    if (!options || options.mode !== 'raster') {
+      const doc = await loadLibDoc(bytes);
+      const saved = await doc.save({ useObjectStreams: true });
+      return saved;
+    }
+    const reader = await openReader(bytes);
+    const { PDFDocument } = await lib();
+    const out = await PDFDocument.create();
+    for (let i = 1; i <= reader.numPages; i++) {
+      const { canvas } = await renderPage(reader, i, dpi / 72);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (!blob) continue;
+      const image = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+      const width = (canvas.width * 72) / dpi;
+      const height = (canvas.height * 72) / dpi;
+      const page = out.addPage([width, height]);
+      page.drawImage(image, { x: 0, y: 0, width, height });
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    const saved = await out.save({ useObjectStreams: true });
+    return saved.length < bytes.length ? saved : bytes;
+  }
+
+  /* ---------------- conversions ---------------- */
+  async function toWord(bytes, title) {
+    const reader = await openReader(bytes);
+    const pages = [];
+    for (let i = 1; i <= reader.numPages; i++) pages.push(await textOf(reader, i));
+    const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const body = pages.map((text, index) => {
+      const lines = text.split('\n').map((line) => `<p>${escape(line) || '&nbsp;'}</p>`).join('');
+      const br = index < pages.length - 1 ? '<br clear="all" style="page-break-before:always" />' : '';
+      return `<div class="page">${lines}</div>${br}`;
+    }).join('');
+    const html = `<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8" /><title>${escape(title || 'Document')}</title>
+      <style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.5;color:#1a1a1a}p{margin:0 0 6pt}.page{max-width:100%}</style>
+      </head><body>${body}</body></html>`;
+    return new Blob([html], { type: 'application/msword' });
+  }
+
+  async function toImages(bytes, options) {
+    const reader = await openReader(bytes);
+    const format = (options && options.format) === 'png' ? 'png' : 'jpeg';
+    const scale = Number(options && options.scale) || 1.6;
+    const outputs = [];
+    for (let i = 1; i <= reader.numPages; i++) {
+      const { canvas } = await renderPage(reader, i, scale);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, `image/${format}`, 0.9));
+      if (blob) outputs.push(blob);
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    return outputs;
+  }
+
+  /* ---------------- overlays and forms ---------------- */
+  function hexRgb(hex) {
+    const clean = String(hex || '#111111').replace('#', '');
+    const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean.padEnd(6, '0');
+    return {
+      r: parseInt(full.slice(0, 2), 16) / 255 || 0,
+      g: parseInt(full.slice(2, 4), 16) / 255 || 0,
+      b: parseInt(full.slice(4, 6), 16) / 255 || 0,
+    };
+  }
+
+  function imageBytes(item) {
+    const match = String(item.dataUrl || '').match(/^data:([^;]+);base64,(.*)$/);
+    if (!match) return null;
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return { mime: match[1], bytes };
+  }
+
+  async function applyOverlays(bytes, items) {
+    const doc = await loadLibDoc(bytes);
+    const { StandardFonts, rgb } = await lib();
+    const pages = doc.getPages();
+    const helv = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const italic = await doc.embedFont(StandardFonts.TimesRomanItalic);
+    for (const item of items) {
+      const page = pages[item.page];
+      if (!page) continue;
+      const { width, height } = page.getSize();
+      const x = (Number(item.xPct) / 100) * width;
+      const top = (Number(item.yPct) / 100) * height;
+      if (item.type === 'text') {
+        const size = Math.max(4, Number(item.size) || 12);
+        const font = item.italic ? italic : item.bold ? bold : helv;
+        const lines = String(item.text || '').split('\n');
+        const tone = hexRgb(item.color);
+        lines.forEach((line, i) => {
+          page.drawText(line, {
+            x,
+            y: height - top - size - i * size * 1.25,
+            size,
+            font,
+            color: rgb(tone.r, tone.g, tone.b),
+          });
+        });
+      } else if (item.type === 'image') {
+        const source = imageBytes(item);
+        if (!source) continue;
+        const embedded = source.mime === 'image/png' ? await doc.embedPng(source.bytes) : await doc.embedJpg(source.bytes);
+        const w = (Number(item.wPct) || 20) / 100 * width;
+        const h = (Number(item.hPct) || 8) / 100 * height;
+        page.drawImage(embedded, { x, y: height - top - h, width: w, height: h });
+      }
+    }
+    return doc.save({ useObjectStreams: true });
+  }
+
+  async function addFields(bytes, fields) {
+    const doc = await loadLibDoc(bytes);
+    const form = doc.getForm();
+    const pages = doc.getPages();
+    const used = new Set();
+    const uniqueName = (base) => {
+      const clean = String(base || 'field').replace(/[^\w -]/g, '').trim() || 'field';
+      let name = clean;
+      let n = 2;
+      while (used.has(name)) name = `${clean} ${n++}`;
+      used.add(name);
+      return name;
+    };
+    for (const field of fields) {
+      const page = pages[field.page];
+      if (!page) continue;
+      const { width, height } = page.getSize();
+      const x = (Number(field.xPct) / 100) * width;
+      const top = (Number(field.yPct) / 100) * height;
+      const w = (Number(field.wPct) || 20) / 100 * width;
+      const h = (Number(field.hPct) || 5) / 100 * height;
+      const y = height - top - h;
+      const name = uniqueName(field.name || 'Field');
+      if (field.type === 'checkbox') {
+        const box = form.createCheckBox(name);
+        box.addToPage(page, { x, y, width: Math.min(w, h), height: Math.min(w, h), borderWidth: 1 });
+      } else if (field.type === 'dropdown') {
+        const list = String(field.options || 'Yes, No').split(',').map((s) => s.trim()).filter(Boolean);
+        const dd = form.createDropdown(name);
+        dd.setOptions(list.length ? list : ['Yes', 'No']);
+        dd.addToPage(page, { x, y, width: w, height: h, borderWidth: 1 });
+      } else {
+        const input = form.createTextField(name);
+        input.addToPage(page, { x, y, width: w, height: h, borderWidth: 1 });
+      }
+    }
+    return doc.save({ useObjectStreams: true });
+  }
+
+  function parseOrder(spec, count) {
+    const pages = parsePages(spec, count);
+    if (!pages.length) throw new Error('Type the page order, e.g. 3, 1, 2.');
+    return pages;
+  }
+
+  return {
+    lib, pdfjs, loadLibDoc, openReader, renderPage, textOf,
+    parsePages, parseGroups, parseOrder,
+    extract, remove, rotate, reorder, merge, alternate, crop,
+    splitGroups, splitHalf, splitBySize, splitByText, splitBookmarks,
+    compress, toWord, toImages, applyOverlays, addFields,
+  };
+})();
+
+if (typeof window !== 'undefined') window.PDFStudioEngine = PDFStudioEngine;

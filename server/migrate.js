@@ -52,6 +52,23 @@ const REGIONS = [
   { code: 'NL', name: 'Netherlands', short: 'the Netherlands', flag: '🇳🇱', user: false, target: true, sort: 110 },
   { code: 'FR', name: 'France', short: 'France', flag: '🇫🇷', user: false, target: true, sort: 120 },
   { code: 'EU', name: 'Europe (Schengen)', short: 'Europe', flag: '🇪🇺', user: false, target: true, sort: 130 },
+  { code: 'JP', name: 'Japan', short: 'Japan', flag: '🇯🇵', user: true, target: true, sort: 140 },
+  { code: 'CH', name: 'Switzerland', short: 'Switzerland', flag: '🇨🇭', user: true, target: true, sort: 150 },
+  { code: 'ES', name: 'Spain', short: 'Spain', flag: '🇪🇸', user: false, target: true, sort: 160 },
+  { code: 'IT', name: 'Italy', short: 'Italy', flag: '🇮🇹', user: false, target: true, sort: 170 },
+  { code: 'PT', name: 'Portugal', short: 'Portugal', flag: '🇵🇹', user: false, target: true, sort: 180 },
+  { code: 'SE', name: 'Sweden', short: 'Sweden', flag: '🇸🇪', user: false, target: true, sort: 190 },
+  { code: 'SA', name: 'Saudi Arabia', short: 'Saudi Arabia', flag: '🇸🇦', user: true, target: true, sort: 200 },
+  { code: 'QA', name: 'Qatar', short: 'Qatar', flag: '🇶🇦', user: true, target: true, sort: 210 },
+  { code: 'MY', name: 'Malaysia', short: 'Malaysia', flag: '🇲🇾', user: true, target: true, sort: 220 },
+  { code: 'TH', name: 'Thailand', short: 'Thailand', flag: '🇹🇭', user: false, target: true, sort: 230 },
+  { code: 'PL', name: 'Poland', short: 'Poland', flag: '🇵🇱', user: false, target: true, sort: 240 },
+  { code: 'AT', name: 'Austria', short: 'Austria', flag: '🇦🇹', user: false, target: true, sort: 250 },
+  { code: 'BE', name: 'Belgium', short: 'Belgium', flag: '🇧🇪', user: false, target: true, sort: 260 },
+  { code: 'ZA', name: 'South Africa', short: 'South Africa', flag: '🇿🇦', user: true, target: true, sort: 270 },
+  { code: 'KR', name: 'South Korea', short: 'South Korea', flag: '🇰🇷', user: false, target: true, sort: 280 },
+  { code: 'BR', name: 'Brazil', short: 'Brazil', flag: '🇧🇷', user: true, target: true, sort: 290 },
+  { code: 'MX', name: 'Mexico', short: 'Mexico', flag: '🇲🇽', user: true, target: true, sort: 300 },
 ];
 
 async function seedRegions() {

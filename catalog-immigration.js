@@ -1159,8 +1159,30 @@ I understand that overstaying would breach the conditions of the visa. The retur
           ],
         },
         {
-          id: 'passport', label: 'Passport & civil papers', template: 'passportApplicationCover', countries: ['IN'],
-          note: 'Passport, name changes, birth and marriage records.',
+          id: 'digital-nomad', label: 'Digital nomad & remote work', template: 'workVisaSupport', targets: MAJOR_TARGETS,
+          note: 'Remote work, digital nomad residency, recurring income and remote employment proof.',
+          docs: [
+            ['workVisaSupport', 'Remote work declaration to immigration'],
+            ['employmentVerificationVisa', 'Remote employment confirmation letter'],
+            ['proofOfFunds', 'Proof of recurring income & banking statements'],
+            ['travelInsuranceDeclaration', 'Comprehensive international health coverage'],
+            ['accommodationProof', 'Proof of accommodation in host country'],
+          ],
+        },
+        {
+          id: 'tourist-visa', label: 'Tourist & visitor visa', template: 'visitorCoverLetter', targets: MAJOR_TARGETS,
+          note: 'Holiday, tourism, family visits and general short-stay visitor entry.',
+          docs: [
+            ['visitorCoverLetter', 'Covering letter to the visa officer'],
+            ['travelItineraryLetter', 'Day-by-day travel itinerary & bookings'],
+            ['proofOfFunds', 'Bank statements and source of travel funds'],
+            ['nocTravel', 'Employer leave approval & no-objection certificate'],
+            ['returnUndertaking', 'Ties to home country & commitment to return'],
+          ],
+        },
+        {
+          id: 'passport', label: 'Passport & civil papers', template: 'passportApplicationCover',
+          note: 'Passport, name changes, birth and marriage records across official registries.',
           docs: [
             ['passportApplicationCover', 'Passport application covering letter'],
             ['passportNameChange', 'Affidavit for a name change'],
