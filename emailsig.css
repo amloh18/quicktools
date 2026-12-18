@@ -1,0 +1,40 @@
+/* ============================================================
+   Email signature builder
+   ============================================================ */
+.es-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:16px;align-items:start}
+.es-form{display:flex;flex-direction:column;gap:14px;min-width:0}
+.es-card{margin:0;padding:16px}
+.es-card h2{margin:0 0 10px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ax-muted)}
+.es-field{margin:0}
+.es-check{margin:2px 0}
+.es-checks{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+.es-uploads{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.es-upload{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--ax-line);border-radius:12px;background:var(--ax-surface-2)}
+.es-upload-thumb{flex:0 0 54px;width:54px;height:54px;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:#fff;border:1px solid var(--ax-line);color:var(--ax-muted);font-weight:700;font-size:15px}
+.es-upload-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.es-upload-thumb .ico{width:20px;height:20px}
+.es-upload-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.es-upload-copy b{font-size:11.5px;font-weight:640}
+.es-upload-copy small{font-size:10px;color:var(--ax-muted);line-height:1.4}
+.es-upload-copy .row-btns{margin-top:6px}
+
+.es-side{min-width:0;position:sticky;top:70px}
+.es-preview-card{margin:0;padding:14px;display:flex;flex-direction:column;gap:10px}
+.es-tabs{display:inline-flex;align-self:flex-start;padding:2px;border:1px solid var(--ax-line);border-radius:999px;background:var(--ax-surface-2)}
+.es-tab{padding:5px 14px;border:0;border-radius:999px;background:transparent;color:var(--ax-muted);font:600 11px/1.2 inherit;cursor:pointer;transition:background var(--ax-fast),color var(--ax-fast)}
+.es-tab.on{background:var(--ax-surface);color:var(--ax-ink);box-shadow:0 1px 4px rgba(30,20,10,.12)}
+.es-frame{display:block;width:100%;height:420px;border:1px solid var(--ax-line);border-radius:12px;background:#eef2f7}
+.es-code{width:100%;height:360px;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;white-space:pre;background:var(--ax-surface-2)}
+.es-actions{display:flex;flex-direction:column;gap:7px}
+.es-actions .row-btns{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.es-actions .row-btns .btn{justify-content:center;width:100%}
+.es-preview-card .hint{margin:0}
+
+@media (max-width:1024px){
+  .es-grid{grid-template-columns:1fr}
+  .es-side{position:static}
+}
+@media (max-width:640px){
+  .es-uploads{grid-template-columns:1fr}
+  .es-frame{height:340px}
+}

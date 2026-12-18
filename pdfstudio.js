@@ -363,7 +363,7 @@ const PDFStudioEngine = (function () {
     if (!options || options.mode !== 'raster') {
       const doc = await loadLibDoc(bytes);
       const saved = await doc.save({ useObjectStreams: true });
-      return saved;
+      return saved.length < bytes.length ? saved : bytes;
     }
     const reader = await openReader(bytes);
     const { PDFDocument } = await lib();
@@ -427,6 +427,23 @@ const PDFStudioEngine = (function () {
     };
   }
 
+  function wrapLines(text, font, size, maxWidth) {
+    const words = String(text || '').replace(/\r/g, '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    words.forEach((word) => {
+      const next = line ? line + ' ' + word : word;
+      if (line && font.widthOfTextAtSize(next, size) > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    });
+    if (line) lines.push(line);
+    return lines.length ? lines : [''];
+  }
+
   function imageBytes(item) {
     const match = String(item.dataUrl || '').match(/^data:([^;]+);base64,(.*)$/);
     if (!match) return null;
@@ -461,6 +478,25 @@ const PDFStudioEngine = (function () {
             size,
             font,
             color: rgb(tone.r, tone.g, tone.b),
+          });
+        });
+      } else if (item.type === 'note') {
+        const w = (Number(item.wPct) || 28) / 100 * width;
+        const h = (Number(item.hPct) || 9) / 100 * height;
+        const tone = hexRgb(item.color || '#fff3b0');
+        page.drawRectangle({
+          x, y: height - top - h, width: w, height: h,
+          color: rgb(tone.r, tone.g, tone.b),
+          borderColor: rgb(0.72, 0.6, 0.2), borderWidth: 0.7,
+        });
+        const size = Math.max(5, Number(item.size) || 10);
+        const lines = wrapLines(item.text, helv, size, Math.max(20, w - 8));
+        const fit = Math.max(1, Math.floor((h - 8) / (size * 1.25)));
+        lines.slice(0, fit).forEach((line, i) => {
+          page.drawText(line, {
+            x: x + 4,
+            y: height - top - 4 - size - i * size * 1.25,
+            size, font: helv, color: rgb(0.24, 0.22, 0.12),
           });
         });
       } else if (item.type === 'image') {

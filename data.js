@@ -262,7 +262,10 @@ const DOC_TYPES = {
     desc: 'Monthly salary statement with earnings, deductions and net pay in five Indian layouts.',
     batch: true, bulkMonths: true,
     subject: 'Payslip',
-    fields: [],
+    fields: [
+      { k: 'paymentMode', label: 'Payment mode', type: 'select', options: ['Bank transfer', 'NEFT', 'IMPS', 'Cheque', 'Cash'], def: 'Bank transfer' },
+      { k: 'paymentDate', label: 'Payment date', type: 'date' },
+    ],
     body: '',
   },
 
@@ -538,8 +541,13 @@ function tokensFor(ws, doc, emp) {
   };
   const fieldTypes = new Map((typeDef(doc.type).fields || []).map((x) => [x.k, x.type]));
   Object.keys(f).forEach((k) => {
-    if (k in map) return;
-    map[k] = fieldTypes.get(k) === 'date' ? fmtDate(f[k]) : f[k];
+    const value = fieldTypes.get(k) === 'date' ? fmtDate(f[k]) : f[k];
+    /* a filled field may override a roster token (e.g. reporting line on one letter) */
+    if (k in map) {
+      if (f[k] !== '' && f[k] !== null && f[k] !== undefined) map[k] = value;
+      return;
+    }
+    map[k] = value;
   });
 
   // field values may themselves be tokens ("{{location}}"); resolve them in place
@@ -626,7 +634,9 @@ function suggestRef(ws, type) {
 
 function docIssues(ws, doc) {
   const out = [];
-  const emp = ws.team.find((e) => e.id === doc.employeeId);
+  const emp = (doc.employeeData && Object.keys(doc.employeeData).length)
+    ? doc.employeeData
+    : ws.team.find((e) => e.id === doc.employeeId);
   const t = typeDef(doc.type);
   if (!emp) out.push('No person is attached to this document.');
   else {
@@ -668,7 +678,9 @@ function docIssues(ws, doc) {
 }
 
 function docMeta(ws, doc) {
-  const emp = ws.team.find((e) => e.id === doc.employeeId);
+  const emp = (doc.employeeData && Object.keys(doc.employeeData).length)
+    ? doc.employeeData
+    : ws.team.find((e) => e.id === doc.employeeId);
   const t = typeDef(doc.type);
   const name = doc.type === 'payslip' ? `${monthLabel(doc.period)} payslip` : t.label;
   const title = (doc.meta && doc.meta.title) || `${name} — ${emp ? emp.name : ws.brand.name}`;

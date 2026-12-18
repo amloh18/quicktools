@@ -113,6 +113,9 @@ const PDFStudioUI = (function () {
     pending: null,
     editor: null,
     forms: null,
+    preview: null,
+    picked: new Set(),
+    pickedLast: -1,
   };
 
   const isEditorTool = (id) => id === 'editor' || id === 'fillsign';
@@ -137,6 +140,11 @@ const PDFStudioUI = (function () {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
+  function clearPicked() {
+    ui.picked = new Set();
+    ui.pickedLast = -1;
+  }
+
   function resetToolState(tool) {
     ui.tool = tool;
     ui.files = [];
@@ -145,6 +153,9 @@ const PDFStudioUI = (function () {
     ui.busy = false;
     ui.editor = null;
     ui.forms = null;
+    ui.preview = blankPreview();
+    ui.picked = new Set();
+    ui.pickedLast = -1;
     ui.options = defaultsFor(tool);
   }
 
@@ -317,27 +328,420 @@ const PDFStudioUI = (function () {
         </div>
       </header>
 
-      <div class="pd-work-grid">
-        <section class="ipanel">
-          <h3>File</h3>
-          ${fileList()}
-          ${ui.files.length ? `<div class="pd-add-more"><label class="btn mini ghost" for="pdFile">${ic('plus')} ${tool.multi ? 'Add another' : 'Replace file'}</label></div>` : ''}
-          ${dropzone(!!tool.multi)}
-        </section>
+      <div class="pd-workbench">
+        <div class="pd-work-col">
+          <section class="ipanel">
+            <h3>File</h3>
+            ${fileList()}
+            ${ui.files.length ? `<div class="pd-add-more"><label class="btn mini ghost" for="pdFile">${ic('plus')} ${tool.multi ? 'Add another' : 'Replace file'}</label></div>` : ''}
+            ${dropzone(!!tool.multi)}
+          </section>
 
-        <section class="ipanel">
-          <h3>Options</h3>
-          ${optionsHtml(toolId)}
-          ${ui.error ? `<p class="pd-error">${esc(ui.error)}</p>` : ''}
-          <button class="btn primary block-btn" type="button" data-pd-action="run" ${ui.busy ? 'disabled' : ''}>
-            ${ui.busy ? 'Working…' : `${ic('bolt')} ${esc(tool.label)}`}
-          </button>
-          <p class="hint">Runs in this tab. The file is never uploaded.</p>
+          <section class="ipanel">
+            <h3>Options</h3>
+            ${optionsHtml(toolId)}
+            ${ui.error ? `<p class="pd-error">${esc(ui.error)}</p>` : ''}
+            <button class="btn primary block-btn" type="button" data-pd-action="run" ${ui.busy ? 'disabled' : ''}>
+              ${ui.busy ? 'Working…' : `${ic('bolt')} ${esc(tool.label)}`}
+            </button>
+            <p class="hint">Runs in this tab. The file is never uploaded.</p>
+          </section>
+          ${resultHtml()}
+        </div>
+
+        <section class="ipanel pd-preview-panel">
+          <div class="pd-preview-head">
+            <div class="pd-preview-title">
+              <h3>Live preview</h3>
+              <p class="pd-preview-note" id="pdPreviewNote">${ui.files.length ? 'Rendering the preview…' : 'Drop a PDF to see it here.'}</p>
+            </div>
+            <div class="pd-preview-tools" role="group" aria-label="Page selection">
+              ${['split', 'split-pages'].includes(ui.tool) ? `<button class="btn mini ghost" type="button" data-pd-action="pd-selection-group">${ic('plus')} Add selected as a group</button>` : ''}
+              ${ui.tool === 'organize' ? `<button class="btn mini ghost" type="button" data-pd-action="pd-selection-order">Put selected first</button>` : ''}
+              <button class="btn mini ghost" type="button" data-pd-action="pd-select-all">Select all</button>
+              <button class="btn mini ghost" type="button" data-pd-action="pd-select-clear">Clear</button>
+              <span class="pd-pick-count" id="pdPickCount"></span>
+            </div>
+          </div>
+          <p class="pd-preview-tip">${ui.tool === 'crop' ? 'Shaded margins show what will be trimmed · click a page below to inspect it' : 'Click a page to select it · Shift-click for a range'}</p>
+          ${ui.tool === 'crop' ? `<div class="pd-crop-stage" id="pdCropStage" hidden>
+            <div class="pd-crop-frame" id="pdCropFrame">
+              <canvas id="pdCropCanvas" aria-label="Crop preview"></canvas>
+              <div class="pd-crop-shade" aria-hidden="true"></div>
+              <span class="pd-crop-ghost" aria-hidden="true">${ic('filter')} Trimmed area</span>
+            </div>
+            <div class="pd-crop-pages" id="pdCropPages"></div>
+          </div>` : ''}
+          <div class="pd-preview-grid" id="pdPreviewGrid"></div>
         </section>
       </div>
-
-      ${resultHtml()}
     </div>`;
+  }
+
+  /* ============================================================
+     Live page preview (every tool, as soon as a file is loaded)
+     ============================================================ */
+  function blankPreview() {
+    return { reader: null, bytes: null, count: 0, pageW: 0, pageH: 0, token: 0, loading: false, error: '', thumbs: [], focus: 1, focusToken: 0, focusCache: new Map() };
+  }
+
+  /* build the thumbnail strip from whatever has been rendered already */
+  function drawPreviewGrid() {
+    const grid = document.getElementById('pdPreviewGrid');
+    const preview = ui.preview;
+    if (!grid || !preview) return;
+    if (!preview.thumbs.length) {
+      grid.innerHTML = preview.error
+        ? `<p class="pd-preview-error">${esc(preview.error)}</p>`
+        : `<p class="pd-preview-loading">${ic('pdf')} Rendering the preview…</p>`;
+      return;
+    }
+    grid.innerHTML = preview.thumbs.map((thumb, index) => {
+      const picked = ui.picked.has(index);
+      return `<button type="button" class="pd-pthumb${picked ? ' is-picked' : ''}" data-page="${index + 1}" data-pd-page-select="${index + 1}" role="checkbox" aria-checked="${picked}" title="Page ${index + 1} — click to select">
+        <span class="pd-pthumb-sheet">
+          <img class="pd-pthumb-canvas" src="${thumb.src}" alt="Page ${index + 1}" />
+          <span class="pd-pthumb-crop"></span>
+          <span class="pd-pthumb-tick" aria-hidden="true">${ic('check')}</span>
+        </span>
+        <span class="pd-pthumb-badge">${index + 1}</span>
+        <span class="pd-pthumb-part"></span>
+        <span class="pd-pthumb-order"></span>
+        <span class="pd-pthumb-cap">Page ${index + 1}</span>
+      </button>`;
+    }).join('')
+      + (preview.count > preview.thumbs.length
+        ? `<p class="pd-preview-more">Showing the first ${preview.thumbs.length} of ${preview.count} pages. Everything below still applies to the whole file.</p>`
+        : '');
+    decoratePreview();
+  }
+
+  async function paintPreview() {
+    const file = ui.files[0];
+    const preview = ui.preview || (ui.preview = blankPreview());
+    if (!file) return;
+
+    /* already rendered this file — the grid may just need rebuilding after a re-render */
+    if (preview.bytes === file.bytes && preview.thumbs.length) { drawPreviewGrid(); paintCropStage(); return; }
+    if (preview.bytes === file.bytes && preview.loading) return;
+
+    const token = ++preview.token;
+    preview.bytes = file.bytes;
+    preview.reader = null;
+    preview.count = 0;
+    preview.thumbs = [];
+    preview.focus = 1;
+    preview.focusCache = new Map();
+    preview.loading = true;
+    preview.error = '';
+    drawPreviewGrid();
+    const note = document.getElementById('pdPreviewNote');
+    if (note) note.textContent = 'Rendering the preview…';
+
+    try {
+      const reader = await E.openReader(file.bytes);
+      if (token !== preview.token) return;
+      preview.reader = reader;
+      preview.count = reader.numPages;
+      const first = await reader.getPage(1);
+      const view = first.getViewport({ scale: 1 });
+      preview.pageW = view.width;
+      preview.pageH = view.height;
+      const shown = Math.min(preview.count, 48);
+      const scale = Math.max(0.1, 158 / view.width);
+      for (let i = 1; i <= shown; i++) {
+        const { canvas } = await E.renderPage(reader, i, scale);
+        if (token !== preview.token) return;
+        preview.thumbs.push({ src: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height });
+        if (i === 1 || i % 4 === 0) drawPreviewGrid();
+      }
+      preview.loading = false;
+      if (token === preview.token) { drawPreviewGrid(); paintCropStage(); }
+    } catch (err) {
+      if (token !== preview.token) return;
+      preview.reader = null;
+      preview.loading = false;
+      preview.error = err.message || 'The preview could not be rendered.';
+      drawPreviewGrid();
+      if (note) note.textContent = preview.error;
+    }
+  }
+
+  /* Crop tool: one large page with shaded margins and a page picker strip */
+  function cropPageList() {
+    const preview = ui.preview || {};
+    const count = preview.count || 0;
+    if (!count) return '';
+    const focus = clamp(preview.focus || 1, 1, count);
+    const shown = Math.min(count, 48);
+    return `<span class="pd-crop-label">Page ${focus} of ${count}</span>
+      <div class="pd-crop-thumbs" role="group" aria-label="Page to inspect for cropping">
+        ${Array.from({ length: shown }, (_, i) => {
+          const n = i + 1;
+          const thumb = preview.thumbs[i];
+          return `<button type="button" class="pd-crop-thumb${n === focus ? ' on' : ''}" data-pd-crop-page="${n}" title="Inspect page ${n}" aria-label="Inspect page ${n}">${thumb ? `<img src="${thumb.src}" alt="" />` : '<span></span>'}<b>${n}</b></button>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function cropPct(mm, span) {
+    return clamp(((Number(mm) || 0) / (span || 1)) * 100, 0, 46);
+  }
+
+  function updateCropVeil() {
+    if (ui.tool !== 'crop') return;
+    const frame = document.getElementById('pdCropFrame');
+    if (!frame) return;
+    const opts = ui.options || {};
+    const preview = ui.preview || {};
+    const wmm = ((preview.pageW || 595) / (72 / 25.4));
+    const hmm = ((preview.pageH || 842) / (72 / 25.4));
+    frame.style.setProperty('--cl', cropPct(opts.left, wmm) + '%');
+    frame.style.setProperty('--cr', cropPct(opts.right, wmm) + '%');
+    frame.style.setProperty('--ct', cropPct(opts.top, hmm) + '%');
+    frame.style.setProperty('--cb', cropPct(opts.bottom, hmm) + '%');
+    const ghost = frame.querySelector('.pd-crop-ghost');
+    if (ghost) {
+      const on = [opts.left, opts.right, opts.top, opts.bottom].some((v) => Number(v) > 0);
+      ghost.style.display = on ? 'inline-flex' : 'none';
+    }
+  }
+
+  async function paintCropStage() {
+    if (ui.tool !== 'crop') return;
+    const preview = ui.preview || {};
+    const stage = document.getElementById('pdCropStage');
+    const canvas = document.getElementById('pdCropCanvas');
+    const pages = document.getElementById('pdCropPages');
+    if (!stage || !canvas) return;
+    if (!ui.files.length || !preview.reader) { stage.hidden = true; return; }
+    stage.hidden = false;
+    const count = preview.count || 1;
+    const focus = clamp(preview.focus || 1, 1, count);
+    preview.focus = focus;
+    if (pages) pages.innerHTML = cropPageList();
+    const token = ++preview.focusToken;
+    preview.focusCache = preview.focusCache || new Map();
+    try {
+      let src = preview.focusCache.get(focus);
+      if (!src) {
+        const { canvas: rendered } = await E.renderPage(preview.reader, focus, 1.2);
+        if (token !== preview.focusToken) return;
+        src = rendered.toDataURL('image/png');
+        rendered.width = 0;
+        rendered.height = 0;
+        preview.focusCache.set(focus, src);
+      }
+      if (token !== preview.focusToken || ui.tool !== 'crop') return;
+      if (canvas.dataset.page !== String(focus)) {
+        await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            if (token !== preview.focusToken) { resolve(); return; }
+            canvas.width = img.width;
+            canvas.height = img.height;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            canvas.dataset.page = String(focus);
+            resolve();
+          };
+          img.onerror = reject;
+          img.src = src;
+        });
+      }
+      updateCropVeil();
+    } catch (err) { /* the thumbnail grid still shows the page */ }
+  }
+
+  /* what the current options will do to each page */
+  function pagePlan() {
+    const preview = ui.preview || {};
+    const count = preview.count || 0;
+    const tool = ui.tool;
+    const opts = ui.options || {};
+    const plan = { removed: new Set(), parts: new Map(), order: new Map(), rotate: 0, rotateOnly: null, crop: null, note: '', error: '' };
+    if (!count) return plan;
+    try {
+      if (tool === 'delete') {
+        if (String(opts.pages || '').trim()) {
+          const pages = E.parsePages(opts.pages, count);
+          pages.forEach((i) => plan.removed.add(i));
+          plan.note = `${pages.length} of ${count} pages will be removed.`;
+        } else {
+          plan.note = 'Click pages below to choose the ones to delete.';
+        }
+      } else if (tool === 'extract') {
+        if (String(opts.pages || '').trim()) {
+          const pages = E.parsePages(opts.pages, count);
+          const keep = new Set(pages);
+          for (let i = 0; i < count; i++) if (!keep.has(i)) plan.removed.add(i);
+          plan.note = `${pages.length} of ${count} pages kept.`;
+        } else {
+          plan.note = 'Click pages below to choose the ones to keep. None chosen keeps every page.';
+        }
+      } else if (tool === 'split' || tool === 'split-pages') {
+        if (String(opts.groups || '').trim()) {
+          const groups = E.parseGroups(opts.groups, count);
+          const assigned = new Set();
+          groups.forEach((group, n) => group.forEach((i) => { plan.parts.set(i, n + 1); assigned.add(i); }));
+          for (let i = 0; i < count; i++) if (!assigned.has(i)) plan.removed.add(i);
+          plan.note = `${groups.length} file${groups.length === 1 ? '' : 's'} will be created.`;
+        } else {
+          plan.note = 'Select pages below and add them as a group, or type page groups.';
+        }
+      } else if (tool === 'organize') {
+        plan.rotate = Number(opts.rotate) || 0;
+        if (String(opts.order || '').trim()) {
+          const order = E.parsePages(opts.order, count);
+          const seen = new Set();
+          order.forEach((i) => { if (!seen.has(i)) { seen.add(i); plan.order.set(i, seen.size); } });
+          for (let i = 0; i < count; i++) if (!seen.has(i)) plan.removed.add(i);
+          plan.note = `${order.length} pages keep, in the new order.`;
+        } else {
+          plan.note = 'Select pages below and put them first, or type a new order.';
+        }
+      } else if (tool === 'rotate') {
+        plan.rotate = Number(opts.rotate) || 0;
+        if (String(opts.pages || '').trim()) plan.rotateOnly = new Set(E.parsePages(opts.pages, count));
+        plan.note = plan.rotateOnly ? `${plan.rotateOnly.size} pages turn ${plan.rotate}°.` : `Every page turns ${plan.rotate}°.`;
+      } else if (tool === 'crop') {
+        const mmPt = 72 / 25.4;
+        const wmm = (preview.pageW || 595) / mmPt;
+        const hmm = (preview.pageH || 842) / mmPt;
+        plan.crop = {
+          left: clamp((Number(opts.left) || 0) / wmm * 100, 0, 60),
+          right: clamp((Number(opts.right) || 0) / wmm * 100, 0, 60),
+          top: clamp((Number(opts.top) || 0) / hmm * 100, 0, 60),
+          bottom: clamp((Number(opts.bottom) || 0) / hmm * 100, 0, 60),
+        };
+        if (plan.crop.left || plan.crop.right || plan.crop.top || plan.crop.bottom) plan.note = 'The shaded margins will be trimmed away.';
+      } else if (tool === 'split-size') {
+        plan.note = `Pages are packed into files of about ${opts.mb || 5} MB.`;
+      } else if (tool === 'split-text') {
+        plan.note = String(opts.marker || '').trim() ? 'Each document starts where the marker appears.' : 'Type the marker text to see the split points.';
+      } else if (tool === 'compress') {
+        plan.note = opts.mode === 'raster' ? `Pages are rebuilt as images at ${opts.dpi} dpi.` : 'Text is kept; the file is rebuilt.';
+      } else if (tool === 'toimages') {
+        plan.note = `${count} page${count === 1 ? '' : 's'} become ${opts.format === 'png' ? 'PNG' : 'JPG'} files.`;
+      } else if (tool === 'toword') {
+        plan.note = 'The text of these pages becomes a Word document.';
+      } else if (tool === 'merge' || tool === 'alternate') {
+        plan.note = ui.files.length > 1 ? `Pages from all ${ui.files.length} files follow the order above.` : 'Add another PDF to build the mixed result.';
+      } else if (tool === 'split-half') {
+        plan.note = 'Each page is cut down the middle into two pages.';
+      }
+    } catch (err) {
+      plan.error = err.message || '';
+    }
+    return plan;
+  }
+
+  const PICK_TOOLS = ['delete', 'extract', 'rotate'];
+
+  function pagesToSpec(set) {
+    const list = [...set].sort((a, b) => a - b);
+    const parts = [];
+    let start = null;
+    let prev = null;
+    list.forEach((n) => {
+      if (start === null) { start = prev = n; return; }
+      if (n === prev + 1) { prev = n; return; }
+      parts.push(start === prev ? String(start) : `${start}-${prev}`);
+      start = prev = n;
+    });
+    if (start !== null) parts.push(start === prev ? String(start) : `${start}-${prev}`);
+    return parts.join(', ');
+  }
+
+  function syncPickedFromOptions() {
+    if (!PICK_TOOLS.includes(ui.tool) || !ui.preview || !ui.preview.count) return;
+    const spec = String((ui.options || {}).pages || '').trim();
+    if (!spec) { ui.picked = new Set(); return; }
+    try {
+      ui.picked = new Set(E.parsePages(spec, ui.preview.count));
+    } catch (err) { /* an incomplete range while typing keeps the old picks */ }
+  }
+
+  function writePickedToOptions() {
+    if (!PICK_TOOLS.includes(ui.tool)) return;
+    const spec = pagesToSpec(new Set([...ui.picked].map((i) => i + 1)));
+    ui.options.pages = spec;
+    const input = document.querySelector('[data-pd-opt="pages"]');
+    if (input) input.value = spec;
+  }
+
+  function updatePickToolbar(count) {
+    const holder = document.getElementById('pdPickCount');
+    const total = ui.preview ? ui.preview.count : 0;
+    const picked = ui.picked ? ui.picked.size : 0;
+    if (holder) holder.textContent = picked ? `${picked} of ${count || total} page${(count || total) === 1 ? '' : 's'} selected` : '';
+  }
+
+  function togglePagePick(index, extend) {
+    const count = ui.preview ? ui.preview.count : 0;
+    if (!count) return;
+    const page = clamp(index, 0, count - 1);
+    if (extend && ui.pickedLast >= 0 && ui.pickedLast < count) {
+      const a = Math.min(ui.pickedLast, page);
+      const b = Math.max(ui.pickedLast, page);
+      for (let i = a; i <= b; i++) ui.picked.add(i);
+    } else if (ui.picked.has(page)) {
+      ui.picked.delete(page);
+    } else {
+      ui.picked.add(page);
+    }
+    ui.pickedLast = page;
+    writePickedToOptions();
+    decoratePreview();
+  }
+
+  function decoratePreview() {
+    const grid = document.getElementById('pdPreviewGrid');
+    if (!grid) return;
+    syncPickedFromOptions();
+    const plan = pagePlan();
+    const structural = ['delete', 'extract', 'split', 'split-pages', 'organize'].includes(ui.tool);
+    grid.querySelectorAll('.pd-pthumb').forEach((thumb) => {
+      const index = Number(thumb.dataset.page) - 1;
+      const removed = plan.removed.has(index);
+      const picked = ui.picked.has(index);
+      thumb.classList.toggle('is-removed', removed);
+      thumb.classList.toggle('is-kept', structural && !removed);
+      thumb.classList.toggle('is-picked', picked);
+      thumb.setAttribute('aria-checked', picked ? 'true' : 'false');
+      const part = thumb.querySelector('.pd-pthumb-part');
+      if (part) part.textContent = plan.parts.has(index) ? `Part ${plan.parts.get(index)}` : '';
+      const order = thumb.querySelector('.pd-pthumb-order');
+      if (order) order.textContent = plan.order.has(index) ? `#${plan.order.get(index)}` : '';
+      const canvas = thumb.querySelector('.pd-pthumb-canvas');
+      const degrees = plan.rotateOnly ? (plan.rotateOnly.has(index) ? plan.rotate : 0) : plan.rotate;
+      if (canvas) {
+        canvas.style.transform = degrees
+          ? `rotate(${degrees}deg) scale(${Math.abs(degrees) % 180 === 90 ? 0.68 : 0.86})`
+          : '';
+      }
+      const crop = thumb.querySelector('.pd-pthumb-crop');
+      if (crop) {
+        const c = plan.crop;
+        const on = c && (c.left || c.right || c.top || c.bottom);
+        crop.style.display = on ? 'block' : 'none';
+        if (on) {
+          crop.style.left = c.left + '%';
+          crop.style.right = c.right + '%';
+          crop.style.top = c.top + '%';
+          crop.style.bottom = c.bottom + '%';
+        }
+      }
+    });
+    const note = document.getElementById('pdPreviewNote');
+    if (note) note.textContent = plan.error || plan.note || (ui.preview && ui.preview.count ? `${ui.preview.count} page${ui.preview.count === 1 ? '' : 's'} ready. Choose options to preview the change.` : '');
+    updatePickToolbar(ui.preview && ui.preview.count);
+    updateCropVeil();
+  }
+
+  let previewTick = 0;
+  function scheduleDecorate() {
+    clearTimeout(previewTick);
+    previewTick = setTimeout(decoratePreview, 110);
   }
 
   /* ============================================================
@@ -366,8 +770,8 @@ const PDFStudioUI = (function () {
           <section class="ipanel"><h3>Open a PDF</h3>${dropzone(false)}${ui.error ? `<p class="pd-error">${esc(ui.error)}</p>` : ''}</section>
           <section class="ipanel"><h3>How it works</h3>
             <ol class="pd-steps">
-              <li>Select <b>Text</b>, then click the page to place a line of text.</li>
-              <li>Add an image or a signature from your files.</li>
+              <li>Select <b>Text</b> or <b>Note</b>, then click the page to place it.</li>
+              <li>Add an image or a signature from your files, or drop a sticky note for a callout.</li>
               <li>Drag anything to move it. Download writes a flat PDF.</li>
             </ol>
             <p class="hint">Signing here is a visual signature. For a signature field other people can fill, use Create Forms.</p>
@@ -393,11 +797,12 @@ const PDFStudioUI = (function () {
       <div class="pd-editor-bar">
         <div class="pd-editor-tools">
           <button class="btn mini ${ed.pending === 'text' ? 'primary' : ''}" type="button" data-pd-action="add-text">${ic('plus')} Text</button>
+          <button class="btn mini ${ed.pending === 'note' ? 'primary' : ''}" type="button" data-pd-action="add-note">${ic('comment')} Note</button>
           <label class="btn mini" for="pdImageInput">${ic('image')} Image</label>
           <input type="file" id="pdImageInput" accept="image/png,image/jpeg" hidden />
           <label class="btn mini" for="pdSignInput">${ic('signature')} Signature</label>
           <input type="file" id="pdSignInput" accept="image/png,image/jpeg" hidden />
-          <span class="pd-editor-tip">${ed.pending === 'text' ? 'Click the page to place the text.' : 'Click an item to edit it, or drag to move.'}</span>
+          <span class="pd-editor-tip">${ed.pending === 'text' ? 'Click the page to place the text.' : ed.pending === 'note' ? 'Click the page to drop a note.' : 'Click an item to edit it, or drag to move.'}</span>
         </div>
         <div class="pd-editor-nav">
           <button class="icon-btn" type="button" data-pd-action="prev-page" ${ed.page <= 1 ? 'disabled' : ''} title="Previous page">${ic('chevronLeft')}</button>
@@ -409,6 +814,10 @@ const PDFStudioUI = (function () {
       ${ed.error ? `<p class="pd-error">${esc(ed.error)}</p>` : ''}
 
       <div class="pd-editor-grid">
+        <aside class="pd-editor-rail" aria-label="Page thumbnails">
+          <div class="pd-rail-head"><span>Pages</span><b>${ed.pages}</b></div>
+          <div class="pd-estrip" id="pdEdStrip"></div>
+        </aside>
         <div class="pd-stage">
           <div class="pd-canvas-wrap">
             <canvas id="pdCanvas" aria-label="Page preview"></canvas>
@@ -418,16 +827,19 @@ const PDFStudioUI = (function () {
         <aside class="ipanel pd-inspector">
           <h3>Selected item</h3>
           ${selected ? `
-            ${selected.type === 'text' ? `
-              ${optField('Text', `<textarea rows="3" data-ed-prop="text">${esc(selected.text)}</textarea>`)}
+            ${selected.type === 'text' || selected.type === 'note' ? `
+              ${optField(selected.type === 'note' ? 'Note text' : 'Text', `<textarea rows="3" data-ed-prop="text">${esc(selected.text)}</textarea>`)}
               <div class="pd-opt-grid">
                 ${optField('Size', `<input type="number" min="6" max="96" data-ed-prop="size" value="${selected.size}" />`)}
                 ${optField('Colour', `<input type="color" data-ed-prop="color" value="${esc(selected.color)}" />`)}
               </div>
-              <div class="pd-inline-checks">
+              ${selected.type === 'note' ? `<div class="pd-opt-grid">
+                ${optField('Width %', `<input type="number" min="6" max="90" step="0.5" data-ed-prop="wPct" value="${selected.wPct}" />`)}
+                ${optField('Height %', `<input type="number" min="3" max="60" step="0.5" data-ed-prop="hPct" value="${selected.hPct}" />`)}
+              </div>` : `<div class="pd-inline-checks">
                 <label class="icheck"><input type="checkbox" data-ed-prop="bold" ${selected.bold ? 'checked' : ''} /> <span>Bold</span></label>
                 <label class="icheck"><input type="checkbox" data-ed-prop="italic" ${selected.italic ? 'checked' : ''} /> <span>Italic</span></label>
-              </div>` : `
+              </div>`}` : `
               <div class="pd-opt-grid">
                 ${optField('Width %', `<input type="number" min="2" max="100" step="0.5" data-ed-prop="wPct" value="${selected.wPct}" />`)}
                 ${optField('Height %', `<input type="number" min="2" max="100" step="0.5" data-ed-prop="hPct" value="${selected.hPct}" />`)}
@@ -441,12 +853,60 @@ const PDFStudioUI = (function () {
     </div>`;
   }
 
+  function markStrip(state, stripId) {
+    const strip = document.getElementById(stripId);
+    if (!state || !strip) return;
+    strip.querySelectorAll('[data-pd-page]').forEach((el) => {
+      const on = Number(el.dataset.pdPage) === state.page;
+      el.classList.toggle('on', on);
+      if (on && el.scrollIntoView) {
+        try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (err) { /* older browsers */ }
+      }
+    });
+  }
+
+  function stripHtml(thumbs, activePage) {
+    return (thumbs || []).map((src, index) => `<button type="button" class="pd-estrip-page${index + 1 === activePage ? ' on' : ''}" data-pd-page="${index + 1}" title="Page ${index + 1}">
+      <span class="pd-estrip-sheet"><img class="pd-estrip-canvas" src="${src}" alt="Page ${index + 1}" /></span>
+      <span class="pd-estrip-no">${index + 1}</span>
+    </button>`).join('');
+  }
+
+  async function paintStrip(state, stripId) {
+    const strip = document.getElementById(stripId);
+    if (!state || !state.reader || !strip) return;
+    if (!Array.isArray(state.stripThumbs)) state.stripThumbs = [];
+    if (state.stripThumbs.length) {
+      strip.innerHTML = stripHtml(state.stripThumbs, state.page);
+      markStrip(state, stripId);
+      return;
+    }
+    const token = (state.stripToken || 0) + 1;
+    state.stripToken = token;
+    strip.innerHTML = '';
+    const total = Math.min(state.pages, 40);
+    const scale = Math.max(0.08, 110 / (state.pageW || 612));
+    for (let i = 1; i <= total; i++) {
+      try {
+        const { canvas } = await E.renderPage(state.reader, i, scale);
+        if (token !== state.stripToken) return;
+        state.stripThumbs.push(canvas.toDataURL('image/png'));
+        strip.innerHTML = stripHtml(state.stripThumbs, state.page);
+        markStrip(state, stripId);
+      } catch (err) { /* a single page failing should not stop the strip */ }
+    }
+  }
+
   let drag = null;
 
   function itemStyle(item, layerWidth, pageW) {
     if (item.type === 'text') {
       const font = Math.max(6, (Number(item.size) || 12) * (layerWidth / (pageW || 612)));
       return `left:${item.xPct}%;top:${item.yPct}%;color:${item.color || '#111111'};font-size:${font}px;font-weight:${item.bold ? 600 : 400};font-style:${item.italic ? 'italic' : 'normal'}`;
+    }
+    if (item.type === 'note') {
+      const font = Math.max(7, (Number(item.size) || 10) * (layerWidth / (pageW || 612)));
+      return `left:${item.xPct}%;top:${item.yPct}%;width:${item.wPct}%;height:${item.hPct}%;font-size:${font}px;background:${item.color || '#fff3b0'}`;
     }
     return `left:${item.xPct}%;top:${item.yPct}%;width:${item.wPct}%;height:${item.hPct}%`;
   }
@@ -460,6 +920,9 @@ const PDFStudioUI = (function () {
       const selected = item.id === ed.selected ? ' sel' : '';
       if (item.type === 'text') {
         return `<div class="pd-item pd-item-text${selected}" data-pd-item="${item.id}" style="${itemStyle(item, width, ed.pageW)}">${esc(item.text)}</div>`;
+      }
+      if (item.type === 'note') {
+        return `<div class="pd-item pd-item-note${selected}" data-pd-item="${item.id}" style="${itemStyle(item, width, ed.pageW)}">${esc(item.text)}</div>`;
       }
       return `<div class="pd-item pd-item-img${selected}" data-pd-item="${item.id}" style="${itemStyle(item, width, ed.pageW)}"><img src="${esc(item.dataUrl)}" alt="${esc(item.label || 'Image')}" /></div>`;
     }).join('');
@@ -482,6 +945,13 @@ const PDFStudioUI = (function () {
       ed.pageW = viewport.width;
       ed.pageH = viewport.height;
       paintEditorLayer();
+      const stripEl = document.getElementById('pdEdStrip');
+      if (!ed.stripBuilt || (stripEl && !stripEl.querySelector('.pd-estrip-page'))) {
+        ed.stripBuilt = true;
+        paintStrip(ed, 'pdEdStrip');
+      } else {
+        markStrip(ed, 'pdEdStrip');
+      }
     } catch (err) {
       ed.error = err.message;
     }
@@ -517,6 +987,20 @@ const PDFStudioUI = (function () {
       id: 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
       type: 'text', page: ed.page - 1, xPct, yPct,
       text: 'Text', size: 14, color: '#111111', bold: false, italic: false,
+    };
+    ed.items.push(item);
+    ed.selected = item.id;
+    ed.pending = '';
+    refresh();
+  }
+
+  function addEditorNote(xPct, yPct) {
+    const ed = ui.editor;
+    if (!ed) return;
+    const item = {
+      id: 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      type: 'note', page: ed.page - 1, xPct, yPct,
+      wPct: 28, hPct: 9, text: 'Note', size: 10, color: '#fff3b0', bold: false, italic: false,
     };
     ed.items.push(item);
     ed.selected = item.id;
@@ -577,6 +1061,7 @@ const PDFStudioUI = (function () {
       bytes: null, name: '', reader: null, pages: 0, page: 1,
       pageW: 0, pageH: 0, fields: [], selected: null, type: 'text',
       busy: false, loading: false, error: '', paintToken: 0,
+      stripThumbs: [], stripBuilt: false, stripToken: 0,
     };
   }
 
@@ -631,6 +1116,10 @@ const PDFStudioUI = (function () {
       ${form.error ? `<p class="pd-error">${esc(form.error)}</p>` : ''}
 
       <div class="pd-editor-grid">
+        <aside class="pd-editor-rail" aria-label="Page thumbnails">
+          <div class="pd-rail-head"><span>Pages</span><b>${form.pages}</b></div>
+          <div class="pd-estrip" id="pdFormStrip"></div>
+        </aside>
         <div class="pd-stage">
           <div class="pd-canvas-wrap">
             <canvas id="pdFormCanvas" aria-label="Page preview"></canvas>
@@ -685,6 +1174,13 @@ const PDFStudioUI = (function () {
       form.pageW = viewport.width;
       form.pageH = viewport.height;
       paintFormLayer();
+      const stripEl = document.getElementById('pdFormStrip');
+      if (!form.stripBuilt || (stripEl && !stripEl.querySelector('.pd-estrip-page'))) {
+        form.stripBuilt = true;
+        paintStrip(form, 'pdFormStrip');
+      } else {
+        markStrip(form, 'pdFormStrip');
+      }
     } catch (err) {
       form.error = err.message;
     }
@@ -876,6 +1372,7 @@ const PDFStudioUI = (function () {
       return;
     }
     app.innerHTML = viewWork(ui.tool);
+    paintPreview();
   }
 
   const handles = (view) => view === 'pdftools';
@@ -932,6 +1429,7 @@ const PDFStudioUI = (function () {
       ui.files = [];
       ui.editor = null;
       ui.forms = null;
+      clearPicked();
     }
     ui.error = '';
     for (const file of Array.from(fileList)) {
@@ -966,6 +1464,47 @@ const PDFStudioUI = (function () {
     const index = Number(el.dataset.index);
     switch (action) {
       case 'run': runTool(); return;
+      case 'pd-select-all': {
+        const count = ui.preview ? ui.preview.count : 0;
+        if (!count) return;
+        ui.picked = new Set(Array.from({ length: count }, (_, i) => i));
+        ui.pickedLast = 0;
+        writePickedToOptions();
+        decoratePreview();
+        return;
+      }
+      case 'pd-select-clear':
+        ui.picked = new Set();
+        ui.pickedLast = -1;
+        writePickedToOptions();
+        decoratePreview();
+        return;
+      case 'pd-selection-group': {
+        const count = ui.preview ? ui.preview.count : 0;
+        if (!count || !ui.picked.size) { say('Select at least one page first.'); return; }
+        const spec = pagesToSpec(new Set([...ui.picked].map((i) => i + 1)));
+        const cur = String(ui.options.groups || '').trim();
+        ui.options.groups = cur ? `${cur}, ${spec}` : spec;
+        const input = document.querySelector('[data-pd-opt="groups"]');
+        if (input) input.value = ui.options.groups;
+        say(`Added ${spec} as a group.`);
+        decoratePreview();
+        return;
+      }
+      case 'pd-selection-order': {
+        const count = ui.preview ? ui.preview.count : 0;
+        if (!count || !ui.picked.size) { say('Select at least one page first.'); return; }
+        const front = [...ui.picked].sort((a, b) => a - b);
+        const rest = [];
+        for (let i = 0; i < count; i++) if (!ui.picked.has(i)) rest.push(i);
+        const spec = [...front, ...rest].map((i) => i + 1).join(', ');
+        ui.options.order = spec;
+        const input = document.querySelector('[data-pd-opt="order"]');
+        if (input) input.value = spec;
+        say('Selected pages moved to the front of the order.');
+        decoratePreview();
+        return;
+      }
       case 'remove-file':
         ui.files.splice(index, 1);
         ui.results = [];
@@ -992,12 +1531,20 @@ const PDFStudioUI = (function () {
         ui.results = [];
         ui.files = [];
         ui.error = '';
+        clearPicked();
         refresh();
         return;
       case 'add-text': {
         const ed = ui.editor;
         if (!ed) return;
         ed.pending = ed.pending === 'text' ? '' : 'text';
+        refresh();
+        return;
+      }
+      case 'add-note': {
+        const ed = ui.editor;
+        if (!ed) return;
+        ed.pending = ed.pending === 'note' ? '' : 'note';
         refresh();
         return;
       }
@@ -1054,6 +1601,36 @@ const PDFStudioUI = (function () {
       return;
     }
 
+    const cropPage = e.target.closest('[data-pd-crop-page]');
+    if (cropPage && ui.tool === 'crop' && ui.preview && ui.preview.count) {
+      e.preventDefault();
+      ui.preview.focus = clamp(Number(cropPage.dataset.pdCropPage) || 1, 1, ui.preview.count);
+      paintCropStage();
+      return;
+    }
+
+    const pickPage = e.target.closest('[data-pd-page-select]');
+    if (pickPage && ui.preview && ui.preview.count) {
+      e.preventDefault();
+      if (ui.tool === 'crop') {
+        ui.preview.focus = clamp(Number(pickPage.dataset.pdPageSelect) || 1, 1, ui.preview.count);
+        paintCropStage();
+        return;
+      }
+      togglePagePick(Number(pickPage.dataset.pdPageSelect) - 1, e.shiftKey || e.metaKey || e.ctrlKey);
+      return;
+    }
+
+    const stripPage = e.target.closest('[data-pd-page]');
+    if (stripPage && (ui.editor || ui.forms)) {
+      const state = ui.tool === 'forms' ? ui.forms : ui.editor;
+      if (!state) return;
+      state.page = clamp(Number(stripPage.dataset.pdPage), 1, state.pages);
+      state.selected = null;
+      refresh();
+      return;
+    }
+
     const fieldButton = e.target.closest('[data-pd-select-field]');
     if (fieldButton && ui.forms) {
       ui.forms.selected = fieldButton.dataset.pdSelectField;
@@ -1071,6 +1648,7 @@ const PDFStudioUI = (function () {
     const yPct = clamp(((e.clientY - rect.top) / rect.height) * 100, 0, 96);
     if (layer.dataset.pdLayer === 'editor') {
       if (ui.editor && ui.editor.pending === 'text') addEditorText(xPct, yPct);
+      else if (ui.editor && ui.editor.pending === 'note') addEditorNote(xPct, yPct);
     } else if (ui.forms) {
       addField(xPct, yPct);
     }
@@ -1157,6 +1735,8 @@ const PDFStudioUI = (function () {
     const el = e.target;
     if (el.dataset && el.dataset.pdOpt) {
       ui.options[el.dataset.pdOpt] = el.value;
+      if (ui.tool === 'crop') updateCropVeil();
+      scheduleDecorate();
       return;
     }
     if (el.dataset && el.dataset.edProp && ui.editor) {

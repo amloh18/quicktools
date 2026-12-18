@@ -23,12 +23,22 @@ async function prune() {
   const shares = await query(
     `delete from shares where expires_at < now() - interval '30 days'`
   );
+  const teamWorkspaces = await query(
+    `delete from workspaces w
+      where w.owner_kind = 'team'
+        and not exists (select 1 from teams t where t.id::text = w.owner_id)`
+  );
+  const invites = await query(
+    `delete from team_invites
+      where expires_at < now() - interval '30 days'`
+  );
   return {
     sessions: sessions.rowCount,
     guests: guests.rowCount,
-    workspaces: workspaces.rowCount,
+    workspaces: workspaces.rowCount + teamWorkspaces.rowCount,
     challenges: challenges.rowCount,
     shares: shares.rowCount,
+    invites: invites.rowCount,
   };
 }
 

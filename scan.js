@@ -17,6 +17,11 @@ const ScanView = (() => {
     ocrText: '',
     busy: false,
     drag: null,
+    pdf: null,           // { reader, count, name, bytes }
+    pages: [],           // [{ n, src }] thumbnails of the open PDF
+    picked: new Set(),   // selected PDF pages for text extraction
+    activePage: 0,       // page shown on the canvas (0 = image or none)
+    pageCache: new Map(), // rendered page → HTMLImageElement
   };
 
   const MAX_SOURCE = 2200;
@@ -31,8 +36,8 @@ const ScanView = (() => {
           <p class="lede">Photograph or upload a page, straighten it, push it to clean black-and-white, then read the text or attach it to a document as an annexure.</p>
         </div>
         <div class="page-actions">
-          <label class="btn primary" for="scanFile">Choose image</label>
-          <input type="file" id="scanFile" accept="image/*" hidden />
+          <label class="btn primary" for="scanFile">Choose image or PDF</label>
+          <input type="file" id="scanFile" accept="image/*,application/pdf,.pdf" hidden />
           <button class="btn" type="button" data-scan="camera">Use camera</button>
           <input type="file" id="scanCamera" accept="image/*" capture="environment" hidden />
         </div>
@@ -43,8 +48,8 @@ const ScanView = (() => {
           <section class="card scan-stage">
             <div id="scanDrop" class="scan-empty">
               <div class="scan-empty-icon">⌗</div>
-              <b>Drop a page here</b>
-              <p>JPG, PNG or HEIC photo of a payslip, certificate, marksheet or any paper.</p>
+              <b>Drop a page or a PDF here</b>
+              <p>JPG, PNG or the photo of any paper — or a PDF to read its pages.</p>
               <div class="row-btns">
                 <label class="btn" for="scanFile">Browse files</label>
                 <button class="btn" type="button" data-scan="camera">Use camera</button>
@@ -55,6 +60,21 @@ const ScanView = (() => {
               <div id="cropBox" class="crop-box" hidden></div>
               <p class="scan-tip">Drag on the page to crop · shift-drag is not needed, just draw a box</p>
             </div>
+          </section>
+
+          <section class="card scan-pages" id="scanPagesCard" hidden>
+            <div class="scan-pages-head">
+              <div>
+                <h2>PDF pages</h2>
+                <p class="hint" id="scanPagesNote">Pick the pages to read. Click a thumbnail to open it for clean-up and export.</p>
+              </div>
+              <div class="scan-pages-tools">
+                <button class="btn mini ghost" type="button" data-scan="pages-all">Select all</button>
+                <button class="btn mini ghost" type="button" data-scan="pages-none">Clear</button>
+                <span class="scan-pages-count" id="scanPagesCount"></span>
+              </div>
+            </div>
+            <div class="scan-pages-grid" id="scanPagesGrid"></div>
           </section>
 
           <section class="card scan-recent" id="scanRecentCard" hidden>
@@ -95,11 +115,38 @@ const ScanView = (() => {
           </div>
           <p class="hint">JPG exports carry EXIF: description, artist, software and capture date.</p>
 
-          <h2>OCR</h2>
-          <button class="btn block-btn" data-scan="ocr">Extract text</button>
+          <h2>Text out</h2>
+          <label class="field"><span>Text language</span>
+            <select id="ocrLang" aria-label="Text language">
+              <option value="eng">English</option>
+              <option value="eng+hin">English + Hindi</option>
+              <option value="hin">Hindi</option>
+              <option value="spa">Spanish</option>
+              <option value="fra">French</option>
+              <option value="deu">German</option>
+              <option value="ara">Arabic</option>
+              <option value="por">Portuguese</option>
+              <option value="ita">Italian</option>
+              <option value="rus">Russian</option>
+              <option value="tam">Tamil</option>
+              <option value="tel">Telugu</option>
+              <option value="ben">Bengali</option>
+              <option value="jpn">Japanese</option>
+              <option value="chi_sim">Chinese (simplified)</option>
+            </select>
+          </label>
+          <button class="btn block-btn primary" data-scan="ocr">Extract text</button>
           <div id="ocrStatus" class="hint"></div>
-          <textarea id="ocrText" rows="6" placeholder="Recognised text appears here…"></textarea>
+          <div class="ocr-bar" aria-hidden="true"><i id="ocrBar"></i></div>
+          <textarea id="ocrText" rows="7" placeholder="Recognised text appears here…"></textarea>
+          <div class="ocr-meta" id="ocrMeta"></div>
+          <div class="row-btns ocr-out">
+            <button class="btn mini" type="button" data-scan="ocr-copy">Copy text</button>
+            <button class="btn mini ghost" type="button" data-scan="ocr-txt">Download TXT</button>
+            <button class="btn mini ghost" type="button" data-scan="ocr-docx">Download Word</button>
+          </div>
           <div id="ocrChips" class="token-chips"></div>
+          <p class="hint">A PDF with a text layer is read instantly. A scanned PDF or photo is read with OCR — the engine loads once (about 5 MB) and stays ready.</p>
 
           <h2>Attach to a document</h2>
           <select id="scanDoc" aria-label="Document to attach the scan to"></select>
@@ -137,8 +184,10 @@ const ScanView = (() => {
 
     document.removeEventListener('click', onScanClick);
     document.removeEventListener('input', onScanInput);
+    document.removeEventListener('change', onScanChange);
     document.addEventListener('click', onScanClick);
     document.addEventListener('input', onScanInput);
+    document.addEventListener('change', onScanChange);
 
     const canvas = document.getElementById('scanCanvas');
     if (canvas) {
@@ -183,23 +232,50 @@ const ScanView = (() => {
       : '');
   }
 
+  function resetOcrOutput() {
+    S.ocrText = '';
+    const ta = document.getElementById('ocrText');
+    if (ta) ta.value = '';
+    const meta = document.getElementById('ocrMeta');
+    if (meta) meta.textContent = '';
+    const chips = document.getElementById('ocrChips');
+    if (chips) chips.innerHTML = '';
+    const status = document.getElementById('ocrStatus');
+    if (status) status.textContent = '';
+    setOcrProgress(0);
+  }
+
+  function clearPdfState() {
+    S.pdf = null;
+    S.pages = [];
+    S.picked = new Set();
+    S.activePage = 0;
+    S.pageCache = new Map();
+    const card = document.getElementById('scanPagesCard');
+    if (card) card.hidden = true;
+    const grid = document.getElementById('scanPagesGrid');
+    if (grid) grid.innerHTML = '';
+  }
+
   function pick(file) {
     if (!file) return;
+    const isPdf = /\.pdf$/i.test(String(file.name || '')) || file.type === 'application/pdf';
+    if (isPdf) { loadPdf(file); return; }
+    clearPdfState();
     S.fileName = String(file.name || 'scan').replace(/\.[^.]+$/, '');
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
         S.img = img;
+        S.imgFromPdf = false;
         S.rot = 0;
         S.crop = null;
-        S.ocrText = '';
+        resetOcrOutput();
         const wrap = document.getElementById('scanCanvasWrap');
         const empty = document.getElementById('scanDrop');
         if (wrap) wrap.hidden = false;
         if (empty) empty.style.display = 'none';
-        const ta = document.getElementById('ocrText');
-        if (ta) ta.value = '';
         draw();
         toast('Page loaded — drag to crop, then clean it up.');
       };
@@ -207,6 +283,152 @@ const ScanView = (() => {
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
+  }
+
+  /* ---------------- PDF input ---------------- */
+  async function loadPdf(file) {
+    const engine = window.PDFStudioEngine;
+    if (!engine) { toast('The PDF reader is not ready. Reload the page and try again.', 'bad'); return; }
+    closeAllPdfUi();
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const reader = await engine.openReader(bytes);
+      const count = reader.numPages;
+      S.pdf = { reader, count, name: file.name || 'document.pdf', bytes };
+      S.fileName = String(file.name || 'document').replace(/\.[^.]+$/, '');
+      S.img = null;
+      S.activePage = 0;
+      S.pageCache = new Map();
+      S.picked = new Set();
+      if (count > 0) S.picked.add(1);
+      S.pages = [];
+      resetOcrOutput();
+      const card = document.getElementById('scanPagesCard');
+      const grid = document.getElementById('scanPagesGrid');
+      if (card) card.hidden = false;
+      if (grid) grid.innerHTML = '<p class="hint">Rendering page previews…</p>';
+      const wrap = document.getElementById('scanCanvasWrap');
+      const empty = document.getElementById('scanDrop');
+      if (wrap) wrap.hidden = false;
+      if (empty) empty.style.display = 'none';
+      drawPdfPlaceholder();
+      toast(`${count} page${count === 1 ? '' : 's'} loaded. Pick the pages to read.`);
+      renderPdfThumbs();
+      if (count) loadPdfPage(1, true);
+      updateScanPages();
+    } catch (err) {
+      const msg = /password/i.test(String(err && err.message || ''))
+        ? 'This PDF is password-protected. Remove the password in File tools first.'
+        : 'That PDF could not be opened.';
+      toast(msg, 'bad');
+    }
+  }
+
+  function closeAllPdfUi() {
+    clearPdfState();
+  }
+
+  function drawPdfPlaceholder() {
+    const canvas = document.getElementById('scanCanvas');
+    if (!canvas) return;
+    canvas.width = 0;
+    canvas.height = 0;
+    const box = document.getElementById('cropBox');
+    if (box) box.hidden = true;
+  }
+
+  async function renderPdfThumbs() {
+    const pdf = S.pdf;
+    if (!pdf) return;
+    const grid = document.getElementById('scanPagesGrid');
+    if (!grid) return;
+    const engine = window.PDFStudioEngine;
+    const limit = Math.min(pdf.count, 36);
+    S.pages = [];
+    grid.innerHTML = '';
+    for (let n = 1; n <= limit; n++) {
+      try {
+        if (!S.pdf || S.pdf !== pdf) return;
+        const { canvas } = await engine.renderPage(pdf.reader, n, 0.32);
+        const src = canvas.toDataURL('image/jpeg', 0.78);
+        canvas.width = 0;
+        canvas.height = 0;
+        if (!S.pdf || S.pdf !== pdf) return;
+        S.pages.push({ n, src });
+        grid.innerHTML = S.pages.map((page) => pageCardHtml(page)).join('')
+          + (pdf.count > limit ? `<p class="hint scan-pages-more">Showing the first ${limit} of ${pdf.count} pages.</p>` : '');
+        updateScanPages();
+      } catch (err) { /* one page failing must not stop the grid */ }
+    }
+    updateScanPages();
+  }
+
+  function pageCardHtml(page) {
+    const on = S.picked.has(page.n);
+    const active = S.activePage === page.n;
+    return `<div class="scan-pthumb ${on ? 'is-on' : ''} ${active ? 'is-active' : ''}" data-page="${page.n}">
+      <label class="scan-pthumb-pick" title="Read this page">
+        <input type="checkbox" data-scan-page="${page.n}" ${on ? 'checked' : ''} aria-label="Read page ${page.n}" />
+      </label>
+      <button type="button" class="scan-pthumb-open" data-scan="page-open" data-page="${page.n}" title="Open page ${page.n} for clean-up">
+        <img src="${page.src}" alt="Page ${page.n}" loading="lazy" />
+        <span class="scan-pthumb-no">${page.n}</span>
+      </button>
+    </div>`;
+  }
+
+  function updateScanPages() {
+    const grid = document.getElementById('scanPagesGrid');
+    const count = document.getElementById('scanPagesCount');
+    const note = document.getElementById('scanPagesNote');
+    const pdf = S.pdf;
+    if (grid && pdf) {
+      grid.querySelectorAll('.scan-pthumb').forEach((card) => {
+        const n = Number(card.dataset.page);
+        card.classList.toggle('is-on', S.picked.has(n));
+        card.classList.toggle('is-active', S.activePage === n);
+        const box = card.querySelector('input[data-scan-page]');
+        if (box) box.checked = S.picked.has(n);
+      });
+    }
+    if (count && pdf) count.textContent = `${S.picked.size} of ${pdf.count} selected`;
+    if (note && pdf) note.textContent = S.picked.size
+      ? 'Pick the pages to read. Click a thumbnail to open it for clean-up and export.'
+      : 'Pick at least one page, or click a thumbnail to open it for clean-up and export.';
+  }
+
+  async function loadPdfPage(n, quiet) {
+    const pdf = S.pdf;
+    if (!pdf) return;
+    const pageNo = clamp(Number(n) || 1, 1, pdf.count);
+    try {
+      S.activePage = pageNo;
+      updateScanPages();
+      let img = S.pageCache.get(pageNo);
+      if (!img) {
+        const { canvas } = await window.PDFStudioEngine.renderPage(pdf.reader, pageNo, 1.7);
+        const dataUrl = canvas.toDataURL('image/png');
+        canvas.width = 0;
+        canvas.height = 0;
+        img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = dataUrl;
+        });
+        S.pageCache.set(pageNo, img);
+      }
+      if (!S.pdf || S.pdf !== pdf || S.activePage !== pageNo) return;
+      S.img = img;
+      S.imgFromPdf = true;
+      S.rot = 0;
+      S.crop = null;
+      draw();
+      updateScanPages();
+      if (!quiet) toast(`Page ${pageNo} opened on the canvas.`);
+    } catch (err) {
+      toast('That page could not be rendered.', 'bad');
+    }
   }
 
   /* ---------------- live camera capture ---------------- */
@@ -495,6 +717,11 @@ const ScanView = (() => {
   /* ---------------- controls ---------------- */
   function onScanInput(e) {
     const el = e.target;
+    if (el.id === 'ocrText') {
+      S.ocrText = el.value;
+      updateOcrMeta();
+      return;
+    }
     if (!el.dataset || !el.dataset.scan) return;
     if (el.type === 'range') {
       S[el.dataset.scan] = Number(el.value);
@@ -508,11 +735,36 @@ const ScanView = (() => {
     }
   }
 
+  function onScanChange(e) {
+    const el = e.target;
+    if (!el || !el.dataset) return;
+    if (el.dataset.scanPage) {
+      const n = Number(el.dataset.scanPage);
+      if (!n) return;
+      if (el.checked) S.picked.add(n); else S.picked.delete(n);
+      updateScanPages();
+      return;
+    }
+    if (el.id === 'scanDoc') return;
+  }
+
   function onScanClick(e) {
     const el = e.target.closest('[data-scan]');
     if (!el || el.tagName === 'INPUT') return;
     const act = el.dataset.scan;
     if (!document.getElementById('scanCanvas')) return;
+
+    if (act === 'page-open') { loadPdfPage(el.dataset.page); return; }
+    if (act === 'pages-all') {
+      if (!S.pdf) return;
+      S.picked = new Set(Array.from({ length: S.pdf.count }, (_, i) => i + 1));
+      updateScanPages();
+      return;
+    }
+    if (act === 'pages-none') { S.picked = new Set(); updateScanPages(); return; }
+    if (act === 'ocr-copy') { copyOcrText(); return; }
+    if (act === 'ocr-txt') { downloadOcrTxt(); return; }
+    if (act === 'ocr-docx') { downloadOcrDocx(); return; }
 
     if (act === 'camera') { openCamera(); return; }
     if (act === 'rot-l') { S.rot = (S.rot + 270) % 360; S.crop = null; draw(); return; }
@@ -667,43 +919,210 @@ const ScanView = (() => {
     });
   }
 
+  let ocrWorker = null;
+  let ocrWorkerLang = '';
+  let ocrProgressSink = null;
+
+  function setOcrStatus(text) {
+    const el = document.getElementById('ocrStatus');
+    if (el) el.textContent = text || '';
+  }
+
+  function setOcrProgress(fraction) {
+    const bar = document.getElementById('ocrBar');
+    if (bar) bar.style.width = Math.round(clamp(fraction || 0, 0, 1) * 100) + '%';
+  }
+
+  function updateOcrMeta() {
+    const text = currentOcrText();
+    const meta = document.getElementById('ocrMeta');
+    if (!meta) return;
+    const clean = text.trim();
+    if (!clean) { meta.textContent = ''; return; }
+    const words = clean.split(/\s+/).length;
+    const pages = S.pdf ? S.picked.size : 0;
+    meta.textContent = `${words} word${words === 1 ? '' : 's'} · ${text.length} characters${pages ? ` · ${pages} page${pages === 1 ? '' : 's'} chosen` : ''}`;
+  }
+
+  function currentOcrText() {
+    const ta = document.getElementById('ocrText');
+    return String((ta && ta.value) || S.ocrText || '');
+  }
+
+  async function ensureOcrWorker(lang) {
+    await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+    if (!window.Tesseract) throw new Error('ocr_missing');
+    if (ocrWorker && ocrWorkerLang === lang) return ocrWorker;
+    if (ocrWorker) {
+      try { await ocrWorker.terminate(); } catch (err) { /* ignore */ }
+      ocrWorker = null;
+      ocrWorkerLang = '';
+    }
+    setOcrStatus(`Starting the OCR engine for ${lang.replace(/\+/g, ' + ')} (first use loads about 5 MB)…`);
+    ocrWorker = await window.Tesseract.createWorker(lang, 1, {
+      logger: (m) => {
+        if (!ocrProgressSink) return;
+        if (m && m.status === 'recognizing text') ocrProgressSink(m.progress || 0);
+        else if (m && m.status) setOcrStatus(m.status.charAt(0).toUpperCase() + m.status.slice(1) + '…');
+      },
+    });
+    ocrWorkerLang = lang;
+    return ocrWorker;
+  }
+
+  async function ocrCanvas(canvas, lang, label) {
+    const worker = await ensureOcrWorker(lang);
+    ocrProgressSink = (p) => {
+      setOcrStatus(`${label || 'Reading the page'}… ${Math.round(p * 100)}%`);
+      setOcrProgress(p);
+    };
+    try {
+      const result = await worker.recognize(canvas);
+      return ((result && result.data && result.data.text) || '').replace(/\u000c/g, '').trim();
+    } finally {
+      ocrProgressSink = null;
+    }
+  }
+
+  function finishOcr(message) {
+    setOcrStatus(message || '');
+    setOcrProgress(1);
+    updateOcrMeta();
+  }
+
   async function runOcr() {
-    const out = processedCanvas();
-    if (!out) { toast('Load an image first.', 'bad'); return; }
     if (S.busy) return;
+    const lang = (document.getElementById('ocrLang') || {}).value || 'eng';
+    if (S.pdf) { await extractPdfText(lang); return; }
+    const out = processedCanvas();
+    if (!out) { toast('Load an image or PDF first.', 'bad'); return; }
     S.busy = true;
-    const status = document.getElementById('ocrStatus');
-    const setStatus = (t) => { if (status) status.textContent = t; };
-    setStatus('Loading the OCR engine (about 5 MB, only on first use)…');
+    setOcrStatus('Preparing…');
+    setOcrProgress(0.02);
     try {
-      await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
-    } catch (err) {
-      S.busy = false;
-      setStatus('OCR needs its engine from the internet — this browser could not load it. The scan itself still works offline.');
-      return;
-    }
-    if (!window.Tesseract) {
-      S.busy = false;
-      setStatus('OCR engine loaded but did not initialise.');
-      return;
-    }
-    try {
-      const result = await window.Tesseract.recognize(out, 'eng', {
-        logger: (m) => {
-          if (m.status === 'recognizing text') setStatus(`Reading the page… ${Math.round(m.progress * 100)}%`);
-          else if (m.status) setStatus(m.status.charAt(0).toUpperCase() + m.status.slice(1) + '…');
-        },
-      });
-      S.ocrText = (result && result.data && result.data.text) || '';
+      const text = await ocrCanvas(out, lang, 'Reading the page');
+      S.ocrText = text;
       const ta = document.getElementById('ocrText');
-      if (ta) ta.value = S.ocrText.trim();
-      setStatus(S.ocrText.trim() ? 'Done. Copy anything you need into a document.' : 'No text found — try the black & white mode.');
-      renderChips(S.ocrText);
-      toast('Text extracted.');
+      if (ta) ta.value = text;
+      finishOcr(text ? 'Done. Copy the text, download it, or open it in Word.' : 'No text found — try the black & white clean-up mode or a sharper photo.');
+      if (text) { renderChips(text); toast('Text extracted.'); }
     } catch (err) {
-      setStatus('OCR failed: ' + err.message);
+      setOcrStatus(/load|network|fetch|missing/i.test(String(err && err.message))
+        ? 'OCR needs its engine from the internet — this browser could not load it. The scan itself still works offline.'
+        : 'OCR failed: ' + (err && err.message ? err.message : 'unknown error'));
     } finally {
       S.busy = false;
+    }
+  }
+
+  async function extractPdfText(lang) {
+    const pdf = S.pdf;
+    if (!pdf) return;
+    const pages = [...S.picked].sort((a, b) => a - b);
+    if (!pages.length) { toast('Select at least one page to read.', 'bad'); return; }
+    S.busy = true;
+    const ta = document.getElementById('ocrText');
+    const parts = [];
+    const total = pages.length;
+    const pushText = () => {
+      S.ocrText = parts.filter(Boolean).join('\n\n');
+      if (ta) ta.value = S.ocrText;
+      updateOcrMeta();
+    };
+    setOcrStatus(`Reading ${total} page${total === 1 ? '' : 's'}…`);
+    setOcrProgress(0);
+    try {
+      for (let i = 0; i < pages.length; i++) {
+        const n = pages[i];
+        if (!S.pdf || S.pdf !== pdf) return;
+        const prefix = total > 1 ? `--- Page ${n} ---\n` : '';
+        let text = '';
+        try {
+          text = String(await window.PDFStudioEngine.textOf(pdf.reader, n) || '').replace(/\u000c/g, '').trim();
+        } catch (err) { text = ''; }
+        if (text.length < 12) {
+          /* no usable text layer — render the page and read the picture */
+          setOcrStatus(`Page ${n} of ${pdf.count}: reading the image…`);
+          const { canvas } = await window.PDFStudioEngine.renderPage(pdf.reader, n, 1.7);
+          try {
+            text = await ocrCanvas(canvas, lang, `Reading page ${n} of ${pdf.count}`);
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        } else {
+          setOcrProgress((i + 1) / total);
+          setOcrStatus(`Read page ${n} of ${pdf.count} from its text layer.`);
+        }
+        parts.push(prefix + text);
+        pushText();
+      }
+      const found = parts.join('\n').trim();
+      finishOcr(found ? 'Done. Copy the text, download it, or open it in Word.' : 'No text found — try opening a page and using black & white clean-up.');
+      renderChips(found);
+      if (found) toast(`Text extracted from ${total} page${total === 1 ? '' : 's'}.`);
+    } catch (err) {
+      setOcrStatus('The PDF text could not be read. ' + (err && err.message ? '(' + err.message + ')' : 'Check the internet for the OCR engine.'));
+    } finally {
+      S.busy = false;
+    }
+  }
+
+  function copyText(text) {
+    const value = String(text || '');
+    if (!value) return;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(value).then(() => toast('Text copied.'), () => toast('Select the text and copy it instead.', 'bad'));
+      return;
+    }
+    const ta = document.getElementById('ocrText');
+    if (ta) {
+      ta.focus();
+      ta.select();
+      try { document.execCommand('copy'); toast('Text copied.'); } catch (err) { toast('Select the text and copy it instead.', 'bad'); }
+      return;
+    }
+    toast('Select the text and copy it instead.', 'bad');
+  }
+
+  function copyOcrText() {
+    const text = currentOcrText().trim();
+    if (!text) { toast('Extract text first.', 'bad'); return; }
+    copyText(text);
+  }
+
+  function downloadOcrTxt() {
+    const text = currentOcrText();
+    if (!text.trim()) { toast('Extract text first.', 'bad'); return; }
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${safeName(S.fileName)}.txt`);
+    toast('Text file downloaded.');
+  }
+
+  function xmlEscape(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function downloadOcrDocx() {
+    const text = currentOcrText();
+    if (!text.trim()) { toast('Extract text first.', 'bad'); return; }
+    if (typeof window.zipStore !== 'function') { downloadOcrTxt(); return; }
+    try {
+      const lines = text.replace(/\r/g, '').split('\n');
+      const paras = lines.map((line) => line.trim()
+        ? `<w:p><w:r><w:t xml:space="preserve">${xmlEscape(line)}</w:t></w:r></w:p>`
+        : '<w:p/>').join('');
+      const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paras}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>`;
+      const types = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+      const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+      const zip = window.zipStore([
+        { name: '[Content_Types].xml', data: new TextEncoder().encode(types) },
+        { name: '_rels/.rels', data: new TextEncoder().encode(rels) },
+        { name: 'word/document.xml', data: new TextEncoder().encode(docXml) },
+      ]);
+      downloadBlob(zip, `${safeName(S.fileName)}.docx`);
+      toast('Word document downloaded.');
+    } catch (err) {
+      toast('Could not build the Word file. Download TXT instead.', 'bad');
     }
   }
 
@@ -742,7 +1161,8 @@ const ScanView = (() => {
     const select = document.getElementById('scanDoc');
     const id = targetId || (select && select.value);
     if (!id || !window.__reamAttach) { toast('Create a document first, then attach the scan.', 'bad'); return; }
-    window.__reamAttach(id, out.toDataURL('image/jpeg', 0.86), S.fileName);
+    const caption = S.imgFromPdf && S.activePage ? `${S.fileName} — page ${S.activePage}` : S.fileName;
+    window.__reamAttach(id, out.toDataURL('image/jpeg', 0.86), caption);
   }
 
   return { html, mount, exif: addExif };

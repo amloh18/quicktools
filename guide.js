@@ -602,6 +602,12 @@
     'sg-individual': { kind: 'tax', props: ['docs', 'check'], say: 'IR8A, reliefs and receipts.' },
     'de-est': { kind: 'tax', props: ['docs', 'check'], say: 'Wage statement, accounted for.' },
     'nz-ir3': { kind: 'tax', props: ['docs', 'check'], say: 'IR3, balanced and filed.' },
+    'job-offer': { kind: 'office', props: ['mail', 'check'], say: 'Offer, contract, paperwork.' },
+    onboarding: { kind: 'home', fg: 'key', props: ['people', 'docs'], say: 'Day one, all sorted.' },
+    'workplace-letters': { kind: 'office', props: ['award', 'check'], say: 'The employment file, complete.' },
+    leave: { kind: 'clock', props: ['home', 'check'], say: 'Time off, approved.' },
+    performance: { kind: 'office', props: ['star', 'check'], say: 'Clear goals, fair record.' },
+    exit: { kind: 'office', props: ['briefcase', 'check'], say: 'A clean handover, done.' },
   };
   const CUSTOM_SCENE = { kind: 'custom', props: ['sparkle', 'star'], say: 'Your set, your way.' };
 

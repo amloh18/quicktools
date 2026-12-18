@@ -76,6 +76,50 @@ create table if not exists workspaces (
   primary key (owner_kind, owner_id)
 );
 
+-- Shared workspaces use owner_kind = 'team' and owner_id = teams.id::text.
+alter table workspaces drop constraint if exists workspaces_owner_kind_check;
+alter table workspaces
+  add constraint workspaces_owner_kind_check check (owner_kind in ('guest', 'user', 'team'));
+
+-- Shared workspaces -----------------------------------------------
+-- A team owns one workspace row. Members edit it by role.
+create table if not exists teams (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null,
+  owner_id      uuid not null references users(id) on delete cascade,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table if not exists team_members (
+  team_id       uuid not null references teams(id) on delete cascade,
+  user_id       uuid not null references users(id) on delete cascade,
+  role          text not null check (role in ('owner', 'editor', 'viewer')),
+  invited_by    uuid references users(id) on delete set null,
+  joined_at     timestamptz not null default now(),
+  primary key (team_id, user_id)
+);
+
+create index if not exists team_members_user_idx on team_members (user_id);
+
+-- Invite links are secrets. Anyone signed in who opens a live link
+-- can join the team with the role on the invite.
+create table if not exists team_invites (
+  token         text primary key,
+  team_id       uuid not null references teams(id) on delete cascade,
+  role          text not null check (role in ('editor', 'viewer')),
+  created_by    uuid not null references users(id) on delete cascade,
+  label         text not null default '',
+  uses          integer not null default 0,
+  max_uses      integer not null default 25,
+  created_at    timestamptz not null default now(),
+  expires_at    timestamptz not null,
+  revoked_at    timestamptz
+);
+
+create index if not exists team_invites_team_idx
+  on team_invites (team_id, created_at desc);
+
 -- WebAuthn challenges -------------------------------------------
 -- Short-lived, stored server-side, referenced by an HttpOnly cookie.
 create table if not exists webauthn_challenges (

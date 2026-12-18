@@ -22,8 +22,13 @@ let exportDocs = [];
 let exportEffect = '';
 let exportFormat = 'pdf';
 let exportPaper = 'a4';
+let exportQuality = 'standard';
+let exportDocIndex = 0;
 let drawerTab = '';
-let sideTab = 'docs';
+let drawerCloseTimer = 0;
+let switcherCloseTimer = 0;
+let sideTab = 'form';
+const collapsedCards = new Set();
 let stampMode = false;
 let signMode = false;
 let stampDraft = null;
@@ -88,6 +93,16 @@ function normalizeWorkspace(data) {
     activeStampId: data.activeStampId || '',
     docs: [],
     activeDocId: data.activeDocId || '',
+    tombstones: (() => {
+      const t = data.tombstones && typeof data.tombstones === 'object' && !Array.isArray(data.tombstones) ? data.tombstones : {};
+      const out = {};
+      Object.keys(t).forEach((id) => {
+        if (id.length > 90 || id === '__proto__' || id === 'constructor' || id === 'prototype') return;
+        const at = Date.parse(t[id]);
+        if (Number.isFinite(at)) out[id] = new Date(at).toISOString();
+      });
+      return out;
+    })(),
     packs: (Array.isArray(data.packs) ? data.packs : [])
       .filter((p) => p && p.id)
       .map((p) => ({
@@ -96,6 +111,7 @@ function normalizeWorkspace(data) {
         journey: p.journey || '',
         label: p.label || 'Document set',
         personId: p.personId || '',
+        target: String(p.target || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 16),
         docIds: Array.isArray(p.docIds) ? p.docIds : [],
         forms: (Array.isArray(p.forms) ? p.forms : [])
           .filter((f) => f && f.id && /^https:\/\//i.test(String(f.url || '')))
@@ -114,13 +130,36 @@ function normalizeWorkspace(data) {
         createdAt: p.createdAt || new Date().toISOString(),
         updatedAt: p.updatedAt || p.createdAt || new Date().toISOString(),
       })),
-    prefs: { ...seed.prefs, ...(data.prefs || {}) },
+    prefs: {
+      ...seed.prefs,
+      ...(data.prefs || {}),
+      output: {
+        quality: (data.prefs && data.prefs.output && data.prefs.output.quality) === 'high' ? 'high' : 'standard',
+        margins: (data.prefs && data.prefs.output && ['normal', 'narrow', 'wide', 'none'].includes(data.prefs.output.margins)) ? data.prefs.output.margins : 'normal',
+      },
+    },
     updatedAt: data.updatedAt || new Date().toISOString(),
   };
   if (!out.stamps.some((s) => s.id === out.activeStampId)) out.activeStampId = out.stamps[0] ? out.stamps[0].id : '';
   out.docs = (Array.isArray(data.docs) ? data.docs : []).filter((d) => d && d.id && DOC_TYPES[d.type]).map((d) => ({
     ...makeDocDefaults(d.type),
     ...d,
+    template: (() => {
+      const set = typeof templatesFor === 'function' ? templatesFor(d.type) : null;
+      if (set && d.template && set[d.template]) return d.template;
+      return typeof defaultTemplateKey === 'function' ? defaultTemplateKey(d.type) : 'classic';
+    })(),
+    templateOpts: (() => {
+      const o = d.templateOpts && typeof d.templateOpts === 'object' ? d.templateOpts : {};
+      const out = {};
+      if (['ink', 'teal', 'plum', 'forest', 'amber'].includes(o.tone)) out.tone = o.tone;
+      if (o.density === 'compact') out.density = 'compact';
+      return out;
+    })(),
+    employeeData: d.employeeData && typeof d.employeeData === 'object' ? { ...d.employeeData } : null,
+    watermark: d.watermark && String(d.watermark.text || '').trim()
+      ? { text: String(d.watermark.text).trim().slice(0, 40), opacity: Math.min(.4, Math.max(.04, Number(d.watermark.opacity) || .1)) }
+      : null,
     paper: d.paper && PAPERS[d.paper] ? d.paper : defaultPaper(d.type),
     fields: { ...defaultFields(d.type), ...(d.fields || {}) },
     meta: { title: '', author: '', subject: '', keywords: '', ...(d.meta || {}) },
@@ -158,6 +197,8 @@ function makeDocDefaults(type) {
   const base = {
     refNo: '', date: todayISO(), place: '', subject: '',
     body: typeDef(type).body || '', fields: defaultFields(type),
+    template: typeof defaultTemplateKey === 'function' ? defaultTemplateKey(type) : 'classic',
+    templateOpts: {},
     meta: { title: '', author: '', subject: '', keywords: '' }, annexures: [], stamps: [],
     signatureFields: [], notes: [], qr: null, form: null, share: null,
   };
@@ -260,25 +301,177 @@ function migrateLegacy(old) {
   }
 }
 
+function isReadOnly() {
+  return !!(window.Cloud && typeof Cloud.isReadOnly === 'function' && Cloud.isReadOnly());
+}
+
+/* Deleted document ids are kept so a stale save from another member
+   cannot bring the document back. */
+function tombstoneDocs(ids) {
+  const list = (ids || []).filter(Boolean);
+  if (!list.length) return;
+  const now = new Date().toISOString();
+  const t = ws.tombstones || (ws.tombstones = {});
+  list.forEach((id) => { t[String(id).slice(0, 90)] = now; });
+  const rows = Object.entries(t).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 1000);
+  ws.tombstones = Object.fromEntries(rows);
+}
+
+/* The active document gets a new updatedAt only when its content changes,
+   so a stale copy of the same document loses the merge. */
+let docTouchBaseline = null;
+function docTouchSignature(doc) {
+  if (!doc) return '';
+  const copy = { ...doc };
+  delete copy.updatedAt;
+  try { return JSON.stringify(copy); } catch (err) { return ''; }
+}
+function resetDocTouch() {
+  const doc = activeDoc();
+  docTouchBaseline = doc ? { id: doc.id, sig: docTouchSignature(doc) } : null;
+}
+function touchChangedDoc() {
+  const doc = activeDoc();
+  if (!doc) return;
+  const sig = docTouchSignature(doc);
+  if (!docTouchBaseline || docTouchBaseline.id !== doc.id || docTouchBaseline.sig !== sig) {
+    doc.updatedAt = new Date().toISOString();
+    docTouchBaseline = { id: doc.id, sig };
+  }
+}
+
+function saveNow() {
+  if (isReadOnly()) { $('#saveState').textContent = 'View only'; return false; }
+  clearTimeout(saveTimer);
+  touchChangedDoc();
+  ws.updatedAt = new Date().toISOString();
+  try {
+    localStorage.setItem(APP.storage, JSON.stringify(ws));
+    lastSaved = new Date();
+    $('#saveState').textContent = 'Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    if (window.Cloud) Cloud.save(ws);
+    return true;
+  } catch (err) {
+    $('#saveState').textContent = 'Not saved';
+    toast('Storage is full — remove a logo, a signature or old sessions.', 'bad');
+    return false;
+  }
+}
+
 function scheduleSave() {
+  if (isReadOnly()) {
+    const el = $('#saveState');
+    if (el) el.textContent = 'View only';
+    return;
+  }
+  touchChangedDoc();
+  if (window.Cloud && typeof Cloud.noteEdit === 'function') Cloud.noteEdit();
   $('#saveState').textContent = 'Saving…';
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    ws.updatedAt = new Date().toISOString();
-    try {
-      localStorage.setItem(APP.storage, JSON.stringify(ws));
-      lastSaved = new Date();
-      $('#saveState').textContent = 'Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-      if (window.Cloud) Cloud.save(ws);
-    } catch (err) {
-      $('#saveState').textContent = 'Not saved';
-      toast('Storage is full — remove a logo, a signature or old sessions.', 'bad');
-    }
-  }, 350);
+  saveTimer = setTimeout(saveNow, 350);
 }
 
 const activeDoc = () => ws.docs.find((d) => d.id === ws.activeDocId) || null;
-const personOf = (doc) => ws.team.find((p) => p.id === doc.employeeId) || ws.team[0] || { name: '' };
+
+/* ============================================================
+   Undo / redo for document edits (in memory for this tab)
+   ============================================================ */
+const history = { undo: [], redo: [], lastKey: '', lastAt: 0 };
+const HISTORY_LIMIT = 40;
+const HISTORY_BYTES = 8000000;
+const stackBytes = (stack) => stack.reduce((n, item) => n + item.snapshot.length, 0);
+
+function pruneHistory(stack, other) {
+  while (stack.length > 1) {
+    const overCount = stack.length > HISTORY_LIMIT;
+    const overBytes = stackBytes(stack) + stackBytes(other) > HISTORY_BYTES;
+    if (!overCount && !overBytes) break;
+    stack.shift();
+  }
+}
+
+function recordHistory(key, path) {
+  const doc = activeDoc();
+  if (!doc) return;
+  const now = Date.now();
+  const fullKey = doc.id + '|' + (key || 'edit');
+  const last = history.undo[history.undo.length - 1];
+  if (fullKey === history.lastKey && last && last.docId === doc.id && now - history.lastAt < 1200) {
+    history.lastAt = now;
+    return;
+  }
+  const snapshot = JSON.stringify(doc);
+  if (snapshot.length > HISTORY_BYTES / 2) return;
+  history.undo.push({ docId: doc.id, key: fullKey, path: path || '', at: now, snapshot });
+  history.redo = [];
+  pruneHistory(history.undo, history.redo);
+  history.lastKey = fullKey;
+  history.lastAt = now;
+  updateHistoryButtons();
+}
+
+function canHistory(direction) {
+  const doc = activeDoc();
+  if (!doc) return false;
+  const stack = direction === 'undo' ? history.undo : history.redo;
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i].docId === doc.id) return true;
+  return false;
+}
+
+function updateHistoryButtons() {
+  const u = $('#undoBtn');
+  const r = $('#redoBtn');
+  if (u) {
+    const on = canHistory('undo');
+    u.disabled = !on;
+    u.setAttribute('aria-disabled', on ? 'false' : 'true');
+  }
+  if (r) {
+    const on = canHistory('redo');
+    r.disabled = !on;
+    r.setAttribute('aria-disabled', on ? 'false' : 'true');
+  }
+}
+
+function applyHistory(direction) {
+  const doc = activeDoc();
+  if (!doc) return false;
+  const from = direction === 'undo' ? history.undo : history.redo;
+  const to = direction === 'undo' ? history.redo : history.undo;
+  let entry = null;
+  while (from.length) {
+    const item = from.pop();
+    if (item.docId === doc.id) { entry = item; break; }
+  }
+  if (!entry) { updateHistoryButtons(); return false; }
+  to.push({ docId: doc.id, key: entry.key, path: entry.path, at: Date.now(), snapshot: JSON.stringify(doc) });
+  pruneHistory(to, from);
+  let restored = null;
+  try { restored = JSON.parse(entry.snapshot); } catch (err) { restored = null; }
+  const idx = ws.docs.findIndex((d) => d.id === doc.id);
+  if (!restored || restored.id !== doc.id || idx < 0) { updateHistoryButtons(); return false; }
+  ws.docs[idx] = restored;
+  history.lastKey = '';
+  history.lastAt = 0;
+  scheduleSave();
+  render();
+  const path = entry.path;
+  if (path && path.startsWith('doc.')) {
+    const field = $$('[data-path]').find((el) => el.dataset.path === path);
+    if (field && field.focus) {
+      field.focus({ preventScroll: true });
+      if (field.setSelectionRange && typeof field.value === 'string') {
+        try { field.setSelectionRange(field.value.length, field.value.length); } catch (err) { /* not a text field */ }
+      }
+    }
+  }
+  updateHistoryButtons();
+  toast(direction === 'undo' ? 'Undid the last change.' : 'Redid the change.');
+  return true;
+}
+const personOf = (doc) => (doc && doc.employeeData && Object.keys(doc.employeeData).length)
+  ? doc.employeeData
+  : (ws.team.find((p) => p.id === doc.employeeId) || ws.team[0] || { name: '' });
 
 function toast(msg, kind = '') {
   const el = $('#toast');
@@ -297,6 +490,57 @@ function personLabel(id) {
   const p = ws.team.find((x) => x.id === id);
   return p ? p.name : 'Unassigned';
 }
+
+/* batch documents carry their own person record instead of a roster entry */
+function docPerson(doc) {
+  if (doc && doc.employeeData && doc.employeeData.name) return doc.employeeData.name;
+  return personLabel(doc && doc.employeeId);
+}
+
+window.QDWorkspace = {
+  catalog() {
+    return TYPE_ORDER.map((id) => {
+      const t = DOC_TYPES[id] || typeDef(id);
+      return {
+        id,
+        label: t.label,
+        group: t.group,
+        groupLabel: (GROUPS.find((g) => g.id === t.group) || {}).label || t.group,
+        layout: t.layout,
+        prefix: t.prefix,
+        fields: (t.fields || []).map((f) => ({ k: f.k, label: f.label, type: f.type || 'text', options: f.options || null })),
+      };
+    });
+  },
+  snapshot() {
+    return { mode: ws.mode, brand: { ...ws.brand }, team: ws.team.map((p) => ({ id: p.id, name: p.name, code: p.code })) };
+  },
+  docs() {
+    return allDocs().map((d) => ({ id: d.id, type: d.type, label: docTypeTitle(d), person: docPerson(d), ref: d.refNo, date: d.date }));
+  },
+  getDoc(id) { return ws.docs.find((d) => d.id === id) || null; },
+  render(doc) { return renderDocument(ws, doc); },
+  meta(doc) { return docMeta(ws, doc); },
+  addDocs(list) {
+    if (isReadOnly()) return 0;
+    const room = Math.max(0, 600 - ws.docs.length);
+    const take = (list || []).slice(0, room);
+    if (!take.length) return 0;
+    ws.docs.push(...take);
+    if (!ws.activeDocId) ws.activeDocId = take[0].id;
+    scheduleSave();
+    return take.length;
+  },
+  removeDocs(ids) {
+    if (isReadOnly()) return;
+    const set = new Set(ids || []);
+    tombstoneDocs(Array.from(set));
+    ws.docs = ws.docs.filter((d) => !set.has(d.id));
+    if (!ws.docs.some((d) => d.id === ws.activeDocId)) ws.activeDocId = ws.docs[0] ? ws.docs[0].id : '';
+    scheduleSave();
+  },
+  save() { scheduleSave(); },
+};
 
 function docSortKey(d) {
   return d.type === 'payslip' ? (d.period || '') : (d.date || '');
@@ -342,12 +586,15 @@ function navigate(hash) {
 
 function render() {
   renderRoute();
+  refreshOpenPanel();
+  if (window.Cloud && typeof Cloud.paintPresence === 'function') Cloud.paintPresence();
   if (window.Motion) Motion.sync(parseRoute().view);
 }
 
 function renderRoute() {
   const route = parseRoute();
   const app = $('#app');
+  document.body.classList.remove('switcher-open');
   document.body.dataset.view = route.view;
   document.body.classList.toggle('share-mode', route.view === 'share');
   buildRail(route);
@@ -364,6 +611,11 @@ function renderRoute() {
   }
 
   if (route.view === 'new') {
+    if (isReadOnly()) {
+      if (window.toast) window.toast('This workspace is view only.', 'bad');
+      location.replace('#/documents');
+      return;
+    }
     const type = DOC_TYPES[route.type] ? route.type : 'payslip';
     const doc = type === 'payslip'
       ? makePayslipDoc((ws.team[0] || {}).id, currentKey())
@@ -382,7 +634,16 @@ function renderRoute() {
   const workspaceBtn = $('#workspaceNavBtn');
   if (workspaceBtn) workspaceBtn.classList.toggle('active', ['team', 'brand', 'sessions', 'invoices', 'bills', 'invoice', 'receivables', 'payables', 'reconcile', 'regions', 'statement', 'sample', 'guide', 'pack'].includes(route.view));
   const toolsBtn = $('#toolsNavBtn');
-  if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools', 'pdftools'].includes(route.view));
+  if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools', 'pdftools', 'bulk', 'emailsig'].includes(route.view));
+
+  /* branding and sessions are panels over the current page, not separate pages */
+  if (route.view === 'brand' || route.view === 'sessions') {
+    app.innerHTML = viewDocuments();
+    buildRail(route);
+    openPanel(route.view);
+    window.scrollTo(0, 0);
+    return;
+  }
 
   if (window.GuideUI && window.GuideUI.handles(route.view)) {
     window.GuideUI.mount(route, app);
@@ -404,10 +665,22 @@ function renderRoute() {
     return;
   }
 
+  if (window.QDBulkUI && window.QDBulkUI.handles(route.view)) {
+    window.QDBulkUI.mount(route, app);
+    return;
+  }
+
+  if (window.EmailSigUI && window.EmailSigUI.handles(route.view)) {
+    window.EmailSigUI.mount(route, app);
+    window.scrollTo(0, 0);
+    return;
+  }
+
   if (route.view === 'doc') {
     const doc = ws.docs.find((d) => d.id === route.id);
     if (!doc) { location.replace('#/documents'); return; }
     ws.activeDocId = doc.id;
+    resetDocTouch();
     app.innerHTML = viewWorkspace(doc);
     refreshPreview();
     if (drawerTab === 'stamp') paintStampDraft();
@@ -483,10 +756,35 @@ async function loadSharePage(token, password) {
   paintSharePage($('#app'));
 }
 
+function fitShareZoom() {
+  const host = $('#sharePreview');
+  if (!host) return;
+  const paged = host.querySelector('.paged');
+  if (!paged) return;
+  const base = parseFloat(paged.style.getPropertyValue('--slip-zoom')) || 1;
+  const avail = host.clientWidth - 36;
+  if (avail < 200) return;
+  paged.style.zoom = String(Math.min(1, Math.max(0.45, avail / (SHEET_W * base))));
+}
+
 function paintSharePage(app) {
   if (!app) return;
   const y = window.scrollY;
-  if (shareSession.data) app.innerHTML = shareDocView(shareSession.data);
+  if (shareSession.data) {
+    const data = shareSession.data;
+    app.innerHTML = shareDocView(data);
+    const host = $('#sharePreview');
+    if (host) {
+      const doc = data.doc || {};
+      const built = buildPagedSheet(doc, docPaper(doc), false, data.workspace || {});
+      if (built) {
+        host.replaceChildren(built.el);
+        fitShareZoom();
+      } else {
+        host.innerHTML = `<div class="doc-scale share-scale">${renderDocument(data.workspace || {}, doc)}</div>`;
+      }
+    }
+  }
   else if (shareSession.error === 'password_required') app.innerHTML = sharePasswordView();
   else app.innerHTML = shareErrorView();
   window.scrollTo(0, y || 0);
@@ -558,7 +856,7 @@ function shareDocView(data) {
   const snap = data.workspace || {};
   const doc = data.doc || {};
   const brand = snap.brand || {};
-  const person = (snap.team || [])[0] || {};
+  const person = (doc.employeeData && doc.employeeData.name) ? doc.employeeData : ((snap.team || [])[0] || {});
   const share = data.share || {};
   const fields = Array.isArray(doc.signatureFields) ? doc.signatureFields : [];
   const signed = fields.filter((f) => f.signed && f.signature).length;
@@ -571,9 +869,7 @@ function shareDocView(data) {
           <p>${esc(person.name || brand.name || '')}${doc.refNo ? ' · ' + esc(doc.refNo) : ''}</p>
           ${share.message ? `<p class="share-message">${esc(share.message)}</p>` : ''}
         </div>
-        <div class="preview share-preview" id="sharePreview">
-          <div class="doc-scale share-scale">${renderDocument(snap, doc)}</div>
-        </div>
+        <div class="preview share-preview" id="sharePreview"></div>
         <p class="share-note">${icon('fingerprint')} Comments and signatures on this page are sent to the sender. The document itself stays with them.</p>
       </section>
       <aside class="share-rail">
@@ -633,29 +929,79 @@ function copyShareText(text) {
 }
 
 /* ---------------- signature pad ---------------- */
-function openSignaturePad(fieldId) {
-  const data = shareSession.data;
+let signPadState = null;
+const SIGN_SAVE_KEY = 'quickdoc-my-signature-v1';
+const SIGN_INKS = [
+  ['#16324f', 'Ink blue'],
+  ['#111111', 'Black'],
+  ['#1d4ed8', 'Bright blue'],
+];
+const SIGN_FONTS = {
+  script: ['600', '"Snell Roundhand","Apple Chancery","Segoe Script","Brush Script MT",cursive'],
+  round: ['600', '"Bradley Hand","Chalkboard SE","Comic Sans MS",cursive'],
+  serif: ['italic 600', 'Georgia,"Times New Roman",serif'],
+};
+
+function savedSignature() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIGN_SAVE_KEY) || 'null');
+    return raw && raw.image ? raw : null;
+  } catch (err) { return null; }
+}
+
+function rememberSignature(name, image) {
+  try {
+    localStorage.setItem(SIGN_SAVE_KEY, JSON.stringify({ name, image, savedAt: new Date().toISOString() }));
+  } catch (err) { /* storage may be full */ }
+}
+
+function openSignaturePad(fieldId, local = false) {
+  const data = local ? { doc: activeDoc() } : shareSession.data;
   if (!data || !data.doc) return;
   const field = (data.doc.signatureFields || []).find((f) => f.id === fieldId);
-  if (!field || field.signed) return;
-  const saved = shareSession.reviewer;
+  if (!field) return;
+  if (!local && field.signed) return;
+  const saved = shareSession.reviewer || {};
+  const savedSig = savedSignature();
+  const defaultName = saved.name || (local ? (ws.brand.signatoryName || personOf(data.doc).name || '') : '');
   openModal(`
     <div class="modal-head">
-      <h2>${icon('signature')} Sign “${esc(field.label || 'Signature')}”</h2>
+      <h2>${icon('signature')} ${field.signed ? 'Replace' : 'Sign'} “${esc(field.label || 'Signature')}”</h2>
       <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
     </div>
     <div class="modal-body">
       <label class="field"><span>Your full name</span>
-        <input id="signName" value="${esc(saved.name)}" placeholder="e.g. Asha Mehta" maxlength="120" autocomplete="name" />
+        <input id="signName" value="${esc(defaultName)}" placeholder="e.g. Asha Mehta" maxlength="120" autocomplete="name" />
       </label>
+      <div class="sign-pad-head">
+        <div class="sign-pad-modes" role="group" aria-label="Signature mode">
+          <button type="button" class="spm on" data-action="sign-pad-mode" data-mode="draw" aria-pressed="true">Draw</button>
+          <button type="button" class="spm" data-action="sign-pad-mode" data-mode="type" aria-pressed="false">Type</button>
+        </div>
+        <div class="sign-pad-inks" role="group" aria-label="Ink colour">
+          ${SIGN_INKS.map(([ink, label], i) => `<button type="button" class="sp-ink ${i ? '' : 'on'}" data-action="sign-pad-ink" data-ink="${ink}" style="background:${ink}" title="${label}" aria-label="${label}"></button>`).join('')}
+        </div>
+        <div class="sign-pad-tools">
+          <button class="btn mini ghost" type="button" data-action="sign-pad-undo" title="Undo the last stroke">Undo</button>
+          <button class="btn mini ghost" type="button" data-action="sign-pad-clear">Clear</button>
+        </div>
+      </div>
+      <div class="sign-type-row" id="signTypeRow" hidden>
+        <input id="signTypeText" placeholder="Type your name as it should appear" maxlength="80" autocomplete="off" aria-label="Type your signature" />
+        <select id="signTypeFont" aria-label="Signature style">
+          <option value="script">Script</option>
+          <option value="round">Round hand</option>
+          <option value="serif">Italic serif</option>
+        </select>
+      </div>
       <div class="sign-pad-wrap">
         <canvas id="signPad" width="880" height="260" aria-label="Signature drawing area"></canvas>
         <span class="sign-pad-rule">Sign above the line</span>
       </div>
       <div class="modal-actions">
-        <button class="btn ghost" type="button" data-action="sign-pad-clear">Clear</button>
+        ${savedSig ? `<button class="btn ghost" type="button" data-action="sign-pad-reuse" title="Use the signature saved on this device">Use my saved signature</button>` : ''}
         <button class="btn ghost" type="button" data-action="close-modal">Cancel</button>
-        <button class="btn primary" type="button" data-action="sign-pad-save" data-field="${esc(field.id)}">${icon('check')} Apply signature</button>
+        <button class="btn primary" type="button" data-action="sign-pad-save" data-field="${esc(field.id)}" data-local="${local ? '1' : '0'}">${icon('check')} Apply signature</button>
       </div>
     </div>`, 'modal-sign');
   requestAnimationFrame(() => setupSignPad());
@@ -664,48 +1010,219 @@ function openSignaturePad(fieldId) {
 function setupSignPad() {
   const canvas = $('#signPad');
   if (!canvas) return;
-  const ctx = canvas.getContext('2d');
   const ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.round(canvas.clientWidth * ratio) || 880;
-  canvas.height = Math.round(canvas.clientHeight * ratio) || 260;
-  ctx.scale(ratio, ratio);
-  ctx.lineWidth = 2.4;
+  const w = Math.max(320, Math.round(canvas.clientWidth || 640));
+  const h = Math.max(180, Math.round(canvas.clientHeight || 220));
+  canvas.width = Math.round(w * ratio);
+  canvas.height = Math.round(h * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#18324a';
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  let drawing = false;
-  let ink = false;
-  const point = (e) => {
+  canvas.dataset.inked = '0';
+  const st = signPadState = {
+    ctx, canvas, w, h, ratio, mode: 'draw', ink: SIGN_INKS[0][0],
+    drawing: false, last: null, mid: null, strokes: 0, undo: [],
+  };
+  const pos = (e) => {
     const rect = canvas.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    return {
+      x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * w,
+      y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * h,
+      t: performance.now(),
+    };
   };
   canvas.addEventListener('pointerdown', (e) => {
-    drawing = true;
-    ink = true;
-    canvas.setPointerCapture(e.pointerId);
-    const p = point(e);
+    if (st.mode === 'type') return;
+    e.preventDefault();
+    st.drawing = true;
+    pushSignUndo();
+    st.last = pos(e);
+    st.mid = st.last;
+    st.strokes += 1;
+    canvas.dataset.inked = '1';
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
+    ctx.fillStyle = st.ink;
+    ctx.arc(st.last.x, st.last.y, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!drawing) return;
-    const p = point(e);
-    ctx.lineTo(p.x, p.y);
+    if (!st.drawing) return;
+    e.preventDefault();
+    const p = pos(e);
+    const speed = Math.hypot(p.x - st.last.x, p.y - st.last.y) / Math.max(1, p.t - st.last.t);
+    const width = clamp(3.4 - speed * 0.05, 1.3, 3.4);
+    const mid = { x: (st.last.x + p.x) / 2, y: (st.last.y + p.y) / 2 };
+    ctx.beginPath();
+    ctx.moveTo(st.mid.x, st.mid.y);
+    ctx.quadraticCurveTo(st.last.x, st.last.y, mid.x, mid.y);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = st.ink;
     ctx.stroke();
+    st.mid = mid;
+    st.last = p;
   });
-  const stop = () => { drawing = false; };
+  const stop = () => { st.drawing = false; };
   canvas.addEventListener('pointerup', stop);
-  canvas.addEventListener('pointerleave', stop);
   canvas.addEventListener('pointercancel', stop);
-  canvas.dataset.inked = '0';
-  canvas.addEventListener('pointerup', () => { if (ink) canvas.dataset.inked = '1'; });
+  canvas.addEventListener('pointerleave', (e) => { if (!canvas.hasPointerCapture || !canvas.hasPointerCapture(e.pointerId)) stop(); });
+  const typeInput = $('#signTypeText');
+  if (typeInput) typeInput.addEventListener('input', paintTypedSignature);
+  const fontSelect = $('#signTypeFont');
+  if (fontSelect) fontSelect.addEventListener('change', paintTypedSignature);
+  const nameEl = $('#signName');
+  if (nameEl && !nameEl.value) nameEl.focus();
+}
+
+function pushSignUndo() {
+  const st = signPadState;
+  if (!st) return;
+  st.undo.push({ url: st.canvas.toDataURL('image/png'), strokes: st.strokes });
+  if (st.undo.length > 12) st.undo.shift();
+}
+
+function wipeSignPad(resetUndo = true) {
+  const st = signPadState;
+  if (!st) return;
+  st.ctx.save();
+  st.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  st.ctx.clearRect(0, 0, st.canvas.width, st.canvas.height);
+  st.ctx.restore();
+  st.strokes = 0;
+  st.last = null;
+  st.mid = null;
+  st.drawing = false;
+  st.canvas.dataset.inked = '0';
+  if (resetUndo) st.undo = [];
+}
+
+function undoSignPad() {
+  const st = signPadState;
+  if (!st || !st.undo.length) return;
+  const snap = st.undo.pop();
+  const img = new Image();
+  img.onload = () => {
+    if (signPadState !== st) return;
+    st.ctx.save();
+    st.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    st.ctx.clearRect(0, 0, st.canvas.width, st.canvas.height);
+    st.ctx.restore();
+    st.ctx.drawImage(img, 0, 0, st.w, st.h);
+    st.strokes = snap.strokes;
+    st.canvas.dataset.inked = snap.strokes > 0 ? '1' : '0';
+  };
+  img.src = snap.url;
+}
+
+function paintTypedSignature() {
+  const st = signPadState;
+  if (!st || st.mode !== 'type') return;
+  const text = String(($('#signTypeText') || {}).value || '').trim();
+  const font = SIGN_FONTS[(($('#signTypeFont') || {}).value) || 'script'] || SIGN_FONTS.script;
+  wipeSignPad(false);
+  if (!text) return;
+  let size = 108;
+  do {
+    st.ctx.font = `${font[0]} ${size}px ${font[1]}`;
+    if (st.ctx.measureText(text).width <= st.w - 56) break;
+    size -= 4;
+  } while (size > 26);
+  st.ctx.fillStyle = st.ink;
+  st.ctx.textAlign = 'center';
+  st.ctx.textBaseline = 'middle';
+  st.ctx.fillText(text, st.w / 2, st.h * 0.52);
+  st.strokes = 1;
+  st.canvas.dataset.inked = '1';
+}
+
+function setSignPadMode(mode) {
+  const st = signPadState;
+  if (!st) return;
+  st.mode = mode === 'type' ? 'type' : 'draw';
+  $$('.spm').forEach((b) => {
+    const on = b.dataset.mode === st.mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const row = $('#signTypeRow');
+  if (row) row.hidden = st.mode !== 'type';
+  const rule = $('.sign-pad-rule');
+  if (rule) rule.hidden = st.mode === 'type';
+  wipeSignPad(true);
+  if (st.mode === 'type') {
+    const input = $('#signTypeText');
+    const name = ($('#signName') || {}).value || '';
+    if (input) {
+      if (!input.value) input.value = name;
+      input.focus();
+    }
+    paintTypedSignature();
+  }
+}
+
+function setSignPadInk(ink) {
+  const st = signPadState;
+  if (!st) return;
+  st.ink = ink;
+  $$('.sp-ink').forEach((b) => b.classList.toggle('on', b.dataset.ink === ink));
+  if (st.mode === 'type') paintTypedSignature();
+}
+
+function useSavedSignature() {
+  const saved = savedSignature();
+  const st = signPadState;
+  if (!saved || !saved.image || !st) return;
+  const img = new Image();
+  img.onload = () => {
+    if (signPadState !== st) return;
+    wipeSignPad(true);
+    const maxW = st.w - 56;
+    const maxH = st.h - 56;
+    const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    st.ctx.drawImage(img, (st.w - dw) / 2, (st.h - dh) / 2, dw, dh);
+    st.strokes = 1;
+    st.canvas.dataset.inked = '1';
+    const nameEl = $('#signName');
+    if (nameEl && !nameEl.value && saved.name) nameEl.value = saved.name;
+  };
+  img.src = saved.image;
+}
+
+function trimSignatureCanvas(canvas) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 10) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return '';
+  const padPx = Math.round(Math.min(w, h) * 0.05);
+  minX = Math.max(0, minX - padPx);
+  minY = Math.max(0, minY - padPx);
+  maxX = Math.min(w - 1, maxX + padPx);
+  maxY = Math.min(h - 1, maxY + padPx);
+  const out = document.createElement('canvas');
+  out.width = maxX - minX + 1;
+  out.height = maxY - minY + 1;
+  out.getContext('2d').drawImage(canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
 }
 
 function signPadImage() {
   const canvas = $('#signPad');
   if (!canvas || canvas.dataset.inked !== '1') return '';
-  return canvas.toDataURL('image/png');
+  return trimSignatureCanvas(canvas);
 }
 
 async function submitShareComment(form) {
@@ -729,11 +1246,28 @@ async function submitShareComment(form) {
   }
 }
 
-async function submitSignature(fieldId) {  const name = String(($('#signName') || {}).value || '').trim();
+async function submitSignature(fieldId) {
+  const name = String(($('#signName') || {}).value || '').trim();
   const image = signPadImage();
   if (!name) { toast('Add your name before applying the signature.', 'bad'); return; }
-  if (!image) { toast('Draw your signature in the box first.', 'bad'); return; }
+  if (!image) { toast('Draw or type your signature first.', 'bad'); return; }
   const btn = $('[data-action="sign-pad-save"]');
+  if (btn && btn.dataset.local === '1') {
+    const doc = activeDoc();
+    const field = doc && (doc.signatureFields || []).find((f) => f.id === fieldId);
+    if (!field) { toast('That signature field is no longer on this document.', 'bad'); return; }
+    field.signed = true;
+    field.signer = name;
+    field.signedAt = new Date().toISOString();
+    field.signature = image;
+    doc.updatedAt = field.signedAt;
+    rememberSignature(name, image);
+    scheduleSave();
+    closeModal();
+    render();
+    toast('Signature applied to the document.');
+    return;
+  }
   if (btn) { btn.disabled = true; btn.textContent = 'Signing…'; }
   try {
     const result = await QDCollab.sign(shareSession.token, {
@@ -744,6 +1278,7 @@ async function submitSignature(fieldId) {  const name = String(($('#signName') |
     shareSession.data.signatures = [...(shareSession.data.signatures || []), result.signature];
     shareSession.reviewer = { ...shareSession.reviewer, name };
     QDCollab.rememberReviewer(name, shareSession.reviewer.email);
+    rememberSignature(name, image);
     closeModal();
     paintSharePage($('#app'));
     toast('Signature applied.');
@@ -754,14 +1289,14 @@ async function submitSignature(fieldId) {  const name = String(($('#signName') |
 }
 
 function clearSignPad() {
-  const canvas = $('#signPad');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.restore();
-  canvas.dataset.inked = '0';
+  const st = signPadState;
+  if (!st) return;
+  pushSignUndo();
+  wipeSignPad(false);
+  if (st.mode === 'type') {
+    const input = $('#signTypeText');
+    if (input) input.value = '';
+  }
 }
 
 /* ---------------- editor: share link modal ---------------- */
@@ -934,6 +1469,7 @@ function sideSign(doc) {
         ${fields.map((f) => `<div class="side-placed-row">
           <span>${esc(f.label || 'Signature')}</span>
           <small>${f.signed ? 'Signed · ' + esc(f.signer || '') : 'Waiting'}</small>
+          ${f.signed ? `<button class="drop" type="button" data-action="sign-field-clear" data-id="${esc(f.id)}" title="Remove the signature, keep the field">↺</button>` : ''}
           <button class="drop" type="button" data-action="sign-field-remove" data-id="${esc(f.id)}" title="Remove this field">✕</button>
         </div>`).join('')}
       </div>` : '<p class="hint">No fields yet. Add one, then click the page to place it.</p>'}
@@ -1224,11 +1760,17 @@ function pdfStudioHtml() {
 }
 
 function serviceGroupsHtml() {
-  return GROUPS.map((g) => {
+  return GROUPS.map((g, gi) => {
     if (g.id === 'tools') {
-      return `<section class="group" data-group="tools">
-        <div class="group-head"><h2>${g.label}</h2><p>${g.note}</p><span class="group-count">6 tools</span></div>
+      return `<section class="group" data-group="tools" data-ord="${gi}">
+        <div class="group-head"><h2>${g.label}</h2><p>${g.note}</p><span class="group-count">7 tools</span></div>
         <div class="cards">
+          <a class="svc-card tool" href="#/emailsig">
+            <span class="svc-icon">✉</span>
+            <h3>Email signature</h3>
+            <p>Build an HTML and CSS email signature in a visual editor, then copy it into any email app.</p>
+            <span class="svc-meta">Live preview · Copy or new tab</span>
+          </a>
           <a class="svc-card tool" href="#/scan">
             <span class="svc-icon">⌗</span>
             <h3>Scan &amp; OCR</h3>
@@ -1272,14 +1814,15 @@ function serviceGroupsHtml() {
     const cards = types.map((type, i) => {
       const def = DOC_TYPES[type];
       const count = countByType(type);
-      return `<button class="svc-card${i >= 8 ? ' svc-extra' : ''}" data-action="new-doc" data-type="${type}">
+      const hay = [def.label, def.desc, g.label, type, def.prefix, TYPE_ALIASES[type] || ''].join(' ').toLowerCase();
+      return `<button class="svc-card${i >= 8 ? ' svc-extra' : ''}" data-action="new-doc" data-type="${type}" data-idx="${i}" data-label="${esc(def.label)}" data-hay="${esc(hay)}">
         <span class="svc-icon">${typeIcon(type)}</span>
         <h3>${esc(def.label)}</h3>
         <p>${esc(def.desc)}</p>
-        <span class="svc-meta">${count ? `${count} saved` : 'Start from a template'}</span>
+        <span class="svc-meta">${Object.keys(templatesFor(type)).length} designs${count ? ` · ${count} saved` : ''}</span>
       </button>`;
     }).join('');
-    return `<section class="group" data-group="${g.id}">
+    return `<section class="group" data-group="${g.id}" data-ord="${gi}">
       <div class="group-head"><h2>${esc(g.label)}</h2><p>${esc(g.note)}</p><span class="group-count">${types.length} template${types.length === 1 ? '' : 's'}</span></div>
       <div class="cards">${cards}</div>
       ${types.length > 8 ? `<button class="btn ghost block-btn svc-more" type="button" data-action="svc-more">Show all ${types.length} templates</button>` : ''}
@@ -1379,6 +1922,20 @@ function viewHome() {
       </div>
       ${workCardsHtml()}
       <div class="qd-more"><a class="qd-link" href="#/services">See every service →</a></div>
+    </section>
+
+    <section class="qd-section" aria-labelledby="bulk-title">
+      <a class="qd-bulk-banner" href="#/bulk" data-reveal>
+        <div class="qd-bulk-banner-copy">
+          <span>Create in bulk</span>
+          <b id="bulk-title">One spreadsheet. Every document.</b>
+          <p>Upload a CSV or Excel file and every row becomes a certificate, letter, receipt or ID card — or a whole pack per person. Preview a single sample, then generate the batch.</p>
+        </div>
+        <div class="qd-bulk-banner-side">
+          <span class="btn primary">Start a batch →</span>
+          <div class="qd-bulk-chips"><span>Certificates</span><span>Offer letters</span><span>Receipts</span><span>ID cards</span></div>
+        </div>
+      </a>
     </section>
 
     <section class="qd-section" aria-labelledby="pdf-title">
@@ -1488,9 +2045,21 @@ function viewServices() {
       <span class="guide-banner-cta">Start guided setup →</span>
     </a>
 
+    <a class="bulk-banner" href="#/bulk">
+      <span class="bulk-banner-copy">
+        <b>Making more than one?</b>
+        <small>Create in bulk — upload a CSV or Excel file and generate a document for every row, or a whole pack per person.</small>
+      </span>
+      <span class="bulk-banner-cta">Create in bulk →</span>
+    </a>
+
     <div class="searchbar">
       <input id="svcSearch" type="search" placeholder="Search ${TYPE_ORDER.length} templates — rent agreement, purchase order, visa letter…" autocomplete="off" aria-label="Search services" />
-      <span class="search-hint">${categories} categories · invoicing · tools</span>
+      <span class="search-hint" id="svcResultHint">${TYPE_ORDER.length} templates · ${categories} categories</span>
+    </div>
+    <div class="svc-suggest" aria-label="Suggested searches">
+      <span>Try</span>
+      ${['salary slip', 'offer letter', 'rent agreement', 'nda', 'visa', 'purchase order', 'warning', 'rent receipt'].map((s) => `<button type="button" data-action="svc-query" data-q="${esc(s)}">${esc(s)}</button>`).join('')}
     </div>
     ${serviceChipsHtml()}
     <div id="serviceGroups">${serviceGroupsHtml()}${window.InvoiceUI ? window.InvoiceUI.homeSection() : ''}</div>
@@ -1522,6 +2091,82 @@ function searchTerms(q) {
   return String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
+/* words people actually type for a template, on top of its label and copy */
+const TYPE_ALIASES = {
+  payslip: 'salary slip wage payroll paysheet pay stub',
+  joining: 'appointment offer new hire onboarding welcome',
+  relieving: 'exit resignation full and final service',
+  experience: 'service certificate work experience tenure',
+  termination: 'firing dismissal pink slip',
+  employmentCertificate: 'job proof work certificate',
+  bonafide: 'genuine student employee proof',
+  salaryCertificate: 'income proof ctc loan visa salary',
+  marksheet: 'grades result transcript marks report card',
+  degree: 'diploma graduation convocation certificate',
+  offerLetter: 'job offer appointment hiring',
+  offerIntern: 'internship intern trainee',
+  employmentContract: 'agreement terms appointment contract',
+  mutualNda: 'nda confidentiality non disclosure secret',
+  rentAgreement: 'lease tenancy rent house landlord',
+  purchaseOrder: 'po order procurement buy',
+  quotation: 'quote estimate pricing proposal',
+  invoice: 'bill bill of supply tax invoice',
+  legalNotice: 'demand notice lawyer claim',
+  policeVerification: 'pcc police clearance character',
+  visaCoverLetter: 'visa embassy travel letter',
+  nocVehicle: 'noc car bike transfer',
+  warningLetter: 'warning reprimand discipline',
+  promotionLetter: 'promotion raise appraisal',
+  salaryStructure: 'ctc breakup compensation components',
+  meetingMinutes: 'minutes mom meeting notes',
+  officeCircular: 'circular notice announcement office',
+  insuranceClaimForm: 'insurance claim mediclaim reimbursement',
+  rentReceipt: 'hra rent receipt landlord tax',
+  trainingNomination: 'training course nomination learning',
+  paymentAdvice: 'vendor payment remittance advice',
+  employmentVerification: 'verification employment bank landlord',
+  salaryAccountChange: 'bank account salary change',
+  leaveTravelConcession: 'ltc travel leave fare',
+  internshipOffer: 'internship offer intern stipend',
+  offerAcceptance: 'accept offer joining candidate',
+  appointmentOrder: 'appointment order posting',
+  joiningReport: 'joining report duty reported',
+  visaAppointment: 'visa appointment embassy slot',
+  insuranceCoverNote: 'health cover policy insurance',
+};
+
+function scoreServiceCard(card, terms) {
+  if (!terms.length) return 1;
+  const label = (card.dataset.label || '').toLowerCase();
+  const hay = (card.dataset.hay || '').toLowerCase();
+  let score = 0;
+  for (const term of terms) {
+    const safe = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('(^|[^a-z0-9])' + safe);
+    if (!re.test(hay)) return 0;
+    if (label === term) score += 14;
+    else if (label.startsWith(term)) score += 9;
+    else if (new RegExp('(^|[^a-z0-9])' + safe).test(label)) score += 5;
+    else if (label.includes(term)) score += 4;
+    else score += 1;
+  }
+  return score;
+}
+
+function highlightServiceLabel(card, terms) {
+  const h3 = card.querySelector('h3');
+  if (!h3) return;
+  if (!h3.dataset.plain) h3.dataset.plain = h3.textContent;
+  const plain = h3.dataset.plain;
+  if (!terms.length) { h3.textContent = plain; return; }
+  const marks = terms
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .filter(Boolean);
+  if (!marks.length) { h3.textContent = plain; return; }
+  const re = new RegExp('(' + marks.join('|') + ')', 'gi');
+  h3.innerHTML = esc(plain).replace(re, '<mark>$1</mark>');
+}
+
 function matchesQuery(text, terms) {
   if (!terms.length) return true;
   const hay = String(text || '').toLowerCase();
@@ -1540,20 +2185,82 @@ function filterServices(q, group) {
   const terms = searchTerms(q);
   const query = terms.join(' ');
   let openGroups = 0;
+  let shown = 0;
+  let total = 0;
   $$('#serviceGroups .group').forEach((section) => {
     const groupMatch = serviceFilter === 'all' || section.dataset.group === serviceFilter;
+    const isInvoice = section.dataset.group === 'invoicing';
+    const cards = $$('.svc-card', section);
+    const templates = cards.filter((card) => !card.classList.contains('tool'));
     let visible = 0;
-    $$('.svc-card', section).forEach((card) => {
-      const show = groupMatch && matchesQuery(card.textContent, terms);
-      card.style.display = show ? '' : 'none';
-      if (show) visible++;
+    cards.forEach((card) => {
+      const score = isInvoice
+        ? (groupMatch && matchesQuery(card.textContent, terms) ? 1 : 0)
+        : (groupMatch ? scoreServiceCard(card, terms) : 0);
+      card.style.display = score ? '' : 'none';
+      if (!isInvoice) highlightServiceLabel(card, terms);
+      if (score) visible++;
     });
+    if (!isInvoice && cards.length) {
+      const parent = cards[0].parentElement;
+      if (parent) {
+        if (terms.length) {
+          cards
+            .map((card) => ({ card, score: scoreServiceCard(card, terms) }))
+            .filter((entry) => entry.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .forEach((entry) => parent.appendChild(entry.card));
+        } else {
+          cards
+            .slice()
+            .sort((a, b) => Number(a.dataset.idx) - Number(b.dataset.idx))
+            .forEach((card) => parent.appendChild(card));
+        }
+      }
+    }
+    if (templates.length && !isInvoice) {
+      total += templates.length;
+      shown += templates.filter((card) => groupMatch && scoreServiceCard(card, terms)).length;
+      const count = section.querySelector('.group-count');
+      if (count) {
+        const n = templates.filter((card) => groupMatch && scoreServiceCard(card, terms)).length;
+        count.textContent = terms.length || serviceFilter !== 'all'
+          ? `${n} of ${templates.length} template${templates.length === 1 ? '' : 's'}`
+          : `${templates.length} template${templates.length === 1 ? '' : 's'}`;
+      }
+    }
     section.style.display = visible ? '' : 'none';
     section.classList.toggle('svc-wide', visible > 0 && (!!query || serviceFilter !== 'all'));
     if (visible) openGroups++;
   });
+  const hint = $('#svcResultHint');
+  if (hint) {
+    hint.textContent = terms.length || serviceFilter !== 'all'
+      ? `${shown} of ${total} templates match`
+      : `${total} templates · ${GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).length} categories`;
+  }
   const empty = $('#svcEmpty');
   if (empty) empty.hidden = openGroups > 0;
+
+  /* discovery: with a query, lift the categories with the strongest matches */
+  const container = $('#serviceGroups');
+  if (container) {
+    const sections = $$('.group', container);
+    const bestOf = (section) => Math.max(0, ...$$('.svc-card', section)
+      .filter((card) => card.style.display !== 'none')
+      .map((card) => scoreServiceCard(card, terms)));
+    sections.sort((a, b) => {
+      if (!terms.length) {
+        const ai = a.dataset.ord === undefined ? 999 : Number(a.dataset.ord);
+        const bi = b.dataset.ord === undefined ? 999 : Number(b.dataset.ord);
+        return ai - bi;
+      }
+      const aShown = a.style.display !== 'none';
+      const bShown = b.style.display !== 'none';
+      if (aShown !== bShown) return aShown ? -1 : 1;
+      return bestOf(b) - bestOf(a);
+    }).forEach((section) => container.appendChild(section));
+  }
 }
 
 /* ============================================================
@@ -1564,7 +2271,7 @@ function viewDocuments() {
     if (filterState.type !== 'all' && d.type !== filterState.type) return false;
     if (filterState.emp !== 'all' && d.employeeId !== filterState.emp) return false;
     if (filterState.q) {
-      const hay = [docTypeTitle(d), personLabel(d.employeeId), d.refNo, d.subject, monthLabel(d.period)].join(' ').toLowerCase();
+      const hay = [docTypeTitle(d), docPerson(d), d.refNo, d.subject, monthLabel(d.period)].join(' ').toLowerCase();
       if (!hay.includes(filterState.q.toLowerCase())) return false;
     }
     return true;
@@ -1582,7 +2289,7 @@ function viewDocuments() {
       <div class="page-actions">
         <a class="btn" href="#/guide">Guided setup</a>
         <button class="btn" data-action="batch-payslips">Batch payslips</button>
-        <button class="btn" data-action="bulk-csv">${icon('docs')} From spreadsheet</button>
+        <a class="btn" href="#/bulk">${icon('docs')} Create in bulk</a>
         <button class="btn primary" data-action="new-menu">New document</button>
       </div>
     </header>
@@ -1607,6 +2314,7 @@ function viewDocuments() {
         <button class="btn mini" data-action="bulk-print" ${selectedIds.size ? '' : 'disabled'}>Print → one PDF</button>
         <button class="btn mini" data-action="bulk-pdf-studio" ${selectedIds.size ? '' : 'disabled'}>PDF studio</button>
         <button class="btn mini" data-action="bulk-zip" ${selectedIds.size ? '' : 'disabled'}>Download ZIP</button>
+        <button class="btn mini" data-action="bulk-edit" ${selectedIds.size ? '' : 'disabled'}>Batch edit</button>
         <button class="btn mini danger" data-action="bulk-delete" ${selectedIds.size ? '' : 'disabled'}>Delete</button>
       </div>
     </div>
@@ -1617,12 +2325,12 @@ function viewDocuments() {
       </div>
       ${rows.length ? rows.map((d) => `
         <div class="lib-row ${selectedIds.has(d.id) ? 'sel' : ''}">
-          <span><input type="checkbox" data-select="${d.id}" aria-label="Select ${esc(docTypeTitle(d))} for ${esc(personLabel(d.employeeId))}" ${selectedIds.has(d.id) ? 'checked' : ''} /></span>
+          <span><input type="checkbox" data-select="${d.id}" aria-label="Select ${esc(docTypeTitle(d))} for ${esc(docPerson(d))}" ${selectedIds.has(d.id) ? 'checked' : ''} /></span>
           <span class="lib-doc">
             <a href="#/doc/${d.id}"><b>${esc(docTypeTitle(d))}</b></a>
             <small>${esc(d.subject || typeDef(d.type).label)}</small>
           </span>
-          <span>${esc(personLabel(d.employeeId))}</span>
+          <span>${esc(docPerson(d))}</span>
           <span class="mono">${esc(d.refNo || '—')}</span>
           <span>${esc(fmtDate(d.date, 'short'))}</span>
           <span class="lib-actions">
@@ -1795,12 +2503,22 @@ function autofillDoc(doc) {
 }
 
 const SIDE_TABS = [
+  ['form', 'Form', 'sliders'],
   ['docs', 'Docs', 'docs'],
   ['people', 'People', 'people'],
   ['stamp', 'Stamp', 'stamp'],
   ['sign', 'Sign', 'signature'],
   ['notes', 'Notes', 'comment'],
 ];
+
+function sideRailHtml() {
+  return SIDE_TABS.map(([key, label, ico]) => `
+    <button class="side-tab ${sideTab === key ? 'on' : ''}" type="button" role="tab"
+      aria-selected="${sideTab === key}" data-action="side-tab" data-tab="${key}" title="${esc(label)}">
+      <span class="side-tab-ico">${icon(ico)}</span>
+      <span class="side-tab-label">${esc(label)}</span>
+    </button>`).join('');
+}
 
 function activeStamp() {
   return (ws.stamps || []).find((s) => s.id === ws.activeStampId) || null;
@@ -1826,7 +2544,7 @@ function sideDocs(doc) {
         ${sameType.map((d) => `<li class="${d.id === doc.id ? 'active' : ''}" data-open="${d.id}">
           <div>
             <div class="d-name">${esc(d.type === 'payslip' ? monthLabel(d.period) : (d.subject || t.label))}</div>
-            <div class="d-meta">${esc(personLabel(d.employeeId))}${d.refNo ? ' · ' + esc(d.refNo) : ''}</div>
+            <div class="d-meta">${esc(docPerson(d))}${d.refNo ? ' · ' + esc(d.refNo) : ''}</div>
           </div>
           <div class="d-date">${esc(d.type === 'payslip' ? d.period.slice(5) : fmtDate(d.date, 'short').slice(0, 5))}</div>
         </li>`).join('')}
@@ -1838,6 +2556,20 @@ function sideDocs(doc) {
 
 function sidePeople(doc) {
   const person = personOf(doc);
+  if (doc.employeeData && Object.keys(doc.employeeData).length) {
+    return `<div class="panel open-static">
+      <div class="panel-title">Issued to <span class="pill">Batch record</span></div>
+      <div class="side-batch-fields">
+        <label class="field side-field"><span>Full name</span><input data-path="doc.employeeData.name" value="${esc(person.name || '')}" /></label>
+        <label class="field side-field"><span>Designation / role</span><input data-path="doc.employeeData.designation" value="${esc(person.designation || '')}" /></label>
+        <label class="field side-field"><span>Code / roll no.</span><input data-path="doc.employeeData.code" value="${esc(person.code || '')}" /></label>
+        <label class="field side-field"><span>Department</span><input data-path="doc.employeeData.department" value="${esc(person.department || '')}" /></label>
+        <label class="field side-field"><span>Email</span><input type="email" data-path="doc.employeeData.email" value="${esc(person.email || '')}" /></label>
+      </div>
+      <p class="hint side-batch-note">These details came from your spreadsheet. Edits here apply to this copy only.</p>
+      <a class="btn ghost block-btn" href="#/bulk">Create another batch →</a>
+    </div>`;
+  }
   return `
     <div class="panel open-static">
       <div class="panel-title">Issued to <span class="pill">${ws.team.length}</span></div>
@@ -1901,20 +2633,8 @@ function sideStamp(doc) {
     </div>`;
 }
 
-function viewWorkspace(doc) {
-  const t = typeDef(doc.type);
-  const sameType = allDocs().filter((d) => d.type === doc.type);
+function sidebarHtml(doc) {
   return `
-  <div class="doc-page">
-  <div class="layout">
-    <aside class="sidebar">
-      <div class="side-tabs" role="tablist" aria-label="Editor sidebar">
-        ${SIDE_TABS.map(([key, label, ico]) => `
-          <button class="side-tab ${sideTab === key ? 'on' : ''}" type="button" role="tab"
-            aria-selected="${sideTab === key}" data-action="side-tab" data-tab="${key}" title="${esc(label)}">
-            ${icon(ico)}<span>${esc(label)}</span>
-          </button>`).join('')}
-      </div>
       <div class="side-view">
         ${sideTab === 'people' ? sidePeople(doc)
           : sideTab === 'stamp' ? sideStamp(doc)
@@ -1925,14 +2645,25 @@ function viewWorkspace(doc) {
       <div class="panel open-static side-checks">
         <div class="panel-title">Checks</div>
         <div id="issueList"></div>
-      </div>
-    </aside>
+      </div>`;
+}
 
-    <section class="editor" id="editor">
+function viewWorkspace(doc) {
+  const t = typeDef(doc.type);
+  const sameType = allDocs().filter((d) => d.type === doc.type);
+  const formView = sideTab === 'form';
+  return `
+  <div class="doc-page">
+  <div class="layout" data-panel="${formView ? 'form' : 'side'}">
+    <aside class="side-rail" role="tablist" aria-label="Editor options">${sideRailHtml()}</aside>
+    <aside class="sidebar" ${formView ? 'hidden' : ''}>${sidebarHtml(doc)}</aside>
+
+    <section class="editor" id="editor" ${formView ? '' : 'hidden'}>
       ${editorHtml(doc)}
     </section>
 
     <section class="preview-wrap">
+      <div class="team-live" id="teamLive" hidden></div>
       <div class="preview-head">
         <h2>Preview</h2>
         <div class="preview-tools">
@@ -1953,6 +2684,15 @@ function viewWorkspace(doc) {
         </div>
       </div>
       <div class="preview" id="preview"></div>
+      <img class="stamp-ghost" id="stampGhost" alt="" hidden />
+      <div class="stamp-edit-bar" id="stampEditBar" hidden>
+        <span class="seb-title">${icon('stamp')}<b class="seb-name">Stamp</b></span>
+        <button type="button" data-action="stamp-sel-size" data-dir="-1" title="Make smaller" aria-label="Make smaller">−</button>
+        <button type="button" data-action="stamp-sel-size" data-dir="1" title="Make larger" aria-label="Make larger">+</button>
+        <button type="button" data-action="stamp-sel-rotate" data-dir="-1" title="Rotate left" aria-label="Rotate left">⟲</button>
+        <button type="button" data-action="stamp-sel-rotate" data-dir="1" title="Rotate right" aria-label="Rotate right">⟳</button>
+        <button type="button" data-action="stamp-sel-remove" title="Remove stamp" aria-label="Remove stamp">✕</button>
+      </div>
       <div class="zoom-pill" role="group" aria-label="Preview zoom">
         <button type="button" class="zp-btn" data-action="zoom-out" aria-label="Zoom out" title="Zoom out (Ctrl −)">−</button>
         <button type="button" class="zp-val" id="zoomValue" data-action="zoom-reset" title="Fit to width (Ctrl 0)">100%</button>
@@ -1986,10 +2726,10 @@ function docTilesHtml(doc) {
         ${icon('plus')}<b>New</b><small>${esc(typeDef(doc.type).label)}</small>
       </a>
       ${list.map((d) => `
-        <a class="doc-tile ${d.id === doc.id ? 'is-on' : ''}" href="#/doc/${d.id}" role="listitem" title="${esc(docTypeTitle(d))} — ${esc(personLabel(d.employeeId))}">
+        <a class="doc-tile ${d.id === doc.id ? 'is-on' : ''}" href="#/doc/${d.id}" role="listitem" title="${esc(docTypeTitle(d))} — ${esc(docPerson(d))}">
           <span class="dt-thumb">${mockDocHtml(d)}</span>
           <b>${esc(docTypeTitle(d))}</b>
-          <small>${esc(personLabel(d.employeeId))}</small>
+          <small>${esc(docPerson(d))}</small>
           <span class="dt-paper">${esc(PAPERS[docPaper(d)].short)}</span>
         </a>`).join('')}
     </div>
@@ -2001,7 +2741,8 @@ function mockDocHtml(doc) {
   const t = typeDef(doc.type);
   const p = PAPERS[docPaper(doc)] || PAPERS.a4;
   const height = Math.round(120 * (p.mm[1] / p.mm[0]));
-  const accent = ws.brand.accent || '#c2683f';
+  const TONE_HEX = { ink: '#1f2937', teal: '#0f766e', plum: '#6d28d9', forest: '#166534', amber: '#b45309' };
+  const accent = (doc.templateOpts && TONE_HEX[doc.templateOpts.tone]) || ws.brand.accent || '#c2683f';
   const name = String(personOf(doc).name || '').split(' ')[0];
   const line = (w) => `<i style="width:${w}%"></i>`;
   const body = doc.type === 'payslip'
@@ -2011,7 +2752,7 @@ function mockDocHtml(doc) {
       : t.layout === 'certificate' || t.layout === 'degree'
         ? `<span class="md-cert"><b></b><em>${esc(name || 'Name')}</em>${line(72)}${line(56)}</span>`
         : `<span class="md-lines">${line(94)}${line(88)}${line(96)}${line(70)}${line(92)}${line(44)}</span>`;
-  return `<span class="mock-doc" aria-hidden="true" style="--md-accent:${esc(accent)};height:${height}px">
+  return `<span class="mock-doc md-${esc(t.layout)} tpl-${esc(doc.template || 'classic')}${doc.templateOpts && doc.templateOpts.density === 'compact' ? ' tpl-dense' : ''}" aria-hidden="true" style="--md-accent:${esc(accent)};height:${height}px">
       <span class="md-head"><b class="md-logo">${esc((ws.brand.shortName || ws.brand.name || 'Q').slice(0, 1).toUpperCase())}</b><span class="md-org"><i></i><i></i></span></span>
       <span class="md-rule"></span>
       <b class="md-title">${esc(docTypeTitle(doc))}</b>
@@ -2042,9 +2783,9 @@ function docSwitcherHtml(doc) {
         <b>New</b><small>${esc(typeDef(doc.type).label)}</small>
       </a>
       ${list.map((d) => `
-        <a class="sw-doc ${d.id === doc.id ? 'is-on' : ''}" href="#/doc/${d.id}" role="listitem" data-sw-doc data-hay="${esc([docTypeTitle(d), personLabel(d.employeeId), d.refNo, d.type].join(' ').toLowerCase())}">
+        <a class="sw-doc ${d.id === doc.id ? 'is-on' : ''}" href="#/doc/${d.id}" role="listitem" data-sw-doc data-hay="${esc([docTypeTitle(d), docPerson(d), d.refNo, d.type].join(' ').toLowerCase())}">
           <span class="sw-thumb">${mockDocHtml(d)}</span>
-          <span class="sw-meta"><b>${esc(docTypeTitle(d))}</b><small>${esc(personLabel(d.employeeId))}</small><i>${esc(PAPERS[docPaper(d)].short)}${d.refNo ? ' · ' + esc(d.refNo) : ''}</i></span>
+          <span class="sw-meta"><b>${esc(docTypeTitle(d))}</b><small>${esc(docPerson(d))}</small><i>${esc(PAPERS[docPaper(d)].short)}${d.refNo ? ' · ' + esc(d.refNo) : ''}</i></span>
         </a>`).join('') || '<p class="hint">No documents yet.</p>'}
     </div>
     <footer class="sw-foot">
@@ -2058,6 +2799,7 @@ function openDocSwitcher() {
   const doc = activeDoc();
   const host = $('#switcherHost');
   if (!doc || !host) return;
+  clearTimeout(switcherCloseTimer);
   closeDrawer();
   host.innerHTML = docSwitcherHtml(doc);
   document.body.classList.add('switcher-open');
@@ -2067,8 +2809,17 @@ function openDocSwitcher() {
 
 function closeDocSwitcher() {
   const host = $('#switcherHost');
-  if (host) host.innerHTML = '';
-  document.body.classList.remove('switcher-open');
+  if (!host) { document.body.classList.remove('switcher-open'); return; }
+  clearTimeout(switcherCloseTimer);
+  const panel = host.querySelector('.doc-switcher');
+  if (!panel) { host.innerHTML = ''; document.body.classList.remove('switcher-open'); return; }
+  panel.classList.add('is-closing');
+  const scrim = host.querySelector('.switcher-scrim');
+  if (scrim) scrim.classList.add('is-closing');
+  switcherCloseTimer = setTimeout(() => {
+    host.innerHTML = '';
+    document.body.classList.remove('switcher-open');
+  }, 190);
 }
 
 function filterSwitcherDocs(q) {
@@ -2090,11 +2841,14 @@ function editorHtml(doc) {
         <p>${esc(t.desc)}</p>
       </div>
       <div class="editor-actions">
+        <button class="btn mini hist-btn" id="undoBtn" type="button" data-action="undo" title="Undo (Ctrl+Z)" aria-label="Undo" ${canHistory('undo') ? '' : 'disabled'}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        <button class="btn mini hist-btn" id="redoBtn" type="button" data-action="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" ${canHistory('redo') ? '' : 'disabled'}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
         <button class="btn mini" data-action="autofill-doc" title="Fill empty fields from the roster and brand">${icon('sparkle')} <span>Autofill</span></button>
         <button class="btn mini" data-action="drawer" data-tab="people" title="People">${icon('people')} <span>People</span></button>
         <button class="btn mini" data-action="drawer" data-tab="documents" title="Documents">${icon('docs')} <span>Documents</span></button>
         <button class="btn mini" data-action="drawer" data-tab="brand" title="Branding">${icon('brand')} <span>Branding</span></button>
         <button class="btn mini" data-action="drawer" data-tab="stamp" title="Stamps">${icon('stamp')} <span>Stamp</span></button>
+        <button class="btn mini only-mobile" data-action="jump-preview" title="Jump to the preview">${icon('doc')} <span>Preview</span></button>
         <button class="btn mini" data-action="dup-doc" data-id="${doc.id}" title="Duplicate this document">${icon('copy')}</button>
         <button class="btn mini danger" data-action="del-doc" data-id="${doc.id}" title="Delete this document">${icon('trash')}</button>
       </div>
@@ -2126,14 +2880,10 @@ function editorHtml(doc) {
         <label class="field"><span>Paper format</span>
           <select data-path="doc.paper" data-rerender="1">${paperOptions(docPaper(doc))}</select>
         </label>
-        ${doc.type === 'payslip' ? `<label class="field"><span>Layout</span>
-          <select data-path="doc.template" data-rerender="1">
-            ${Object.entries(PAYSLIP_TEMPLATES).map(([k, v]) => `<option value="${k}" ${doc.template === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
-          </select>
-        </label>` : `<div class="field"><span>Paper default</span><input readonly value="${doc.type === 'marksheet' ? 'A5 — marksheets print on half a sheet' : 'A4 — the studio default'}" /></div>`}
       </div>
-    `, { icon: 'doc', note: 'Who it is for, when it is issued and the sheet it prints on.' })}
+    `, { icon: 'doc', note: 'Who it is for, when it is issued and the sheet it prints on.', key: 'document' })}
 
+    ${designCard(doc)}
     ${typeCards(doc, layout)}
     ${fillableFieldsCard(doc)}
     ${annexureEditor(doc)}
@@ -2144,14 +2894,51 @@ function editorHtml(doc) {
 }
 
 function edCard(title, body, opts = {}) {
+  const key = opts.key || String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const collapsed = collapsedCards.has(key);
   return `
-  <section class="ed-card">
+  <section class="ed-card${collapsed ? ' collapsed' : ''}" data-card="${esc(key)}">
     <div class="ed-card-head">
-      <h3>${opts.icon ? icon(opts.icon) : ''}${esc(title)}</h3>
-      ${opts.note ? `<p>${esc(opts.note)}</p>` : ''}
+      <button class="ed-card-toggle" type="button" data-action="ed-collapse" aria-expanded="${collapsed ? 'false' : 'true'}" title="${collapsed ? 'Expand' : 'Collapse'} this section">
+        <span class="ed-card-title">${opts.icon ? icon(opts.icon) : ''}<h3>${esc(title)}</h3></span>
+        ${opts.note ? `<p>${esc(opts.note)}</p>` : ''}
+        <span class="ed-card-chev" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </button>
     </div>
-    ${body}
+    <div class="ed-card-body"><div class="ed-card-inner">${body}</div></div>
   </section>`;
+}
+
+/* design picker: every template for this layout, with accent and density choices */
+function designCard(doc) {
+  const tpls = templatesFor(doc.type);
+  const keys = Object.keys(tpls);
+  const current = tpls[doc.template] ? doc.template : keys[0];
+  const opts = doc.templateOpts || {};
+  const tones = [['', 'Brand'], ['ink', 'Ink'], ['teal', 'Teal'], ['plum', 'Plum'], ['forest', 'Forest'], ['amber', 'Amber']];
+  return edCard('Design', `
+    <div class="tpl-rail" role="radiogroup" aria-label="Document design">
+      ${keys.map((k) => `<button type="button" class="tpl-card${k === current ? ' on' : ''}" data-action="set-template" data-template="${esc(k)}" role="radio" aria-checked="${k === current}">
+        <span class="tpl-thumb">${mockDocHtml({ ...doc, template: k })}</span>
+        <b>${esc(tpls[k].label)}</b>
+      </button>`).join('')}
+    </div>
+    <div class="tpl-options">
+      <div class="tpl-opt-row">
+        <span class="tpl-opt-label">Accent</span>
+        <div class="tpl-swatches" role="radiogroup" aria-label="Accent colour">
+          ${tones.map(([v, l]) => `<button type="button" class="tpl-swatch sw-${v || 'brand'}${(opts.tone || '') === v ? ' on' : ''}" data-action="set-doc-style" data-key="tone" data-value="${v}" title="${l}" aria-label="${l} accent" aria-checked="${(opts.tone || '') === v}" role="radio"></button>`).join('')}
+        </div>
+      </div>
+      <div class="tpl-opt-row">
+        <span class="tpl-opt-label">Density</span>
+        <div class="seg-mini" role="radiogroup" aria-label="Layout density">
+          <button type="button" class="${(opts.density || '') === '' ? 'on' : ''}" data-action="set-doc-style" data-key="density" data-value="" aria-checked="${(opts.density || '') === ''}" role="radio">Roomy</button>
+          <button type="button" class="${opts.density === 'compact' ? 'on' : ''}" data-action="set-doc-style" data-key="density" data-value="compact" aria-checked="${opts.density === 'compact'}" role="radio">Compact</button>
+        </div>
+      </div>
+    </div>
+  `, { icon: 'brand', note: 'Pick a layout, accent colour and density. The preview updates as you choose.', key: 'design' });
 }
 
 /* the cards a document type actually needs */
@@ -2217,7 +3004,8 @@ function payslipCards(doc) {
     <label class="field"><span>Footer note (optional)</span>
       <input data-path="doc.note" value="${esc(doc.note || '')}" placeholder="${esc(ws.brand.footerNote || 'Computer generated payslip…')}" />
     </label>
-  `, { icon: 'rupee', note: 'Totals update as you type.' });
+  `, { icon: 'rupee', note: 'Totals update as you type.' })
+  + edCard('Payment & authorisation', fieldEditor(doc), { icon: 'check', note: 'How and when the salary was paid; printed beside the authorised signature.' });
 }
 
 /* ---------------- editor drawer: people, documents, branding ---------------- */
@@ -2289,9 +3077,9 @@ function drawerDocuments(doc) {
     </label>
     <div class="drawer-list" id="drawerDocList">
       ${list.map((d) => `
-        <a class="drawer-row ${d.id === doc.id ? 'is-on' : ''}" href="#/doc/${d.id}" data-drawer-doc data-hay="${esc([docTypeTitle(d), personLabel(d.employeeId), d.refNo].join(' ').toLowerCase())}">
+        <a class="drawer-row ${d.id === doc.id ? 'is-on' : ''}" href="#/doc/${d.id}" data-drawer-doc data-hay="${esc([docTypeTitle(d), docPerson(d), d.refNo].join(' ').toLowerCase())}">
           <span class="dr-ico">${typeIcon(d.type)}</span>
-          <span class="dr-copy"><b>${esc(docTypeTitle(d))}</b><small>${esc(personLabel(d.employeeId))}${d.refNo ? ' · ' + esc(d.refNo) : ''}</small></span>
+          <span class="dr-copy"><b>${esc(docTypeTitle(d))}</b><small>${esc(docPerson(d))}${d.refNo ? ' · ' + esc(d.refNo) : ''}</small></span>
           <span class="dt-paper">${esc(PAPERS[docPaper(d)].short)}</span>
         </a>`).join('') || '<p class="hint">No documents yet.</p>'}
     </div>
@@ -2335,6 +3123,15 @@ function drawerBrand(doc) {
 }
 
 /* ---------------- stamps ---------------- */
+const STAMP_PRESETS = [
+  { center: 'APPROVED', ink: '#15803d' },
+  { center: 'PAID', ink: '#1d4ed8' },
+  { center: 'RECEIVED', ink: '#1d4ed8' },
+  { center: 'DRAFT', ink: '#64748b' },
+  { center: 'CONFIDENTIAL', ink: '#b91c1c' },
+  { center: 'CANCELLED', ink: '#b91c1c' },
+];
+
 function defaultStampDraft() {
   return {
     top: String(ws.brand.name || 'OFFICIAL SEAL').toUpperCase(),
@@ -2450,7 +3247,8 @@ function drawStamp(canvas, opts = {}) {
 
 function stampDataUrl(opts) {
   const canvas = document.createElement('canvas');
-  drawStamp(canvas, opts);
+  /* the date is printed by the sheet on the day the stamp is placed */
+  drawStamp(canvas, { ...opts, date: false });
   return canvas.toDataURL('image/png');
 }
 
@@ -2494,6 +3292,7 @@ function ensureStarterStamp() {
     const draft = defaultStampDraft();
     const stamp = {
       id: uid('stamp'), name: 'Official seal', dataUrl: stampDataUrl(draft), kind: 'made',
+      shape: draft.shape, ink: draft.ink, dateOn: !!draft.date,
       createdAt: new Date().toISOString(),
     };
     ws.stamps.push(stamp);
@@ -2538,7 +3337,7 @@ function importStampImage() {
           id: uid('stamp'),
           name: String(file.name || 'Imported stamp').replace(/\.[a-z0-9]+$/i, '').slice(0, 40) || 'Imported stamp',
           dataUrl: canvas.toDataURL('image/png'),
-          kind: 'image',
+          kind: 'image', shape: 'rect', ink: '', dateOn: false,
           createdAt: new Date().toISOString(),
         });
         setStampMode(true);
@@ -2559,7 +3358,7 @@ function createStampFromDraft() {
     id: uid('stamp'),
     name: (String(draft.center || 'Stamp').trim() || 'Stamp') + ' seal',
     dataUrl: stampDataUrl(draft),
-    kind: 'made',
+    kind: 'made', shape: draft.shape, ink: draft.ink, dateOn: !!draft.date,
     createdAt: new Date().toISOString(),
   };
   addStamp(stamp);
@@ -2590,6 +3389,10 @@ function setStampMode(on) {
   }
   stampMode = !!on;
   document.body.classList.toggle('stamping', stampMode);
+  if (!stampMode) {
+    const ghost = $('#stampGhost');
+    if (ghost) ghost.hidden = true;
+  }
   const chip = $('#stampChip');
   if (chip) chip.hidden = !stampMode;
   $$('[data-action="stamp-mode-toggle"]').forEach((btn) => {
@@ -2608,6 +3411,7 @@ function setStampMode(on) {
 function removeStampPlacement(id) {
   const doc = activeDoc();
   if (!doc) return;
+  if (stampSel === id) stampSel = '';
   doc.stamps = (doc.stamps || []).filter((p) => p.id !== id);
   scheduleSave();
   render();
@@ -2616,10 +3420,93 @@ function removeStampPlacement(id) {
 function clearStampPlacements() {
   const doc = activeDoc();
   if (!doc || !(doc.stamps || []).length) return;
+  stampSel = '';
   doc.stamps = [];
   scheduleSave();
   render();
   toast('All stamps removed from this document.');
+}
+
+/* ---------------- moving a placed stamp ---------------- */
+let stampSel = '';
+
+function selectedStampPlacement() {
+  const doc = activeDoc();
+  return doc && stampSel ? (doc.stamps || []).find((p) => p.id === stampSel) : null;
+}
+
+function applyStampPlacementStyle(p) {
+  $$(`#preview .stamp-mark[data-placement="${p.id}"]`).forEach((m) => {
+    m.style.left = p.x + '%';
+    m.style.top = p.y + '%';
+    m.style.width = p.w + '%';
+    m.style.setProperty('--rot', (+p.rot || 0) + 'deg');
+  });
+}
+
+function paintStampEditBar() {
+  const bar = $('#stampEditBar');
+  if (!bar) return;
+  const p = selectedStampPlacement();
+  if (!p) stampSel = '';
+  bar.hidden = !p;
+  $$('#preview .stamp-mark[data-placement]').forEach((m) => m.classList.toggle('is-picked', !!p && m.dataset.placement === p.id));
+  if (!p) return;
+  const name = bar.querySelector('.seb-name');
+  if (name) name.textContent = (stampById(p.stampId) || {}).name || 'Stamp';
+}
+
+function startStampDrag(e) {
+  if (parseRoute().view !== 'doc' || stampMode || signMode) return;
+  if (e.button !== undefined && e.button !== 0) return;
+  const mark = e.target.closest && e.target.closest('#preview .stamp-mark[data-placement]');
+  if (!mark) return;
+  const doc = activeDoc();
+  const placement = doc && (doc.stamps || []).find((p) => p.id === mark.dataset.placement);
+  if (!placement) return;
+  const slip = mark.closest('.slip');
+  if (!slip) return;
+  const rect = slip.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  e.preventDefault();
+  stampSel = placement.id;
+  paintStampEditBar();
+  const grabDx = (+placement.x || 50) - ((e.clientX - rect.left) / rect.width) * 100;
+  const grabDy = (+placement.y || 50) - ((e.clientY - rect.top) / rect.height) * 100;
+  const left = rect.left;
+  const top = rect.top;
+  const width = rect.width;
+  const height = rect.height;
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let moved = false;
+  const move = (ev) => {
+    if (Math.abs(ev.clientX - startX) > 2 || Math.abs(ev.clientY - startY) > 2) moved = true;
+    placement.x = Math.round(clamp(((ev.clientX - left) / width) * 100 + grabDx, 2, 98) * 10) / 10;
+    placement.y = Math.round(clamp(((ev.clientY - top) / height) * 100 + grabDy, 1, 99) * 10) / 10;
+    applyStampPlacementStyle(placement);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    document.body.classList.remove('dragging-stamp');
+    if (!moved) return;
+    const pages = $$('#preview .page-wrap').length || 1;
+    const paged = $('#preview .paged');
+    const zoom = (previewZoom || 1) * (parseFloat(paged && paged.style.getPropertyValue('--slip-zoom')) || 1);
+    const pageH = parseFloat(paged && paged.style.getPropertyValue('--page-h')) || 1123;
+    const articlePx = (placement.y / 100) * (height / Math.max(0.1, zoom));
+    placement.page = Math.min(pages - 1, Math.max(0, Math.floor(articlePx / pageH)));
+    scheduleSave();
+    refreshStampPanels();
+    paintStampEditBar();
+    toast('Stamp moved.');
+  };
+  document.body.classList.add('dragging-stamp');
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 function placeStampOnPage(page, clientX, clientY) {
@@ -2671,15 +3558,24 @@ function stampPlacementInPreview(stamp, placement, page) {
       slip.appendChild(layer);
     }
     const mark = document.createElement('span');
-    mark.className = 'stamp-mark' + (slip === page.querySelector('.slip') ? ' stamp-drop' : '');
+    mark.className = `stamp-mark is-${stamp.shape === 'rect' ? 'rect' : 'round'}` + (slip === page.querySelector('.slip') ? ' stamp-drop' : '');
+    mark.dataset.placement = placement.id;
     mark.style.left = placement.x + '%';
     mark.style.top = placement.y + '%';
     mark.style.width = placement.w + '%';
     mark.style.setProperty('--rot', placement.rot + 'deg');
+    mark.style.setProperty('--ink', stamp.ink || '#1d4ed8');
     const img = document.createElement('img');
     img.src = stamp.dataUrl;
     img.alt = '';
+    img.draggable = false;
     mark.append(img);
+    if (stamp.dateOn) {
+      const dateEl = document.createElement('b');
+      dateEl.className = 'stamp-date';
+      dateEl.textContent = stampPrintDate(activeDoc() || {});
+      mark.append(dateEl);
+    }
     const ripple = document.createElement('i');
     ripple.className = 'stamp-ripple';
     mark.append(ripple);
@@ -2736,6 +3632,9 @@ function drawerStamp(doc) {
     </div>
     <div class="drawer-card">
       <p class="drawer-h">Create a stamp</p>
+      <div class="stamp-presets" role="group" aria-label="Quick stamp wording">
+        ${STAMP_PRESETS.map((p) => `<button type="button" class="stamp-preset" data-action="stamp-preset" data-center="${esc(p.center)}" data-ink="${esc(p.ink)}">${esc(p.center)}</button>`).join('')}
+      </div>
       <div class="stamp-maker grid2">
         <label class="field span2"><span>Top text</span><input data-stamp-field="top" value="${esc(draft.top)}" maxlength="40" /></label>
         <label class="field span2"><span>Centre text</span><input data-stamp-field="center" value="${esc(draft.center)}" maxlength="18" /></label>
@@ -2772,6 +3671,7 @@ function drawerStamp(doc) {
 }
 
 function openDrawer(tab) {
+  clearTimeout(drawerCloseTimer);
   drawerTab = DRAWER_TABS[tab] ? tab : 'people';
   const host = $('#drawerHost');
   const doc = activeDoc();
@@ -2784,7 +3684,14 @@ function openDrawer(tab) {
 function closeDrawer() {
   drawerTab = '';
   const host = $('#drawerHost');
-  if (host) host.innerHTML = '';
+  if (!host) return;
+  clearTimeout(drawerCloseTimer);
+  const panel = host.querySelector('.doc-drawer');
+  if (!panel) { host.innerHTML = ''; return; }
+  panel.classList.add('is-closing');
+  const scrim = host.querySelector('.drawer-scrim');
+  if (scrim) scrim.classList.add('is-closing');
+  drawerCloseTimer = setTimeout(() => { if (!drawerTab) host.innerHTML = ''; }, 210);
 }
 
 function filterDrawerDocs(q) {
@@ -2836,9 +3743,17 @@ function documentTextEditor(doc) {
     <label class="field"><span>Title / subject</span>
       <input data-path="doc.subject" value="${esc(doc.subject)}" placeholder="${esc(typeDef(doc.type).label)}" />
     </label>
-    <label class="field"><span>Body</span>
+    <div class="field"><span>Body</span>
+      <div class="fmt-bar" role="group" aria-label="Text formatting">
+        <button class="btn mini ghost" type="button" data-action="fmt-bold" title="Bold"><b>B</b></button>
+        <button class="btn mini ghost" type="button" data-action="fmt-italic" title="Italic"><i>I</i></button>
+        <button class="btn mini ghost" type="button" data-action="fmt-underline" title="Underline"><u>U</u></button>
+        <button class="btn mini ghost" type="button" data-action="fmt-bullets" title="Bulleted list">• List</button>
+        <button class="btn mini ghost" type="button" data-action="fmt-numbered" title="Numbered list">1. List</button>
+      </div>
       <textarea rows="12" data-path="doc.body" data-cursor="1" spellcheck="true">${esc(doc.body || '')}</textarea>
-    </label>
+    </div>
+    <p class="hint">Formatting: <b>**bold**</b>, <i>*italic*</i>, <u>__underline__</u>, and lines starting with <b>- </b> or <b>1. </b> become lists.</p>
     <details class="tokens">
       <summary>Insert a field value</summary>
       <div class="token-chips">
@@ -2888,6 +3803,48 @@ function annexureEditor(doc) {
   </details>`;
 }
 
+function applyBodyFormat(action) {
+  const ta = $('textarea[data-path="doc.body"]');
+  const doc = activeDoc();
+  if (!ta || !doc) return;
+  const value = ta.value;
+  const start = ta.selectionStart ?? value.length;
+  const end = ta.selectionEnd ?? value.length;
+  const selected = value.slice(start, end);
+  let next = value;
+  let caret = end;
+  const wrap = (mark) => {
+    if (selected) {
+      next = value.slice(0, start) + mark + selected + mark + value.slice(end);
+      caret = start + mark.length + selected.length + mark.length;
+    } else {
+      next = value.slice(0, start) + mark + mark + value.slice(end);
+      caret = start + mark.length;
+    }
+  };
+  if (action === 'fmt-bold') wrap('**');
+  else if (action === 'fmt-italic') wrap('*');
+  else if (action === 'fmt-underline') wrap('__');
+  else if (action === 'fmt-bullets' || action === 'fmt-numbered') {
+    const lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const lineEnd = selected ? end : (value.indexOf('\n', end) === -1 ? value.length : value.indexOf('\n', end));
+    const lines = value.slice(lineStart, lineEnd).split('\n');
+    const formatted = lines.map((line, i) => {
+      const bare = line.replace(/^(\s*)([-•]|\d+[.)])\s+/, '$1');
+      return action === 'fmt-bullets' ? `- ${bare}` : `${i + 1}. ${bare}`;
+    }).join('\n');
+    next = value.slice(0, lineStart) + formatted + value.slice(lineEnd);
+    caret = lineStart + formatted.length;
+  }
+  ta.value = next;
+  doc.body = next;
+  doc.updatedAt = new Date().toISOString();
+  scheduleSave();
+  refreshPreview();
+  ta.focus();
+  ta.setSelectionRange(caret, caret);
+}
+
 function metadataEditor(doc) {
   return `
   <details class="tokens">
@@ -2914,12 +3871,21 @@ function pageGeometry(paperKey) {
 }
 
 /* one measured render, then clone the sheet into paper-height windows */
-function buildPagedSheet(doc, paper, flat) {
+function buildPagedSheet(doc, paper, flat, workspace) {
   const { pageH, zoom } = pageGeometry(paper || docPaper(doc));
+  const source = workspace
+    ? {
+      ...ws,
+      ...workspace,
+      brand: workspace.brand || ws.brand,
+      team: Array.isArray(workspace.team) ? workspace.team : ws.team,
+      stamps: Array.isArray(workspace.stamps) ? workspace.stamps : (ws.stamps || []),
+    }
+    : ws;
   const stage = document.createElement('div');
   stage.className = 'export-stage';
   stage.setAttribute('aria-hidden', 'true');
-  stage.innerHTML = renderDocument(ws, { ...doc, paper: paper || docPaper(doc) });
+  stage.innerHTML = renderDocument(source, { ...doc, paper: paper || docPaper(doc) });
   document.body.appendChild(stage);
   const slip = stage.querySelector('.slip');
   if (!slip) { stage.remove(); return null; }
@@ -2929,17 +3895,42 @@ function buildPagedSheet(doc, paper, flat) {
   if (stampLayerEl) stampLayerEl.style.display = 'none';
   const top = slip.getBoundingClientRect().top;
   const total = Math.max(slip.scrollHeight, Math.round(slip.getBoundingClientRect().height));
-  const edges = [...new Set(
-    [...slip.querySelectorAll('p, tr, li, h1, h2, h3, h4, .kv, .sig, .seal, .lh, .doc-meta, .totals, .ms-table, .cert-body > *, .l-body > *')]
-      .map((n) => Math.round(n.getBoundingClientRect().bottom - top))
-      .filter((v) => v > 24)
-  )].sort((a, b) => a - b);
+  /* every block edge can end a page; long paragraphs add their line boxes so
+     a break lands between lines, never through the middle of one */
+  const edgeSet = new Set();
+  const headingBottoms = new Set();
+  const headingTops = [];
+  slip.querySelectorAll('p, tr, li, h1, h2, h3, h4, .kv, .sig, .seal, .lh, .doc-meta, .totals, .ms-table, .cert-body > *, .l-body > *').forEach((n) => {
+    const r = n.getBoundingClientRect();
+    const bottom = Math.round(r.bottom - top);
+    if (bottom > 24) edgeSet.add(bottom);
+    if (/^H[1-4]$/.test(n.tagName)) {
+      headingBottoms.add(bottom);
+      headingTops.push(Math.round(r.top - top));
+    }
+    if ((n.tagName === 'P' || n.tagName === 'LI') && r.height > 34) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      Array.from(range.getClientRects()).forEach((box) => {
+        if (box.height < 2 || box.width < 1) return;
+        const b = Math.round(box.bottom - top);
+        if (b > 24) edgeSet.add(b);
+      });
+    }
+  });
+  const edges = Array.from(edgeSet).sort((a, b) => a - b);
   const breaks = [0];
   let start = 0;
   while (start + pageH < total - 8 && breaks.length < 40) {
     const limit = start + pageH;
-    const candidates = edges.filter((e) => e > start + pageH * 0.6 && e <= limit + 1);
-    const next = candidates.length ? Math.max(...candidates) : limit;
+    const candidates = edges.filter((e) => e > start + pageH * 0.45 && e <= limit + 1);
+    let next = candidates.length ? Math.max(...candidates) : limit;
+    /* never leave a heading alone at the foot of a page */
+    if (headingBottoms.has(next)) {
+      const before = headingTops.filter((v) => v > start + pageH * 0.2 && v < next);
+      if (before.length) next = Math.max(...before);
+    }
+    if (next <= start) next = limit;
     breaks.push(Math.min(next, total));
     start = next;
   }
@@ -3011,16 +4002,25 @@ function resetPreviewZoom() {
 }
 
 /* ---------------- preview ---------------- */
+let previewTimer = 0;
+function schedulePreview(delay = 70) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => { previewTimer = 0; refreshPreview(); }, delay);
+}
+
 function refreshPreview() {
   const holder = $('#preview');
   const doc = activeDoc();
   if (!holder || !doc) return;
+  const scroll = holder.scrollTop;
   const built = buildPagedSheet(doc);
   if (built) holder.replaceChildren(built.el);
+  holder.scrollTop = scroll;
   const chip = $('#previewPageCount');
   if (chip && built) chip.textContent = `${built.count} page${built.count === 1 ? '' : 's'}`;
   if (previewZoomTouched) applyPreviewZoom(); else fitPreviewZoom();
   refreshIssues();
+  paintStampEditBar();
 }
 
 /* the branding page carries a live letterhead preview */
@@ -3116,6 +4116,7 @@ function getByPath(path) {
 function onAppInput(e) {
   const el = e.target;
   if (!el.dataset) return;
+  if (isReadOnly()) return;
 
   if (window.GuideUI && window.GuideUI.onInput(el)) return;
 
@@ -3124,6 +4125,7 @@ function onAppInput(e) {
   if (el.dataset.formValue) {
     const doc = activeDoc();
     if (!doc || !doc.form) return;
+    recordHistory('form:' + el.dataset.formValue);
     doc.form.values[el.dataset.formValue] = el.type === 'checkbox' ? (el.checked ? 'yes' : '') : el.value;
     scheduleSave();
     return;
@@ -3132,13 +4134,15 @@ function onAppInput(e) {
   if (el.dataset.path) {
     const isNum = el.dataset.num === '1' || el.type === 'number';
     const value = isNum ? num(el.value) : el.value;
-    setByPath(el.dataset.path, value);
-    if (el.dataset.path.startsWith('brand.')) {
+    const path = el.dataset.path;
+    if (path.startsWith('doc.')) recordHistory(path, path);
+    setByPath(path, value);
+    if (path.startsWith('brand.')) {
       document.documentElement.style.setProperty('--doc-accent', ws.brand.accent || '#14315c');
     }
     scheduleSave();
     if (el.dataset.rerender === '1') { setTimeout(render, 0); return; }
-    refreshPreview();
+    schedulePreview();
     refreshSums();
     refreshBrandPreview();
     return;
@@ -3151,9 +4155,10 @@ function onAppInput(e) {
     const row = arr && arr[+el.dataset.idx];
     if (!row) return;
     const k = el.dataset.k;
+    recordHistory('row:' + el.dataset.row + ':' + el.dataset.idx + ':' + k);
     row[k] = ['amount', 'max', 'obtained'].includes(k) ? num(el.value) : el.value;
     scheduleSave();
-    refreshPreview();
+    schedulePreview();
     refreshSums();
   }
 }
@@ -3163,6 +4168,12 @@ function onAppChange(e) {
 
   if (el.id === 'userRegionSelect' && window.QDCountry) { QDCountry.set(el.value); return; }
   if (el.id === 'targetRegionSelect' && window.QDCountry) { QDCountry.setTarget(el.value); return; }
+
+  if (isReadOnly()) {
+    const editing = el.id === 'tplSelect' || el.id === 'modeSelect' || el.id === 'anxInput' || el.id === 'exQuality' || el.id === 'prMargins'
+      || (el.dataset && (el.dataset.formTitle || el.dataset.formLabel || el.dataset.formType || el.dataset.path || el.dataset.stampField || el.dataset.formValue));
+    if (editing) return;
+  }
 
   if (window.GuideUI && window.GuideUI.onChange(el)) return;
 
@@ -3234,6 +4245,21 @@ function onAppChange(e) {
   }
 
   if (el.id === 'exPaper') { exportPaper = PAPERS[el.value] ? el.value : 'a4'; refreshExportPreview(); return; }
+  if (el.id === 'exQuality') {
+    exportQuality = el.value === 'high' ? 'high' : 'standard';
+    ws.prefs.output = { ...(ws.prefs.output || {}), quality: exportQuality };
+    scheduleSave();
+    refreshExportPreview();
+    return;
+  }
+  if (el.id === 'prPaper') { printPaper = PAPERS[el.value] ? el.value : 'a4'; refreshPrintPreview(); return; }
+  if (el.id === 'prMargins') {
+    printMargins = PRINT_MARGINS[el.value] ? el.value : 'normal';
+    ws.prefs.output = { ...(ws.prefs.output || {}), margins: printMargins };
+    scheduleSave();
+    refreshPrintPreview();
+    return;
+  }
   if (el.id === 'docSearch') { filterState.q = el.value; return; }
   if (el.id === 'docTypeFilter') { filterState.type = el.value; render(); return; }
   if (el.id === 'docEmpFilter') { filterState.emp = el.value; render(); return; }
@@ -3283,6 +4309,16 @@ function onAppChange(e) {
 
 /* ---------------- buttons ---------------- */
 function onAppClick(e) {
+  const popupLink = e.target.closest('[data-popup]');
+  if (popupLink) {
+    e.preventDefault();
+    if (document.querySelector('.onboard-modal')) {
+      try { localStorage.setItem(ONBOARD_KEY, new Date().toISOString()); } catch (err) { /* ignore */ }
+    }
+    openPanel(popupLink.dataset.popup);
+    return;
+  }
+
   if (signMode && e.target.closest('#preview .page')) {
     e.preventDefault();
     placeSignatureField(e.target.closest('#preview .page'), e.clientX, e.clientY);
@@ -3293,9 +4329,14 @@ function onAppClick(e) {
     placeStampOnPage(e.target.closest('#preview .page'), e.clientX, e.clientY);
     return;
   }
+  if (stampSel && e.target.closest('#preview') && !e.target.closest('.stamp-mark')) {
+    stampSel = '';
+    paintStampEditBar();
+  }
 
   const pick = e.target.closest('[data-fx-pick]');
   if (pick) {
+    if (isReadOnly()) return;
     exportEffect = pick.dataset.fxPick;
     exportDocs.forEach((d) => {
       d.effect = exportEffect;
@@ -3311,7 +4352,16 @@ function onAppClick(e) {
   if (!el) return;
   const action = el.dataset.action;
 
+  if (isReadOnly() && action) {
+    const mutating = /^(add-|apply-|assign-|auto-grade$|autofill-|batch-edit-apply$|batch-payslips$|bulk-create$|bulk-delete$|bulk-reset$|clear-image$|copy-prev$|del-|dup-doc$|fmt-|form-add-field$|form-disable$|form-enable$|form-remove-field$|form-toggle-required$|guide-create$|load-session$|new-doc$|note-delete$|notes-add$|pack-delete$|pack-form-toggle$|pack-next$|pack-toggle$|qr-toggle$|redo$|reset-workspace$|save-session$|set-doc-style$|set-template$|share-create$|share-doc$|share-revoke-doc$|share-revoke-owner$|sign-field-clear$|sign-field-remove$|sign-field-request$|sign-pad-save$|stamp-clear$|stamp-create$|stamp-delete$|stamp-import$|stamp-preset$|stamp-remove$|stamp-sel-|stamp-use$|suggest-ref$|undo$|upload-image$)/;
+    if (mutating.test(action)) {
+      if (window.toast) window.toast('This workspace is view only.', 'bad');
+      return;
+    }
+  }
+
   if (action && window.GuideUI && window.GuideUI.onAction(action, el)) return;
+  if (action && /^fmt-(bold|italic|underline|bullets|numbered)$/.test(action)) { applyBodyFormat(action); return; }
 
   if (el.dataset.open) { location.hash = '#/doc/' + el.dataset.open; return; }
 
@@ -3319,6 +4369,7 @@ function onAppClick(e) {
   if (action === 'close-modal' && el.classList.contains('modal-backdrop') && e.target !== el) return;
 
   if (el.dataset.insert !== undefined) {
+    if (isReadOnly()) return;
     const ta = $('textarea[data-path="doc.body"]');
     if (ta) {
       const token = el.dataset.insert;
@@ -3337,7 +4388,7 @@ function onAppClick(e) {
 
   if (action === 'new-doc') { location.hash = '#/new/' + el.dataset.type; return; }
   if (action === 'autofill-doc') { autofillDoc(activeDoc()); return; }
-  if (action === 'bulk-csv') { openBulkModal(); return; }
+  if (action === 'bulk-csv') { location.hash = '#/bulk'; return; }
   if (action === 'bulk-create') { createBulkDocs(el); return; }
   if (action === 'bulk-reset') { bulkState = { headers: [], rows: [], fileName: '', type: bulkState.type || 'experience' }; paintBulkModal(); return; }
   if (action === 'bulk-template') {
@@ -3405,6 +4456,13 @@ function onAppClick(e) {
     filterServices('');
     return;
   }
+  if (action === 'svc-query') {
+    const input = $('#svcSearch');
+    if (input) input.value = el.dataset.q || '';
+    filterServices(el.dataset.q || '');
+    if (input) input.focus();
+    return;
+  }
   if (action === 'new-menu') {
     /* the landing page has no document editor yet: send people to the catalogue */
     if (parseRoute().view === 'home') { location.hash = '#/services'; return; }
@@ -3418,8 +4476,44 @@ function onAppClick(e) {
   if (action === 'drawer') { openDrawer(el.dataset.tab); return; }
   if (action === 'drawer-close') { closeDrawer(); return; }
   if (action === 'side-tab') {
-    sideTab = ['people', 'stamp', 'sign', 'notes'].includes(el.dataset.tab) ? el.dataset.tab : 'docs';
-    render();
+    const tab = el.dataset.tab;
+    sideTab = SIDE_TABS.some(([key]) => key === tab) ? tab : 'form';
+    const doc = activeDoc();
+    const layout = $('.layout');
+    const bar = $('.layout > .sidebar');
+    const editor = $('.layout > .editor');
+    const formView = sideTab === 'form';
+    if (doc && bar && layout && editor) {
+      bar.innerHTML = sidebarHtml(doc);
+      bar.hidden = formView;
+      editor.hidden = !formView;
+      layout.dataset.panel = formView ? 'form' : 'side';
+      $$('.side-rail .side-tab').forEach((btn) => {
+        const on = btn.dataset.tab === sideTab;
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      refreshIssues();
+    } else {
+      render();
+    }
+    return;
+  }
+  if (action === 'jump-preview') {
+    const preview = $('.preview-wrap');
+    if (preview) preview.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (action === 'ed-collapse') {
+    const card = el.closest('.ed-card');
+    if (!card) return;
+    const key = card.dataset.card || '';
+    const next = !card.classList.contains('collapsed');
+    card.classList.toggle('collapsed', next);
+    el.setAttribute('aria-expanded', next ? 'false' : 'true');
+    if (key) {
+      if (next) collapsedCards.add(key); else collapsedCards.delete(key);
+    }
     return;
   }
   if (action === 'stamp-use') { useStamp(el.dataset.id); return; }
@@ -3429,6 +4523,42 @@ function onAppClick(e) {
   if (action === 'stamp-mode-toggle') { setStampMode(!stampMode); return; }
   if (action === 'sign-toggle') { setSignMode(!signMode); return; }
   if (action === 'stamp-remove') { removeStampPlacement(el.dataset.id); return; }
+  if (action === 'stamp-preset') {
+    const center = el.dataset.center || 'APPROVED';
+    const ink = el.dataset.ink || '#1d4ed8';
+    stampDraft = { ...stampDraftNow(), center, ink };
+    const form = $('.stamp-maker');
+    if (form) {
+      const c = form.querySelector('[data-stamp-field="center"]');
+      if (c) c.value = center;
+      $$('[data-stamp-field="ink"]', form).forEach((i) => { i.value = ink; });
+    }
+    paintStampDraft();
+    return;
+  }
+  if (action === 'stamp-sel-size') {
+    const p = selectedStampPlacement();
+    if (!p) return;
+    p.w = clamp(+(p.w || 24) + (el.dataset.dir === '1' ? 4 : -4), 6, 80);
+    applyStampPlacementStyle(p);
+    scheduleSave();
+    return;
+  }
+  if (action === 'stamp-sel-rotate') {
+    const p = selectedStampPlacement();
+    if (!p) return;
+    p.rot = Math.round(clamp((+p.rot || 0) + (el.dataset.dir === '1' ? 5 : -5), -180, 180));
+    applyStampPlacementStyle(p);
+    scheduleSave();
+    return;
+  }
+  if (action === 'stamp-sel-remove') {
+    const p = selectedStampPlacement();
+    if (!p) return;
+    stampSel = '';
+    removeStampPlacement(p.id);
+    return;
+  }
   if (action === 'stamp-clear') {
     if (confirm('Remove every stamp placed on this document?')) clearStampPlacements();
     return;
@@ -3436,7 +4566,11 @@ function onAppClick(e) {
   if (action === 'doc-switcher') { openDocSwitcher(); return; }
   if (action === 'close-switcher') { closeDocSwitcher(); return; }
   if (action === 'share-copy') { copyShareText(el.dataset.url); return; }
-  if (action === 'share-sign-field') { openSignaturePad(el.dataset.field); return; }
+  if (action === 'share-sign-field') {
+    if (parseRoute().view === 'share' && el.dataset.signed === '1') return;
+    openSignaturePad(el.dataset.field, parseRoute().view !== 'share');
+    return;
+  }
   if (action === 'sign-pad-clear') { clearSignPad(); return; }
   if (action === 'sign-pad-save') { submitSignature(el.dataset.field); return; }
   if (action === 'share-revoke-owner') {
@@ -3485,6 +4619,24 @@ function onAppClick(e) {
     render();
     return;
   }
+  if (action === 'sign-field-clear') {
+    const doc = activeDoc();
+    const field = doc && (doc.signatureFields || []).find((f) => f.id === el.dataset.id);
+    if (!field) return;
+    field.signed = false;
+    field.signer = '';
+    field.signedAt = '';
+    field.signature = '';
+    doc.updatedAt = new Date().toISOString();
+    scheduleSave();
+    render();
+    toast('Signature removed. The field is waiting again.');
+    return;
+  }
+  if (action === 'sign-pad-mode') { setSignPadMode(el.dataset.mode); return; }
+  if (action === 'sign-pad-ink') { setSignPadInk(el.dataset.ink); return; }
+  if (action === 'sign-pad-undo') { undoSignPad(); return; }
+  if (action === 'sign-pad-reuse') { useSavedSignature(); return; }
   if (action === 'sign-field-request') { openShareModal('sign'); return; }
   if (action === 'notes-add') {
     const doc = activeDoc();
@@ -3523,10 +4675,15 @@ function onAppClick(e) {
     const doc = activeDoc();
     const input = $('#qrText');
     if (doc && input) {
-      doc.qr = { ...(doc.qr || {}), enabled: true, caption: String(($('#qrCaption') || {}).value || 'Scan to verify').slice(0, 60), text: input.value.slice(0, 1200) };
+      const text = String(input.value || '').trim().slice(0, 1200);
+      const caption = String(($('#qrCaption') || {}).value || 'Scan to verify').trim().slice(0, 60) || 'Scan to verify';
+      const dataUrl = text && window.QDCollab ? QDCollab.qrDataUrl(text, 6, 2) : '';
+      doc.qr = dataUrl ? { enabled: true, caption, text, dataUrl } : null;
       scheduleSave();
       refreshPreview();
-      toast('QR updated.');
+      const view = $('.side-view');
+      if (view && sideTab === 'notes') view.innerHTML = sideNotes(doc);
+      toast(dataUrl ? 'QR updated.' : 'Add text or a link for the QR code.', dataUrl ? '' : 'bad');
     }
     return;
   }
@@ -3540,19 +4697,28 @@ function onAppClick(e) {
   }
   if (action === 'ex-format') { exportFormat = el.dataset.format; refreshExportPreview(); return; }
   if (action === 'ex-download') { runExportDownload(); return; }
-
-  if (action === 'ex-download') {
-    const docs = exportDocs.slice();
+  if (action === 'ex-doc') { exportDocIndex = Math.max(0, +el.dataset.idx || 0); refreshExportPreview(); return; }
+  if (action === 'pr-doc') { printDocIndex = Math.max(0, +el.dataset.idx || 0); refreshPrintPreview(); return; }
+  if (action === 'pr-print') {
+    const docs = printDocsList.slice();
+    const opts = { paper: printPaper, margins: printMargins };
     closeModal();
-    downloadDocs(docs);
+    printDocs(docs, opts);
+    return;
+  }
+  if (action === 'pr-pdf') {
+    const docs = printDocsList.slice();
+    const opts = { paper: printPaper, format: 'pdf', effect: printEffect };
+    closeModal();
+    openExportModal(docs, opts);
     return;
   }
 
   if (action === 'ex-print') {
     const docs = exportDocs.slice();
-    const paper = exportPaper;
+    const opts = { paper: exportPaper, effect: exportEffect };
     closeModal();
-    printDocs(docs, { paper });
+    openPrintModal(docs, opts);
     return;
   }
 
@@ -3565,12 +4731,57 @@ function onAppClick(e) {
 
   const doc = activeDoc();
 
+  if (action === 'undo') { applyHistory('undo'); return; }
+  if (action === 'redo') { applyHistory('redo'); return; }
+
+  if (action === 'set-template' && doc) {
+    const key = el.dataset.template;
+    const set = templatesFor(doc.type);
+    if (!set || !set[key]) return;
+    recordHistory('template');
+    doc.template = key;
+    doc.updatedAt = new Date().toISOString();
+    scheduleSave();
+    const rail = el.closest('.tpl-rail');
+    if (rail) {
+      $$('.tpl-card', rail).forEach((card) => {
+        const on = card.dataset.template === key;
+        card.classList.toggle('on', on);
+        card.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    refreshPreview();
+    return;
+  }
+  if (action === 'set-doc-style' && doc) {
+    const key = el.dataset.key;
+    const value = el.dataset.value || '';
+    if (key !== 'tone' && key !== 'density') return;
+    recordHistory('style:' + key);
+    doc.templateOpts = doc.templateOpts || {};
+    if (value) doc.templateOpts[key] = value; else delete doc.templateOpts[key];
+    doc.updatedAt = new Date().toISOString();
+    scheduleSave();
+    const row = el.closest('.tpl-opt-row');
+    if (row) {
+      $$('[data-action="set-doc-style"]', row).forEach((btn) => {
+        const on = (btn.dataset.value || '') === value;
+        btn.classList.toggle('on', on);
+        if (btn.hasAttribute('aria-checked')) btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    refreshPreview();
+    return;
+  }
+
   if (action === 'suggest-ref' && doc) {
+    recordHistory('ref');
     doc.refNo = suggestRef(ws, doc.type);
     scheduleSave(); render(); return;
   }
 
   if (action === 'add-row' && doc) {
+    recordHistory('add-row');
     const which = el.dataset.row;
     if (which === 'subjects') doc.rows.push({ subject: '', max: 100, obtained: 0, grade: '' });
     else doc[which].push({ label: '', amount: 0 });
@@ -3581,6 +4792,7 @@ function onAppClick(e) {
   }
 
   if (action === 'del-row' && doc) {
+    recordHistory('del-row');
     const which = el.dataset.row;
     const arr = which === 'subjects' ? doc.rows : doc[which];
     arr.splice(+el.dataset.idx, 1);
@@ -3588,6 +4800,7 @@ function onAppClick(e) {
   }
 
   if (action === 'auto-grade' && doc) {
+    recordHistory('auto-grade');
     doc.rows.forEach((r) => {
       r.grade = num(r.max) ? gradeFor((num(r.obtained) / num(r.max)) * 100) : '';
     });
@@ -3599,6 +4812,7 @@ function onAppClick(e) {
       .filter((d) => d.type === 'payslip' && d.employeeId === doc.employeeId && d.period < doc.period)
       .sort((a, b) => b.period.localeCompare(a.period))[0];
     if (!prev) { toast('No earlier payslip for this person.', 'bad'); return; }
+    recordHistory('copy-prev');
     doc.earnings = prev.earnings.map((r) => ({ ...r }));
     doc.deductions = prev.deductions.map((r) => ({ ...r }));
     scheduleSave(); render(); toast('Copied the structure from ' + monthLabel(prev.period) + '.');
@@ -3609,9 +4823,11 @@ function onAppClick(e) {
     const target = ws.docs.filter((d) => d.type === 'payslip' && d.employeeId === doc.employeeId && d.id !== doc.id);
     if (!target.length) { toast('No other payslips for this person yet.'); return; }
     if (!confirm(`Apply these earnings and deductions to ${target.length} other payslip(s)?`)) return;
+    const stamp = new Date().toISOString();
     target.forEach((d) => {
       d.earnings = doc.earnings.map((r) => ({ ...r }));
       d.deductions = doc.deductions.map((r) => ({ ...r }));
+      d.updatedAt = stamp;
     });
     scheduleSave(); toast(`${target.length} payslips updated.`);
     return;
@@ -3639,6 +4855,7 @@ function onAppClick(e) {
     const target = ws.docs.find((d) => d.id === id);
     if (!target) return;
     if (!confirm(`Delete this ${typeDef(target.type).label.toLowerCase()}? This cannot be undone.`)) return;
+    tombstoneDocs([id]);
     ws.docs = ws.docs.filter((d) => d.id !== id);
     selectedIds.delete(id);
     if (ws.activeDocId === id) ws.activeDocId = (ws.docs[0] || {}).id || '';
@@ -3650,7 +4867,7 @@ function onAppClick(e) {
 
   if (action === 'print-doc') {
     const target = ws.docs.find((d) => d.id === el.dataset.id) || doc;
-    if (target) printDocs([target]);
+    if (target) openPrintModal([target]);
     return;
   }
 
@@ -3671,13 +4888,16 @@ function onAppClick(e) {
     scheduleSave(); render(); return;
   }
 
-  if (action === 'bulk-print') { printDocs(selectedDocs()); return; }
+  if (action === 'bulk-print') { openPrintModal(selectedDocs()); return; }
   if (action === 'bulk-pdf-studio') { openPdfStudio(selectedDocs()); return; }
   if (action === 'bulk-zip') { openExportModal(selectedDocs()); return; }
+  if (action === 'bulk-edit') { openBatchEditModal(); return; }
+  if (action === 'batch-edit-apply') { applyBatchEdit(); return; }
   if (action === 'bulk-delete') {
     const list = selectedDocs();
     if (!list.length) return;
     if (!confirm(`Delete ${list.length} document(s)?`)) return;
+    tombstoneDocs(list.map((d) => d.id));
     ws.docs = ws.docs.filter((d) => !selectedIds.has(d.id));
     selectedIds.clear();
     scheduleSave(); render(); return;
@@ -3696,10 +4916,149 @@ function onAppClick(e) {
     scheduleSave(); render(); return;
   }
   if (action === 'close-modal') { closeModal(); return; }
+  if (action === 'onboard-skip') { dismissOnboarding(); return; }
+  if (action === 'onboard-finish') {
+    try { localStorage.setItem(ONBOARD_KEY, new Date().toISOString()); } catch (err) { /* ignore */ }
+    closeModal();
+    return;
+  }
+  if (action === 'onboard-next') {
+    onboardStep = Math.min(ONBOARD_STEPS.length - 1, onboardStep + 1);
+    paintOnboarding();
+    return;
+  }
+  if (action === 'onboard-back') {
+    onboardStep = Math.max(0, onboardStep - 1);
+    paintOnboarding();
+    return;
+  }
 }
 
 function selectedDocs() {
   return allDocs().filter((d) => selectedIds.has(d.id));
+}
+
+/* ---------------- batch edit / reissue ---------------- */
+/* designs are keyed per layout, so a design change only makes sense for one layout at a time */
+function batchTemplateOptions(docs) {
+  const layouts = [...new Set(docs.map((d) => typeDef(d.type).layout))];
+  if (layouts.length !== 1 || typeof templatesFor !== 'function') return { layouts, options: [] };
+  const set = templatesFor(docs[0].type) || {};
+  return { layouts, options: Object.entries(set).map(([key, tpl]) => ({ key, label: (tpl && tpl.label) || key })) };
+}
+
+function openBatchEditModal() {
+  const docs = selectedDocs();
+  if (!docs.length) return;
+  const { layouts, options: templates } = batchTemplateOptions(docs);
+  const designField = layouts.length === 1
+    ? `<select id="batchEditTemplate">
+            <option value="">Keep each document's design</option>
+            ${templates.map((t) => `<option value="${esc(t.key)}">${esc(t.label)}</option>`).join('')}
+          </select>`
+    : `<select id="batchEditTemplate" disabled aria-disabled="true"><option value="">Mixed layouts — design left as is</option></select>`;
+  openModal(`
+    <div class="modal-head">
+      <div>
+        <h2>Batch edit ${docs.length} document${docs.length === 1 ? '' : 's'}</h2>
+        <p>Change shared details, apply a design or watermark, or issue fresh copies with new dates and references.</p>
+      </div>
+      <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body">
+      <div class="batch-edit-modes" role="radiogroup" aria-label="Batch edit mode">
+        <label class="batch-edit-mode on"><input type="radio" name="batchMode" value="update" checked /><span><b>Update these documents</b><small>Edits the selected copies in place.</small></span></label>
+        <label class="batch-edit-mode"><input type="radio" name="batchMode" value="reissue" /><span><b>Reissue as new copies</b><small>Keeps the originals and creates a fresh version of each.</small></span></label>
+      </div>
+      <div class="grid2">
+        <label class="field"><span>Issue date <em>blank keeps the current date</em></span><input type="date" id="batchEditDate" /></label>
+        <label class="field"><span>Starting reference <em>blank keeps the current reference</em></span><input type="number" min="1" max="9999" id="batchEditRef" placeholder="e.g. 1" /></label>
+        <label class="field"><span>Design${layouts.length === 1 ? '' : ' <em>select one document type to change it</em>'}</span>
+          ${designField}
+        </label>
+        <label class="field"><span>Rename pattern <em>optional</em></span><input id="batchEditName" placeholder="{doctype} - {name} - {date}" /></label>
+      </div>
+      <div class="grid2">
+        <label class="field"><span>Watermark <em>blank keeps the current watermark</em></span><input id="batchEditWatermark" maxlength="40" placeholder="DRAFT, CONFIDENTIAL…" /></label>
+        <label class="field"><span>Watermark strength</span><input type="range" id="batchEditOpacity" min="4" max="30" value="10" /></label>
+      </div>
+      <div class="batch-edit-checks">
+        <label class="check"><input type="checkbox" id="batchEditClearWatermark" /> <span>Remove existing watermark</span></label>
+        <label class="check"><input type="checkbox" id="batchEditClearSignatures" /> <span>Clear signatures and share links</span></label>
+      </div>
+      <p class="hint">Rename tokens: {doctype}, {name}, {code}, {date}, {ref}. The title is used for PDF metadata and export filenames. References restart at the number you choose for each document type.</p>
+      <div class="modal-actions">
+        <button class="btn" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn primary" type="button" data-action="batch-edit-apply" id="batchEditApply">Apply to ${docs.length}</button>
+      </div>
+    </div>`, 'batch-edit-modal');
+}
+
+function applyBatchEdit() {
+  const docs = selectedDocs();
+  if (!docs.length) return;
+  const mode = (document.querySelector('input[name="batchMode"]:checked') || {}).value || 'update';
+  const date = ($('#batchEditDate') || {}).value || '';
+  const refStart = Number(($('#batchEditRef') || {}).value) || 0;
+  const template = ($('#batchEditTemplate') || {}).value || '';
+  const pattern = String(($('#batchEditName') || {}).value || '').trim();
+  const wmText = String(($('#batchEditWatermark') || {}).value || '').trim();
+  const opacity = Math.min(.4, Math.max(.04, (Number(($('#batchEditOpacity') || {}).value) || 10) / 100));
+  const clearWatermark = !!($('#batchEditClearWatermark') || {}).checked;
+  const clearSignatures = !!($('#batchEditClearSignatures') || {}).checked;
+  const year = (date || todayISO()).slice(0, 4);
+  const counters = {};
+  const created = [];
+  let skipped = 0;
+
+  docs.forEach((source) => {
+    let doc = source;
+    if (mode === 'reissue') {
+      if (ws.docs.length >= 600) { skipped++; return; }
+      try { doc = JSON.parse(JSON.stringify(source)); } catch (err) { return; }
+      doc.id = uid('doc');
+      doc.createdAt = new Date().toISOString();
+      doc.updatedAt = doc.createdAt;
+      doc.share = null;
+      ws.docs.push(doc);
+      created.push(doc);
+    }
+    if (date) doc.date = date;
+    if (refStart) {
+      const key = doc.type;
+      if (counters[key] === undefined) counters[key] = refStart;
+      const prefix = typeDef(doc.type).prefix || 'DOC';
+      doc.refNo = `${prefix}/${year}/${String(counters[key]++).padStart(3, '0')}`;
+    }
+    if (template) doc.template = template;
+    if (clearWatermark) doc.watermark = null;
+    if (wmText) doc.watermark = { text: wmText.slice(0, 40), opacity };
+    if (clearSignatures) {
+      doc.signatureFields = [];
+      doc.share = null;
+    }
+    if (pattern) {
+      const person = personOf(doc) || {};
+      const resolved = pattern
+        .replace(/\{doctype\}/gi, typeDef(doc.type).label)
+        .replace(/\{name\}/gi, person.name || '')
+        .replace(/\{code\}/gi, person.code || '')
+        .replace(/\{date\}/gi, doc.date ? fmtDate(doc.date, 'short') : '')
+        .replace(/\{ref\}/gi, doc.refNo || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (resolved) doc.meta = { ...(doc.meta || {}), title: resolved.slice(0, 160) };
+    }
+    doc.updatedAt = new Date().toISOString();
+  });
+
+  scheduleSave();
+  closeModal();
+  selectedIds.clear();
+  render();
+  toast(mode === 'reissue'
+    ? `${created.length} reissued cop${created.length === 1 ? 'y' : 'ies'} created.${skipped ? ` ${skipped} skipped — workspace is full.` : ''}`
+    : `${docs.length} document${docs.length === 1 ? '' : 's'} updated.`, skipped ? 'bad' : '');
 }
 
 /* checkbox delegation */
@@ -4276,7 +5635,7 @@ textarea{resize:vertical}.chk{display:flex;gap:9px;align-items:center;padding:10
 <div class="rows">${form.fields.map(control).join('')}</div>
 <div class="foot"><span>${esc(brand.name || '')}${brand.website ? ' · ' + esc(brand.website) : ''}</span><span>${esc(doc.date ? fmtDate(doc.date) : '')}</span></div>
 </main><button class="print-btn" onclick="print()">Print</button></body></html>`;
-  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeName(`${form.title}-${personLabel(doc.employeeId)}`)}.html`);
+  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeName(`${form.title}-${docPerson(doc)}`)}.html`);
   toast('Fillable form exported as an HTML page.');}
 
 /* ============================================================
@@ -4294,8 +5653,19 @@ const exportFormatDef = () => EXPORT_FORMATS.find((f) => f.id === exportFormat) 
 function exportFileMeta() {
   const f = exportFormatDef();
   return exportDocs.length === 1
-    ? `${f.label} · ${PAPERS[exportPaper].short}`
+    ? `${f.label} · ${PAPERS[exportPaper].short}${f.id !== 'html' && exportQuality === 'high' ? ' · High' : ''}`
     : `${exportDocs.length} files · ZIP`;
+}
+
+function exportDefaultName() {
+  if (exportDocs.length === 1) return safeName(docMeta(ws, exportDocs[0]).title);
+  return safeName(ws.brand.shortName || 'documents') + '-documents';
+}
+
+function exportBaseName() {
+  const input = $('#exFileName');
+  const raw = input ? String(input.value || '').trim() : '';
+  return raw ? safeName(raw).replace(/\.(pdf|png|jpg|jpeg|webp|html|zip)$/i, '') : '';
 }
 
 function exportDownloadLabel() {
@@ -4303,31 +5673,37 @@ function exportDownloadLabel() {
   return exportDocs.length === 1 ? `Download ${f.label}` : `Download ${exportDocs.length} ${f.label} (ZIP)`;
 }
 
-function openExportModal(docs) {
+function openExportModal(docs, opts = {}) {
   const list = (docs || []).filter(Boolean);
   if (!list.length) return;
   exportDocs = list.filter((d, i) => list.findIndex((x) => x.id === d.id) === i);
   const first = exportDocs[0];
-  exportEffect = first.effect || '';
-  exportPaper = docPaper(first);
+  exportEffect = opts.effect !== undefined ? opts.effect : (first.effect || '');
+  exportPaper = opts.paper && PAPERS[opts.paper] ? opts.paper : docPaper(first);
+  if (opts.format && EXPORT_FORMATS.some((f) => f.id === opts.format)) exportFormat = opts.format;
   if (!EXPORT_FORMATS.some((f) => f.id === exportFormat)) exportFormat = 'pdf';
+  const savedOutput = (ws.prefs && ws.prefs.output) || {};
+  exportQuality = opts.quality === 'high' || opts.quality === 'standard'
+    ? opts.quality
+    : (savedOutput.quality === 'high' ? 'high' : 'standard');
+  exportDocIndex = 0;
   const mixed = new Set(exportDocs.map((d) => d.effect || '')).size > 1;
   const count = exportDocs.length;
   const current = effectById(exportEffect);
   openModal(`
     <div class="modal-head export-head">
       <div>
-        <h2>${count === 1 ? 'Download document' : `Download ${count} documents`}</h2>
-        <p>${esc(docTypeTitle(first))}${count === 1 ? ` · ${esc(personLabel(first.employeeId))}` : ' · one file per document, bundled in a ZIP'}</p>
+        <h2>${count === 1 ? 'Save document' : `Save ${count} documents`}</h2>
+        <p>${esc(docTypeTitle(first))}${count === 1 ? ` · ${esc(docPerson(first))}` : ' · one file per document, bundled in a ZIP'}</p>
       </div>
       <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
     </div>
     <div class="modal-body ex-body">
       <div class="ex-preview-wrap">
-        <div class="ex-preview-head"><span>Print preview</span><b id="exPaperName">${esc(PAPERS[exportPaper].label)} · ${esc(PAPERS[exportPaper].note)}</b></div>
-        <div class="ex-preview" id="exPreview">
-          <div class="doc-scale">${renderDocument(ws, { ...first, effect: exportEffect, paper: exportPaper })}</div>
-        </div>
+        <div class="ex-preview-head"><span>Page preview</span><b id="exPaperName">${esc(PAPERS[exportPaper].label)} · ${esc(PAPERS[exportPaper].note)}</b></div>
+        <div class="ex-doc-tabs" id="exDocTabs">${count > 1 ? exportDocs.map((d, i) => `<button type="button" class="ex-doc-tab ${i === 0 ? 'on' : ''}" data-action="ex-doc" data-idx="${i}" title="${esc(docMeta(ws, d).title)}">${esc(docMeta(ws, d).title)}</button>`).join('') : ''}</div>
+        <div class="ex-preview" id="exPreview"></div>
+        <div class="ex-preview-foot"><span id="exPageMeta"></span><span id="exDocMeta">${count === 1 ? esc(docMeta(ws, first).title) : `${count} documents`}</span></div>
       </div>
       <div class="ex-side">
         <h3>Format</h3>
@@ -4339,6 +5715,18 @@ function openExportModal(docs) {
 
         <h3>Paper format</h3>
         <select id="exPaper" aria-label="Paper format">${paperOptions(exportPaper)}</select>
+
+        <h3>File name</h3>
+        <div class="ex-name-row">
+          <input id="exFileName" type="text" value="${esc(exportDefaultName())}" maxlength="90" aria-label="File name" spellcheck="false" />
+          <span id="exExt">.${exportFormat === 'jpg' ? 'jpg' : exportFormat}</span>
+        </div>
+
+        <h3>Quality <span class="ex-hintword">PDF &amp; images</span></h3>
+        <select id="exQuality" aria-label="Image quality">
+          <option value="standard" ${exportQuality === 'standard' ? 'selected' : ''}>Standard — smaller file, 2× sharpness</option>
+          <option value="high" ${exportQuality === 'high' ? 'selected' : ''}>High — sharper print, larger file, 2.5×</option>
+        </select>
 
         <h3>Filters <span class="ex-hintword">paper finish</span></h3>
         <p class="ex-note" id="exNote">${mixed ? 'These documents have different finishes. Choosing one applies it to all of them.' : 'Keep clean paper, or print it as a copy, an old file or a damaged page. The finish applies to the PDF and to every image format.'}</p>
@@ -4358,11 +5746,11 @@ function openExportModal(docs) {
           <b id="exFileMeta">${exportFileMeta()}</b>
         </div>
         <div class="ex-actions">
-          <button class="btn" data-action="ex-print" type="button">${icon('print')} Print preview</button>
+          <button class="btn" data-action="ex-print" type="button">${icon('print')} Print…</button>
           <button class="btn ghost" data-action="ex-pdf-studio" type="button">${icon('pen')} PDF studio</button>
           <button class="btn primary" id="exDownload" data-action="ex-download" type="button">${icon('download')} ${exportDownloadLabel()}</button>
         </div>
-        <p class="ex-hint">PDF and images are made in this tab with the chosen paper, filter and document metadata. Printing opens the browser dialog on the same paper size.</p>
+        <p class="ex-hint">PDF and images are made in this tab with the chosen paper, finish and document metadata. Print opens a page preview with paper and margin choices before the browser dialog.</p>
       </div>
     </div>`, 'export-modal');
   refreshExportPreview();
@@ -4377,9 +5765,20 @@ function loadScriptOnce(src) {
   if (!libPromises[src]) {
     libPromises[src] = new Promise((resolve, reject) => {
       const s = document.createElement('script');
+      /* a blocked CDN would otherwise leave the export promise hanging forever */
+      const timer = setTimeout(() => {
+        s.remove();
+        delete libPromises[src];
+        reject(new Error('Timed out loading ' + src));
+      }, 20000);
       s.src = src;
-      s.onload = () => resolve(true);
-      s.onerror = () => reject(new Error('Could not load ' + src));
+      s.onload = () => { clearTimeout(timer); resolve(true); };
+      s.onerror = () => {
+        clearTimeout(timer);
+        s.remove();
+        delete libPromises[src];
+        reject(new Error('Could not load ' + src));
+      };
       document.head.appendChild(s);
     });
   }
@@ -4414,7 +5813,7 @@ async function rasterisePages(doc, paper, scale = 2) {
   return { canvases, count: canvases.length };
 }
 
-async function buildDocsPdfBlob(docs, paper) {
+async function buildDocsPdfBlob(docs, paper, scale = 2) {
   if (!window.html2canvas) await loadScriptOnce(HTML2CANVAS_URL);
   if (!window.jspdf) await loadScriptOnce(JSPDF_URL);
   const { jsPDF } = window.jspdf;
@@ -4431,7 +5830,7 @@ async function buildDocsPdfBlob(docs, paper) {
   });
   let added = 0;
   for (const doc of docs) {
-    const { canvases } = await rasterisePages(doc, paper, 2);
+    const { canvases } = await rasterisePages(doc, paper, scale);
     for (const canvas of canvases) {
       if (added) pdf.addPage([pw, ph], 'p');
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pw, ph, undefined, 'FAST');
@@ -4444,11 +5843,13 @@ async function buildDocsPdfBlob(docs, paper) {
   };
 }
 
-async function exportPdf(docs, paper) {
+async function exportPdf(docs, paper, opts = {}) {
   try {
     toast('Rendering the PDF…');
-    const { blob, name } = await buildDocsPdfBlob(docs, paper);
-    downloadBlob(blob, name);
+    const scale = opts.scale || 2;
+    const { blob, name } = await buildDocsPdfBlob(docs, paper, scale);
+    const finalName = opts.name ? `${opts.name}.pdf` : name;
+    downloadBlob(blob, finalName);
     toast(docs.length === 1 ? 'PDF downloaded.' : `${docs.length} documents in one PDF.`);
   } catch (err) {
     console.warn('PDF export fell back to print', err);
@@ -4476,13 +5877,14 @@ async function openPdfStudio(docs) {
 
 const canvasBlob = (canvas, type) => new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
 
-async function exportImages(docs, paper, format) {
+async function exportImages(docs, paper, format, opts = {}) {
   const mime = format === 'png' ? 'image/png' : format === 'jpg' ? 'image/jpeg' : 'image/webp';
+  const scale = opts.scale || 2;
   try {
     toast(`Rendering ${docs.length === 1 ? 'the image' : docs.length + ' images'}…`);
     const files = [];
     for (const doc of docs) {
-      const { canvases } = await rasterisePages(doc, paper, 2);
+      const { canvases } = await rasterisePages(doc, paper, scale);
       const base = safeName(docMeta(ws, doc).title);
       for (let i = 0; i < canvases.length; i++) {
         const blob = await canvasBlob(canvases[i], mime);
@@ -4490,12 +5892,14 @@ async function exportImages(docs, paper, format) {
         files.push({ name, data: new Uint8Array(await blob.arrayBuffer()), blob });
       }
     }
-    if (files.length === 1) downloadBlob(files[0].blob, files[0].name);
-    else downloadBlob(zipStore(files.map(({ name, data }) => ({ name, data }))), `quickdoc-${files.length}-${format}.zip`);
+    const custom = files.length === 1 && opts.name ? `${opts.name}.${format}` : '';
+    const zipName = opts.name ? `${opts.name}-${files.length}-${format}.zip` : `quickdoc-${files.length}-${format}.zip`;
+    if (files.length === 1) downloadBlob(files[0].blob, custom || files[0].name);
+    else downloadBlob(zipStore(files.map(({ name, data }) => ({ name, data }))), zipName);
     toast(files.length === 1 ? `${format.toUpperCase()} downloaded.` : `${files.length} ${format.toUpperCase()} files in a ZIP.`);
   } catch (err) {
     console.warn('Image export failed', err);
-    toast('The image renderer could not load. Use Print preview and Save as PDF instead.', 'bad');
+    toast('The image renderer could not load. Use Print and Save as PDF instead.', 'bad');
   }
 }
 
@@ -4503,19 +5907,24 @@ async function runExportDownload() {
   const docs = exportDocs.slice();
   const format = exportFormat;
   const paper = exportPaper;
+  const opts = { scale: exportQuality === 'high' ? 2.5 : 2, name: exportBaseName() };
   if (!docs.length) return;
   closeModal();
-  if (format === 'html') { downloadDocs(docs); return; }
-  if (format === 'pdf') { await exportPdf(docs, paper); return; }
-  await exportImages(docs, paper, format);
+  if (format === 'html') { downloadDocs(docs, opts); return; }
+  if (format === 'pdf') { await exportPdf(docs, paper, opts); return; }
+  await exportImages(docs, paper, format, opts);
 }
 
 function refreshExportPreview() {
   const holder = $('#exPreview');
   const first = exportDocs[0];
   if (!holder || !first) return;
-  const built = buildPagedSheet({ ...first, effect: exportEffect }, exportPaper);
+  const doc = exportDocs[exportDocIndex] || first;
+  const scroll = holder.scrollTop;
+  const built = buildPagedSheet({ ...doc, effect: exportEffect }, exportPaper);
   if (built) holder.replaceChildren(built.el);
+  holder.scrollTop = scroll;
+  $$('.ex-doc-tab').forEach((btn) => btn.classList.toggle('on', +btn.dataset.idx === exportDocIndex));
   $$('.fx-card').forEach((card) => {
     const on = card.dataset.fxPick === exportEffect;
     card.classList.toggle('on', on);
@@ -4536,6 +5945,8 @@ function refreshExportPreview() {
   if (paperName) paperName.textContent = `${PAPERS[exportPaper].label} · ${PAPERS[exportPaper].note}`;
   const paperSelect = $('#exPaper');
   if (paperSelect) paperSelect.value = exportPaper;
+  const qualitySelect = $('#exQuality');
+  if (qualitySelect) qualitySelect.value = exportQuality;
   $$('.fmt-btn').forEach((btn) => {
     const on = btn.dataset.format === exportFormat;
     btn.classList.toggle('on', on);
@@ -4545,37 +5956,161 @@ function refreshExportPreview() {
   if (meta) meta.textContent = exportFileMeta();
   const download = $('#exDownload');
   if (download) download.innerHTML = `${icon('download')} ${exportDownloadLabel()}`;
+  const pageMeta = $('#exPageMeta');
+  if (pageMeta && built) pageMeta.textContent = `${built.count} page${built.count === 1 ? '' : 's'} · ${PAPERS[exportPaper].label}`;
+  const docMetaEl = $('#exDocMeta');
+  if (docMetaEl) docMetaEl.textContent = docMeta(ws, doc).title;
+  const ext = $('#exExt');
+  if (ext) ext.textContent = '.' + exportFormat;
 }
 
 /* ============================================================
    Modal plumbing
    ============================================================ */
+let modalPrevFocus = null;
+
 function openModal(html, cls) {
   const root = $('#modalRoot');
-  root.innerHTML = `<div class="modal-backdrop" data-action="close-modal"><div class="modal ${cls || ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  const wasOpen = root.innerHTML.trim().length > 0;
+  if (!wasOpen) modalPrevFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+  root.innerHTML = `<div class="modal-backdrop" data-action="close-modal"><div class="modal ${cls || ''}" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;
   document.body.classList.add('modal-open');
+  const modal = root.querySelector('.modal');
+  if (modal && !modal.contains(document.activeElement)) {
+    try { modal.focus({ preventScroll: true }); } catch (err) { modal.focus(); }
+  }
 }
 function closeModal() {
-  $('#modalRoot').innerHTML = '';
+  const root = $('#modalRoot');
+  const had = root.innerHTML.trim().length > 0;
+  root.innerHTML = '';
   document.body.classList.remove('modal-open');
+  openPanelKind = '';
   exportDocs = [];
   exportEffect = '';
+  if (had && modalPrevFocus && document.contains(modalPrevFocus)) {
+    try { modalPrevFocus.focus({ preventScroll: true }); } catch (err) { /* element gone */ }
+  }
+  modalPrevFocus = null;
+}
+
+/* ============================================================
+   Panels — branding and sessions open over the page, blurred behind
+   ============================================================ */
+let openPanelKind = '';
+
+function openPanel(kind) {
+  openPanelKind = kind === 'brand' || kind === 'sessions' ? kind : '';
+  paintPanel();
+}
+
+function paintPanel() {
+  if (!openPanelKind) return;
+  const isBrand = openPanelKind === 'brand';
+  openModal(`
+    <div class="modal-head">
+      <div class="panel-title">
+        <p class="kicker">${isBrand ? 'Identity' : 'Continuity'}</p>
+        <h2>${isBrand ? 'Branding &amp; letterhead' : 'Sessions &amp; backups'}</h2>
+      </div>
+      <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body panel-body">${isBrand ? viewBrand(true) : viewSessions(true)}</div>`,
+    `panel-modal ${isBrand ? 'brand-panel' : 'sessions-panel'}`);
+}
+
+function refreshOpenPanel() {
+  if (openPanelKind) paintPanel();
+}
+
+/* ============================================================
+   First-run onboarding — always skippable
+   ============================================================ */
+const ONBOARD_KEY = 'quickdoc-onboard-v1';
+const ONBOARD_STEPS = [
+  {
+    icon: 'brand',
+    title: 'Start with your letterhead',
+    copy: 'Your name, address, logo and accent colour sit behind every payslip, certificate and letter. Set it once in Branding and the whole library matches.',
+    action: { label: 'Open branding now', popup: 'brand' },
+  },
+  {
+    icon: 'sessions',
+    title: 'Keep a way back',
+    copy: 'Everything autosaves in this browser. Sessions adds named snapshots you can reload before a payroll run, and an export you can keep outside the browser.',
+    action: { label: 'Open sessions now', popup: 'sessions' },
+  },
+  {
+    icon: 'docs',
+    title: 'Then make documents',
+    copy: 'Pick a service, fill the form and watch the page update as you type. When a spreadsheet has one row per person, Create in bulk does the same work in a loop.',
+    action: { label: 'Browse services', href: '#/services' },
+  },
+];
+let onboardStep = 0;
+
+function onboardingSeen() {
+  try { return !!localStorage.getItem(ONBOARD_KEY); } catch (err) { return true; }
+}
+
+function dismissOnboarding() {
+  try { localStorage.setItem(ONBOARD_KEY, new Date().toISOString()); } catch (err) { /* ignore */ }
+  closeModal();
+}
+
+function paintOnboarding() {
+  const step = ONBOARD_STEPS[onboardStep] || ONBOARD_STEPS[0];
+  const last = onboardStep >= ONBOARD_STEPS.length - 1;
+  const action = step.action && step.action.popup
+    ? `<button class="btn" type="button" data-popup="${step.action.popup}">${esc(step.action.label)}</button>`
+    : step.action && step.action.href
+      ? `<a class="btn" href="${step.action.href}" data-action="onboard-finish">${esc(step.action.label)}</a>`
+      : '';
+  openModal(`
+    <div class="modal-head">
+      <div class="panel-title"><p class="kicker">Getting started</p><h2>${esc(step.title)}</h2></div>
+      <button class="icon-btn" type="button" data-action="onboard-skip" aria-label="Skip the introduction">${icon('close')}</button>
+    </div>
+    <div class="modal-body onboard-body">
+      <span class="onboard-art">${icon(step.icon)}</span>
+      <p class="onboard-copy">${esc(step.copy)}</p>
+      ${action ? `<div class="onboard-action">${action}</div>` : ''}
+      <div class="onboard-dots" aria-hidden="true">
+        ${ONBOARD_STEPS.map((_, i) => `<span class="${i === onboardStep ? 'on' : ''}"></span>`).join('')}
+      </div>
+      <div class="onboard-actions">
+        <button class="btn ghost" type="button" data-action="onboard-skip">Skip</button>
+        <span class="onboard-spacer"></span>
+        ${onboardStep > 0 ? '<button class="btn ghost" type="button" data-action="onboard-back">Back</button>' : ''}
+        ${last
+          ? '<button class="btn primary" type="button" data-action="onboard-finish">Start using QuickDoc</button>'
+          : '<button class="btn primary" type="button" data-action="onboard-next">Next</button>'}
+      </div>
+    </div>`, 'onboard-modal');
+}
+
+function maybeOnboarding() {
+  if (onboardingSeen() || openPanelKind) return;
+  if (document.querySelector('.modal')) return;
+  if (['join', 'login', 'signup', 'account', 'share'].includes(parseRoute().view)) return;
+  onboardStep = 0;
+  paintOnboarding();
 }
 
 /* ============================================================
    Branding
    ============================================================ */
-function viewBrand() {
+function viewBrand(embedded) {
   const b = ws.brand;
   return `
-  <div class="page">
-    <header class="page-head">
+  <div class="${embedded ? 'panel-inner' : 'page'}">
+    ${embedded ? '' : `<header class="page-head">
       <div>
         <p class="kicker">Identity</p>
         <h1>Branding</h1>
         <p class="lede">One letterhead feeds every document: payslips, letters, certificates, marksheets and degrees.</p>
       </div>
-    </header>
+    </header>`}
 
     <div class="brand-grid">
       <section class="card">
@@ -4794,13 +6329,16 @@ function saveSession() {
 }
 
 function loadSession(id) {
+  if (isReadOnly()) { toast('This workspace is view only.', 'bad'); return; }
   const list = readSessions();
   const item = list.find((s) => s.id === id);
   if (!item) return;
   if (!confirm(`Load “${item.name}”? The current workspace will be replaced (autosave has the latest state, but take a snapshot first if unsure).`)) return;
   ws = normalizeWorkspace(JSON.parse(item.data));
+  resetDocTouch();
   scheduleSave();
   updateChrome();
+  closeModal();
   location.hash = '#/';
   render();
   toast('Session loaded.');
@@ -4812,31 +6350,72 @@ function deleteSession(id) {
   render();
 }
 
+/* the workspace file carries the books and snapshot list too, like cloud sync */
+const BACKUP_EXTRA_KEYS = {
+  invoicing: 'quickdoc-invoicing-v1',
+  sessions: 'quickdoc-sessions-v1',
+};
+
+function readBackupExtras() {
+  const extras = {};
+  Object.entries(BACKUP_EXTRA_KEYS).forEach(([name, key]) => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') extras[name] = parsed;
+    } catch (err) { /* ignore a broken local store */ }
+  });
+  return extras;
+}
+
+function writeBackupExtras(extras) {
+  if (!extras || typeof extras !== 'object') return;
+  Object.entries(BACKUP_EXTRA_KEYS).forEach(([name, key]) => {
+    if (extras[name] === undefined) return;
+    try { localStorage.setItem(key, JSON.stringify(extras[name])); } catch (err) { /* storage may be full */ }
+  });
+}
+
 function exportWorkspace() {
-  const blob = new Blob([JSON.stringify(ws, null, 2)], { type: 'application/json' });
+  const extras = readBackupExtras();
+  const payload = Object.keys(extras).length ? { ...ws, __extras: extras } : ws;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   downloadBlob(blob, `quickdoc-workspace-${safeName(ws.brand.shortName || 'workspace')}.json`);
+  toast(`Workspace exported — ${ws.docs.length} document${ws.docs.length === 1 ? '' : 's'}${extras.invoicing ? ' and the invoicing books' : ''}.`);
 }
 
 function importWorkspace(file) {
+  if (isReadOnly()) { toast('This workspace is view only.', 'bad'); return; }
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const data = JSON.parse(String(reader.result));
       if (!data || !data.brand || !Array.isArray(data.docs)) { toast('That is not a QuickDoc workspace file.', 'bad'); return; }
-      ws = normalizeWorkspace(data);
+      const extras = data.__extras && typeof data.__extras === 'object' ? data.__extras : null;
+      const clean = { ...data };
+      delete clean.__extras;
+      ws = normalizeWorkspace(clean);
+      resetDocTouch();
+      if (extras) writeBackupExtras(extras);
       scheduleSave();
       updateChrome();
       location.hash = '#/';
       render();
-      toast('Workspace imported.');
+      toast('Workspace imported' + (extras && extras.invoicing ? ' with the invoicing books.' : '.'));
     } catch (err) { toast('Could not read that JSON.', 'bad'); }
   };
   reader.readAsText(file);
 }
 
 function resetWorkspace() {
+  if (isReadOnly() || (window.Cloud && Cloud.state && Cloud.state.activeTeamId)) {
+    toast('Switch to your personal workspace before resetting the sample data.', 'bad');
+    return;
+  }
   if (!confirm('Replace the workspace with the sample Northwind data? Your documents will be lost.')) return;
   ws = seedWorkspace();
+  resetDocTouch();
   scheduleSave();
   updateChrome();
   location.hash = '#/';
@@ -4844,11 +6423,15 @@ function resetWorkspace() {
   toast('Workspace reset to the sample.');
 }
 
-function viewSessions() {
+function viewSessions(embedded) {
   const list = readSessions();
   return `
-  <div class="page">
-    <header class="page-head">
+  <div class="${embedded ? 'panel-inner' : 'page'}">
+    ${embedded ? `<div class="panel-lead">
+      <p class="kicker">Continuity</p>
+      <p>Work is autosaved to this browser after every edit. Take a named snapshot before a payroll run so you can return to it later.</p>
+      <button class="btn primary" data-action="save-session">Save current session</button>
+    </div>` : `<header class="page-head">
       <div>
         <p class="kicker">Continuity</p>
         <h1>Sessions &amp; backups</h1>
@@ -4857,7 +6440,7 @@ function viewSessions() {
       <div class="page-actions">
         <button class="btn primary" data-action="save-session">Save current session</button>
       </div>
-    </header>
+    </header>`}
 
     <section class="card">
       <h2>This session</h2>
@@ -4871,8 +6454,10 @@ function viewSessions() {
       </div>
       <div class="row-btns">
         <button class="btn" data-action="export-session">Export workspace JSON</button>
+        <label class="btn" for="fileImport">Import workspace JSON</label>
         <button class="btn danger" data-action="reset-workspace">Reset to sample data</button>
       </div>
+      <p class="hint">The export holds your letterhead, roster, documents, sets, invoicing books and saved snapshots. Importing replaces this workspace with the file.</p>
     </section>
 
     <section class="card">
@@ -4901,22 +6486,112 @@ function viewSessions() {
 /* ============================================================
    Print
    ============================================================ */
-function ensurePageStyle(paper) {
+const PRINT_MARGINS = {
+  narrow: { mm: 8, label: 'Narrow', note: '8 mm' },
+  normal: { mm: 11, label: 'Normal', note: '11 mm' },
+  wide: { mm: 16, label: 'Wide', note: '16 mm' },
+};
+let printDocsList = [];
+let printDocIndex = 0;
+let printPaper = 'a4';
+let printMargins = 'normal';
+let printEffect = '';
+
+function openPrintModal(docs, opts = {}) {
+  const list = (docs || []).filter(Boolean);
+  if (!list.length) return;
+  printDocsList = list.filter((d, i) => list.findIndex((x) => x.id === d.id) === i);
+  const first = printDocsList[0];
+  printDocIndex = 0;
+  printPaper = opts.paper && PAPERS[opts.paper] ? opts.paper : docPaper(first);
+  const savedOutput = (ws.prefs && ws.prefs.output) || {};
+  printMargins = opts.margins && PRINT_MARGINS[opts.margins]
+    ? opts.margins
+    : (PRINT_MARGINS[savedOutput.margins] ? savedOutput.margins : 'normal');
+  printEffect = opts.effect !== undefined ? opts.effect : (first.effect || '');
+  const count = printDocsList.length;
+  openModal(`
+    <div class="modal-head export-head">
+      <div>
+        <h2>${count === 1 ? 'Print document' : `Print ${count} documents`}</h2>
+        <p>${esc(docTypeTitle(first))}${count === 1 ? ` · ${esc(docPerson(first))}` : ' · every document prints with these settings'}</p>
+      </div>
+      <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body ex-body pr-body">
+      <div class="ex-preview-wrap">
+        <div class="ex-preview-head"><span>Page preview</span><b id="prPaperName">${esc(PAPERS[printPaper].label)} · ${esc(PAPERS[printPaper].note)}</b></div>
+        <div class="ex-doc-tabs" id="prDocTabs">${count > 1 ? printDocsList.map((d, i) => `<button type="button" class="ex-doc-tab ${i === 0 ? 'on' : ''}" data-action="pr-doc" data-idx="${i}" title="${esc(docMeta(ws, d).title)}">${esc(docMeta(ws, d).title)}</button>`).join('') : ''}</div>
+        <div class="ex-preview pr-preview" id="prPreview"></div>
+        <div class="ex-preview-foot"><span id="prPageMeta"></span><span id="prDocMeta">${count === 1 ? esc(docMeta(ws, first).title) : `${count} documents`}</span></div>
+      </div>
+      <div class="ex-side">
+        <h3>Paper size</h3>
+        <select id="prPaper" aria-label="Paper size">${paperOptions(printPaper)}</select>
+        <h3>Margins</h3>
+        <select id="prMargins" aria-label="Page margins">
+          ${Object.entries(PRINT_MARGINS).map(([k, m]) => `<option value="${k}" ${printMargins === k ? 'selected' : ''}>${esc(m.label)} — ${esc(m.note)}</option>`).join('')}
+        </select>
+        <p class="ex-note">Margins stay white on all sides of the page. The preview matches the printed page count.</p>
+        <div class="ex-metaline">
+          <span id="prMarginNote">${esc(PRINT_MARGINS[printMargins].label)} margins · ${esc(PRINT_MARGINS[printMargins].note)}</span>
+          <b id="prFileMeta">${esc(PAPERS[printPaper].short)}</b>
+        </div>
+        <div class="ex-actions">
+          <button class="btn primary" data-action="pr-print" type="button">${icon('print')} Open print dialog</button>
+          <button class="btn" data-action="pr-pdf" type="button">${icon('download')} Save as PDF</button>
+        </div>
+        <p class="ex-hint">The print dialog uses your system printers and browser print settings. Choose “Save as PDF” there for a paper copy, or use “Save as PDF” here to download a PDF file directly.</p>
+      </div>
+    </div>`, 'export-modal print-modal');
+  refreshPrintPreview();
+}
+
+function refreshPrintPreview() {
+  const holder = $('#prPreview');
+  const doc = printDocsList[printDocIndex] || printDocsList[0];
+  if (!holder || !doc) return;
+  const scroll = holder.scrollTop;
+  const built = buildPagedSheet({ ...doc, effect: printEffect }, printPaper);
+  if (built) holder.replaceChildren(built.el);
+  holder.scrollTop = scroll;
+  $$('#prDocTabs .ex-doc-tab').forEach((btn) => btn.classList.toggle('on', +btn.dataset.idx === printDocIndex));
+  const paperName = $('#prPaperName');
+  if (paperName) paperName.textContent = `${PAPERS[printPaper].label} · ${PAPERS[printPaper].note}`;
+  const paperSelect = $('#prPaper');
+  if (paperSelect) paperSelect.value = printPaper;
+  const marginSelect = $('#prMargins');
+  if (marginSelect) marginSelect.value = printMargins;
+  const meta = PRINT_MARGINS[printMargins] || PRINT_MARGINS.normal;
+  const marginNote = $('#prMarginNote');
+  if (marginNote) marginNote.textContent = `${meta.label} margins · ${meta.note}`;
+  const fileMeta = $('#prFileMeta');
+  if (fileMeta) fileMeta.textContent = PAPERS[printPaper].short;
+  const pageMeta = $('#prPageMeta');
+  if (pageMeta && built) pageMeta.textContent = `${built.count} page${built.count === 1 ? '' : 's'} · ${PAPERS[printPaper].label}`;
+  const docMetaEl = $('#prDocMeta');
+  if (docMetaEl) docMetaEl.textContent = docMeta(ws, doc).title;
+}
+
+function ensurePageStyle(paper, margins) {
   const key = PAPERS[paper] ? paper : 'a4';
+  const m = PRINT_MARGINS[margins] || PRINT_MARGINS.normal;
   let el = document.getElementById('printPageStyle');
   if (!el) {
     el = document.createElement('style');
     el.id = 'printPageStyle';
     document.head.appendChild(el);
   }
-  el.textContent = `@page{size:${PAPERS[key].css};margin:11mm}`;
+  el.textContent = `@page{size:${PAPERS[key].css};margin:${m.mm}mm}`;
 }
 
 function printDocs(docs, opts = {}) {
   if (!docs || !docs.length) return;
-  ensurePageStyle(opts.paper || docPaper(docs[0]));
+  const chosenPaper = opts.paper && PAPERS[opts.paper] ? opts.paper : '';
+  const list = chosenPaper ? docs.map((d) => ({ ...d, paper: chosenPaper })) : docs;
+  ensurePageStyle(chosenPaper || docPaper(docs[0]), opts.margins);
   const root = $('#printRoot');
-  root.innerHTML = docs.map((d) => renderDocument(ws, d)).join('');
+  root.innerHTML = list.map((d) => renderDocument(ws, d)).join('');
   document.body.classList.add('printing');
   const prevTitle = document.title;
   document.title = docs.length === 1 ? docMeta(ws, docs[0]).title : `${ws.brand.shortName || ws.brand.name} — ${docs.length} documents`;
@@ -4972,12 +6647,12 @@ Document metadata — title: ${esc(meta.title)} · author: ${esc(meta.author)} �
 </body></html>`;
 }
 
-async function downloadDocs(docs) {
+async function downloadDocs(docs, opts = {}) {
   if (!docs || !docs.length) return;
   if (docs.length === 1) {
     const doc = docs[0];
     const meta = docMeta(ws, doc);
-    downloadBlob(new Blob([docHtml(doc)], { type: 'text/html;charset=utf-8' }), `${safeName(meta.title)}.html`);
+    downloadBlob(new Blob([docHtml(doc)], { type: 'text/html;charset=utf-8' }), `${opts.name || safeName(meta.title)}.html`);
     toast('Downloaded. Open it and print to PDF for a vector copy.');
     return;
   }
@@ -5011,7 +6686,7 @@ async function downloadDocs(docs) {
     name: 'README.txt',
     data: new TextEncoder().encode(`QuickDoc tools — ${docs.length} documents\n\nEach .html file is a self-contained, print-ready A4 document.\nOpen one and use your browser's Print → Save as PDF to make a PDF.\n\nmanifest.json carries the title, author, subject and keywords for every document.\nPDF metadata comes from the document title, so print from the file directly rather than from a viewer that rewrites it.\n`),
   });
-  downloadBlob(zipStore(files), `quickdoc-${safeName(ws.brand.shortName || 'documents')}-${docs.length}.zip`);
+  downloadBlob(zipStore(files), `${opts.name || `quickdoc-${safeName(ws.brand.shortName || 'documents')}`}-${docs.length}.zip`);
   toast(`${docs.length} documents downloaded as a ZIP.`);
 }
 
@@ -5130,14 +6805,16 @@ function zipStore(files) {
 const RAIL_GROUPS = [
   { id: 'workspace', label: 'Workspace', icon: 'grid', links: [
     { href: '#/team', nav: 'team', label: 'People', note: 'Roster & records', icon: 'people' },
-    { href: '#/brand', nav: 'brand', label: 'Branding', note: 'Letterhead & marks', icon: 'brand' },
+    { href: '#/brand', nav: 'brand', label: 'Branding', note: 'Letterhead & marks', icon: 'brand', popup: 'brand' },
     { href: '#/invoices', nav: 'invoices', label: 'Invoicing', note: 'Invoices, bills, books', icon: 'invoice' },
-    { href: '#/sessions', nav: 'sessions', label: 'Sessions', note: 'Snapshots & backups', icon: 'sessions' },
+    { href: '#/sessions', nav: 'sessions', label: 'Sessions', note: 'Snapshots & backups', icon: 'sessions', popup: 'sessions' },
   ] },
   { id: 'tools', label: 'Tools', icon: 'sliders', links: [
+    { href: '#/bulk', nav: 'bulk', label: 'Create in bulk', note: 'One document, many rows', icon: 'layers' },
     { href: '#/guide', nav: 'guide', label: 'Guided setup', note: 'Build a document set', icon: 'award' },
     { href: '#/scan', nav: 'scan', label: 'Scan & OCR', note: 'Capture a page', icon: 'scan' },
     { href: '#/pdftools', nav: 'pdftools', label: 'PDF studio', note: 'Edit, split, sign', icon: 'pen' },
+    { href: '#/emailsig', nav: 'emailsig', label: 'Email signature', note: 'Build one visually', icon: 'mail' },
     { href: '#/filetools', nav: 'filetools', label: 'File tools', note: 'Metadata & passwords', icon: 'pdf' },
     { href: '#/documents', nav: 'documents', label: 'Library', note: 'Saved documents', icon: 'docs' },
     { href: '#/services', nav: 'services', label: 'All services', note: 'The full catalogue', icon: 'grid' },
@@ -5164,7 +6841,7 @@ function buildRail(route) {
         ${icon(g.icon)}<span class="rg-label">${esc(g.label)}</span><span class="rg-caret" aria-hidden="true">⌄</span>
       </button>
       <div class="rail-list">
-        ${g.links.map((l) => `<a class="rail-link ${active(l.nav) ? 'active' : ''}" href="${l.href}" title="${esc(l.label)}">
+        ${g.links.map((l) => `<a class="rail-link ${active(l.nav) ? 'active' : ''}" href="${l.href}"${l.popup ? ` data-popup="${l.popup}"` : ''} title="${esc(l.label)}">
           ${icon(l.icon)}<span class="rl-text"><b>${esc(l.label)}</b><small>${esc(l.note)}</small></span>
         </a>`).join('')}
       </div>
@@ -5265,10 +6942,15 @@ function renderSessionChip() {
 /* the cloud module uses this to swap an account workspace back into the app */
 window.QDCloudBridge = {
   snapshot: () => ws,
+  context() {
+    const route = parseRoute();
+    return { view: route.view, docId: (activeDoc() || {}).id || '' };
+  },
   adopt(data) {
     if (!data) return;
     ws = normalizeWorkspace(data);
     ws.updatedAt = data.updatedAt || ws.updatedAt;
+    resetDocTouch();
     try { localStorage.setItem(APP.storage, JSON.stringify(ws)); } catch (err) { /* storage may be full */ }
     lastSaved = new Date();
     updateChrome();
@@ -5288,10 +6970,10 @@ function viewScan() {
     id: d.id,
     type: d.type,
     title: docTypeTitle(d),
-    person: personLabel(d.employeeId),
+    person: docPerson(d),
     date: fmtDate(d.date, 'short'),
     ref: d.refNo || '',
-    label: `${typeDef(d.type).label} · ${personLabel(d.employeeId)}${d.period ? ' · ' + monthLabel(d.period) : ''}`,
+    label: `${typeDef(d.type).label} · ${docPerson(d)}${d.period ? ' · ' + monthLabel(d.period) : ''}`,
   }));
   window.__reamBrand = ws.brand;
   window.__reamVersion = APP.version;
@@ -5344,10 +7026,30 @@ document.addEventListener('DOMContentLoaded', () => {
   renderSessionChip();
   ensureStarterStamp();
   render();
+  setTimeout(maybeOnboarding, 700);
 
   $('#app').addEventListener('input', onAppInput);
+  const modalRootEl = $('#modalRoot');
+  if (modalRootEl) modalRootEl.addEventListener('input', onAppInput);
   document.addEventListener('change', onAppChange);
   document.addEventListener('click', onAppClick);
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest && e.target.closest('#preview .stamp-mark[data-placement]')) startStampDrag(e);
+  });
+  document.addEventListener('dragstart', (e) => {
+    if (e.target.closest && e.target.closest('#preview .stamp-mark')) e.preventDefault();
+  });
+  document.addEventListener('pointermove', (e) => {
+    const ghost = $('#stampGhost');
+    if (!ghost) return;
+    if (!stampMode || !e.target.closest || !e.target.closest('#preview .page')) { ghost.hidden = true; return; }
+    const stamp = activeStamp();
+    if (!stamp) { ghost.hidden = true; return; }
+    if (ghost.getAttribute('src') !== stamp.dataUrl) ghost.src = stamp.dataUrl;
+    ghost.hidden = false;
+    ghost.style.left = e.clientX + 'px';
+    ghost.style.top = e.clientY + 'px';
+  });
   document.addEventListener('submit', (e) => {
     const shareForm = e.target.closest('[data-share-password-form]');
     if (shareForm) {
@@ -5386,6 +7088,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (window.Motion) Motion.sync(parseRoute().view);
 
   $('#modeSelect').addEventListener('change', (e) => {
+    if (isReadOnly()) { e.target.value = ws.mode; return; }
     ws.mode = e.target.value;
     scheduleSave();
     updateChrome();
@@ -5394,6 +7097,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('#btnExport').addEventListener('click', exportWorkspace);
   $('#fileImport').addEventListener('change', (e) => {
+    if (isReadOnly()) { e.target.value = ''; toast('This workspace is view only.', 'bad'); return; }
     const file = e.target.files && e.target.files[0];
     if (file) importWorkspace(file);
     e.target.value = '';
@@ -5428,11 +7132,87 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    const modalHost = $('#modalRoot');
+    if (modalHost && modalHost.innerHTML.trim()) {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
     closeNavMenus();
     closeDrawer();
     closeDocSwitcher();
     if (stampMode) setStampMode(false);
     if (signMode) setSignMode(false);
+    if (stampSel) { stampSel = ''; paintStampEditBar(); }
+  });
+
+  /* keep keyboard focus inside an open dialog */
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const modal = $('#modalRoot') && $('#modalRoot').querySelector('.modal');
+    if (!modal) return;
+    const items = $$('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', modal)
+      .filter((n) => n.offsetParent !== null || n === document.activeElement);
+    if (!items.length) { e.preventDefault(); modal.focus(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === modal || !modal.contains(active))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || active === modal || !modal.contains(active))) { e.preventDefault(); first.focus(); }
+  });
+
+  /* editor shortcuts: save, undo, redo and document search */
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') {
+      e.preventDefault();
+      if (saveNow()) toast('Saved.');
+      return;
+    }
+    if (key === 'k' && parseRoute().view === 'doc') {
+      const search = $('#svcSearch');
+      if (!search) {
+        e.preventDefault();
+        openDocSwitcher();
+        return;
+      }
+    }
+    if (parseRoute().view !== 'doc') return;
+    const modalHost = $('#modalRoot');
+    if (modalHost && modalHost.innerHTML.trim()) return;
+    if (key === 'z' || key === 'y') {
+      const wantRedo = key === 'y' || (key === 'z' && e.shiftKey);
+      const direction = wantRedo ? 'redo' : 'undo';
+      if (!canHistory(direction)) return;
+      e.preventDefault();
+      applyHistory(direction);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!stampSel || parseRoute().view !== 'doc') return;
+    const field = e.target.closest ? e.target.closest('input, textarea, select, [contenteditable="true"]') : null;
+    if (field) return;
+    const p = selectedStampPlacement();
+    if (!p) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      stampSel = '';
+      removeStampPlacement(p.id);
+      return;
+    }
+    const step = e.shiftKey ? 2 : 0.5;
+    if (e.key === 'ArrowLeft') p.x = Math.round(clamp(p.x - step, 2, 98) * 10) / 10;
+    else if (e.key === 'ArrowRight') p.x = Math.round(clamp(p.x + step, 2, 98) * 10) / 10;
+    else if (e.key === 'ArrowUp') p.y = Math.round(clamp(p.y - step, 1, 99) * 10) / 10;
+    else if (e.key === 'ArrowDown') p.y = Math.round(clamp(p.y + step, 1, 99) * 10) / 10;
+    else return;
+    e.preventDefault();
+    applyStampPlacementStyle(p);
+    scheduleSave();
+    refreshStampPanels();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -5440,7 +7220,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const target = e.target.closest && e.target.closest('[data-action="share-sign-field"]');
     if (!target) return;
     e.preventDefault();
-    openSignaturePad(target.dataset.field);
+    openSignaturePad(target.dataset.field, parseRoute().view !== 'share');
   });
 
   /* ---------------- demo session chip ---------------- */
@@ -5470,6 +7250,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const resetDemo = (e) => {
     if (e) e.preventDefault();
+    if (isReadOnly() || (window.Cloud && Cloud.state && Cloud.state.activeTeamId)) {
+      closeMenu();
+      toast('Switch to your personal workspace before resetting.', 'bad');
+      return;
+    }
     if (!confirm('Reset this workspace? Documents, sets, invoices and snapshots will be cleared and replaced with a fresh sample workspace. Your account copy is updated on the next save.')) return;
     if (window.QDSession) QDSession.reset();
     else {
@@ -5500,6 +7285,7 @@ document.addEventListener('DOMContentLoaded', () => {
         invoices: 'Opened invoicing',
         filetools: 'Opened the file tools',
         scan: 'Opened the scanner',
+        emailsig: 'Built an email signature',
         team: 'Opened the people roster',
         brand: 'Opened branding',
         sessions: 'Opened sessions',
@@ -5524,6 +7310,25 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target.id === 'swSearch') filterSwitcherDocs(e.target.value);
   });
 
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target.closest ? e.target.closest('input, textarea, select, [contenteditable="true"]') : null;
+    if (!typing && (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'))) {
+      const search = $('#svcSearch');
+      if (search) { e.preventDefault(); search.focus(); search.select(); }
+      return;
+    }
+    if (e.target.id !== 'svcSearch') return;
+    if (e.key === 'Escape') {
+      e.target.value = '';
+      filterServices('');
+      return;
+    }
+    if (e.key === 'Enter') {
+      const first = $$('#serviceGroups .svc-card').find((card) => card.offsetParent !== null && card.dataset.type);
+      if (first) { e.preventDefault(); first.click(); }
+    }
+  });
+
   // preview zoom: Ctrl/Cmd + + − 0, plus bare + − when not typing in a field
   document.addEventListener('keydown', (e) => {
     if (!$('#preview .paged')) return;
@@ -5535,7 +7340,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!mod && !field && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepPreviewZoom(0.1); return; }
     if (!mod && !field && e.key === '-') { e.preventDefault(); stepPreviewZoom(-0.1); }
   });
-  window.addEventListener('resize', () => { if (!previewZoomTouched) fitPreviewZoom(); });
+  window.addEventListener('resize', () => {
+    if (!previewZoomTouched) fitPreviewZoom();
+    if (parseRoute().view === 'share') fitShareZoom();
+  });
 
   if (window.Cloud) Cloud.boot(window.QDCloudBridge);
 

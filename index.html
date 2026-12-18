@@ -10,11 +10,13 @@
 <meta name="theme-color" content="#faf8f5" />
 <link rel="preconnect" href="https://rsms.me/" />
 <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-<link rel="stylesheet" href="styles.css?v=20261106i" />
-<link rel="stylesheet" href="theme.css?v=20261106i" />
-<link rel="stylesheet" href="effects.css?v=20261106i" />
-<link rel="icon" type="image/png" href="favicon.png?v=20261106i" />
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261106i" />
+<link rel="stylesheet" href="styles.css?v=20261218r" />
+<link rel="stylesheet" href="bulk.css?v=20261218r" />
+<link rel="stylesheet" href="theme.css?v=20261218r" />
+<link rel="stylesheet" href="effects.css?v=20261218r" />
+<link rel="stylesheet" href="emailsig.css?v=20261218r" />
+<link rel="icon" type="image/png" href="favicon.png?v=20261218r" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261218r" />
 </head>
 <body>
 
@@ -23,7 +25,7 @@
 <div class="shell" id="shell">
   <aside class="rail" id="appRail" aria-label="Workspace and tools">
     <a class="brand rail-brand" href="#/" data-nav="home" aria-label="QuickDoc tools home">
-      <img class="mark" src="logo.png?v=20261106i" alt="" width="34" height="34" aria-hidden="true" />
+      <img class="mark" src="logo.png?v=20261218r" alt="" width="34" height="34" aria-hidden="true" />
       <span class="brand-text">
         <strong>QuickDoc<span> tools</span></strong>
       </span>
@@ -91,8 +93,8 @@
           </div>
           <div class="user-menu-sep"></div>
           <button type="button" role="menuitem" data-cloud-action="open-account">Account</button>
-          <a href="#/sessions" role="menuitem">Saved sessions</a>
-          <a href="#/brand" role="menuitem">Branding &amp; letterhead</a>
+          <a href="#/sessions" role="menuitem" data-popup="sessions">Saved sessions</a>
+          <a href="#/brand" role="menuitem" data-popup="brand">Branding &amp; letterhead</a>
           <a href="#/pdftools" role="menuitem">PDF studio</a>
           <a href="#/filetools" role="menuitem">File tools</a>
           <div class="user-menu-sep"></div>
@@ -110,10 +112,11 @@
         <span class="sr-only">Toggle sidebar</span>
       </button>
       <a class="brand topbar-brand" href="#/" aria-label="QuickDoc tools home">
-        <img class="mark" src="logo.png?v=20261106i" alt="" width="36" height="36" aria-hidden="true" />
+        <img class="mark" src="logo.png?v=20261218r" alt="" width="36" height="36" aria-hidden="true" />
         <span class="brand-text"><strong>QuickDoc<span> tools</span></strong></span>
       </a>
       <div class="tools">
+        <button class="team-chip" id="teamChip" type="button" data-cloud-action="open-account" hidden title="Shared workspace"></button>
         <a class="btn primary qd-login-btn" id="homeLoginBtn" href="#/login">Log in</a>
         <button class="account-btn" id="accountBtn" type="button" data-cloud-action="open-account" aria-label="Account">
           <span class="account-avatar" id="accountAvatar" aria-hidden="true">G</span>
@@ -124,13 +127,14 @@
         </button>
       </div>
     </header>
+    <div class="team-banner" id="teamBanner" role="status" hidden></div>
 
     <main id="app"></main>
 
     <footer class="site-footer" id="siteFooter">
       <div class="site-footer-inner">
         <div class="site-footer-brand">
-          <img class="mark small" src="logo.png?v=20261106i" alt="" width="32" height="32" aria-hidden="true" />
+          <img class="mark small" src="logo.png?v=20261218r" alt="" width="32" height="32" aria-hidden="true" />
           <div>
             <strong>QuickDoc tools</strong>
             <p>Documents, invoices and file tools that run entirely in your browser.</p>
@@ -146,6 +150,7 @@
           </div>
           <div>
             <p class="site-footer-h">Tools</p>
+            <a href="#/bulk">Create in bulk</a>
             <a href="#/pdftools">PDF studio</a>
             <a href="#/filetools/pdf">PDF metadata</a>
             <a href="#/filetools/protect">Passwords</a>
@@ -153,8 +158,8 @@
           </div>
           <div>
             <p class="site-footer-h">More</p>
-            <a href="#/sessions">Sessions</a>
-            <a href="#/brand">Branding</a>
+            <a href="#/sessions" data-popup="sessions">Sessions</a>
+            <a href="#/brand" data-popup="brand">Branding</a>
             <a href="#/">Home</a>
           </div>
         </nav>
@@ -167,33 +172,38 @@
 <div id="printRoot" aria-hidden="true"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="modalRoot"></div>
+<div class="team-cursors" id="teamCursors" aria-hidden="true"></div>
 
-<script src="icons.js?v=20261106i"></script>
-<script src="data.js?v=20261106i"></script>
-<script src="catalog.js?v=20261106i"></script>
-<script src="catalog-hr.js?v=20261106i"></script>
-<script src="catalog-business.js?v=20261106i"></script>
-<script src="catalog-legal.js?v=20261106i"></script>
-<script src="catalog-personal.js?v=20261106i"></script>
-<script src="catalog-tax.js?v=20261106i"></script>
-<script src="official-forms.js?v=20261106i"></script>
-<script src="catalog-immigration.js?v=20261106i"></script>
-<script src="session.js?v=20261106i"></script>
-<script src="vendor/qrcode.js?v=20261106i"></script>
-<script src="collab.js?v=20261106i"></script>
-<script src="render.js?v=20261106i"></script>
-<script src="scan.js?v=20261106i"></script>
-<script src="motion.js?v=20261106i"></script>
-<script src="country.js?v=20261106i"></script>
-<script src="guide.js?v=20261106i"></script>
-<script src="cloud.js?v=20261106i"></script>
-<script src="auth-ui.js?v=20261106i"></script>
-<script src="app.js?v=20261106i"></script>
-<script src="invoice.js?v=20261106i"></script>
-<script src="invoice-ui.js?v=20261106i"></script>
-<script src="filetools.js?v=20261106i"></script>
-<script src="filetools-ui.js?v=20261106i"></script>
-<script src="pdfstudio.js?v=20261106i"></script>
-<script src="pdfstudio-ui.js?v=20261106i"></script>
+<script src="icons.js?v=20261218r"></script>
+<script src="data.js?v=20261218r"></script>
+<script src="catalog.js?v=20261218r"></script>
+<script src="catalog-hr.js?v=20261218r"></script>
+<script src="catalog-business.js?v=20261218r"></script>
+<script src="catalog-legal.js?v=20261218r"></script>
+<script src="catalog-personal.js?v=20261218r"></script>
+<script src="catalog-tax.js?v=20261218r"></script>
+<script src="official-forms.js?v=20261218r"></script>
+<script src="catalog-immigration.js?v=20261218r"></script>
+<script src="catalog-extra.js?v=20261218r"></script>
+<script src="session.js?v=20261218r"></script>
+<script src="vendor/qrcode.js?v=20261218r"></script>
+<script src="collab.js?v=20261218r"></script>
+<script src="render.js?v=20261218r"></script>
+<script src="scan.js?v=20261218r"></script>
+<script src="motion.js?v=20261218r"></script>
+<script src="country.js?v=20261218r"></script>
+<script src="guide.js?v=20261218r"></script>
+<script src="cloud.js?v=20261218r"></script>
+<script src="auth-ui.js?v=20261218r"></script>
+<script src="app.js?v=20261218r"></script>
+<script src="invoice.js?v=20261218r"></script>
+<script src="invoice-ui.js?v=20261218r"></script>
+<script src="filetools.js?v=20261218r"></script>
+<script src="filetools-ui.js?v=20261218r"></script>
+<script src="pdfstudio.js?v=20261218r"></script>
+<script src="pdfstudio-ui.js?v=20261218r"></script>
+<script src="bulk.js?v=20261218r"></script>
+<script src="bulk-ui.js?v=20261218r"></script>
+<script src="emailsig-ui.js?v=20261218r"></script>
 </body>
 </html>

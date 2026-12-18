@@ -577,9 +577,7 @@
       TYPE_ORDER.forEach((id) => {
         const t = DOC_TYPES[id];
         const fieldKeys = new Set((t.fields || []).map((f) => f.k));
-        (t.fields || []).forEach((f) => {
-          if (BASE_TOKENS.has(f.k)) warnings.push(`${id}: field "${f.k}" shadows a roster token`);
-        });
+        /* fields may intentionally override a roster token; that is supported */
         const tokens = String(t.body || '').match(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g) || [];
         tokens.forEach((raw) => {
           const key = raw.replace(/[{}\s]/g, '');

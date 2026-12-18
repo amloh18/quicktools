@@ -14,8 +14,9 @@ const {
   generateAuthenticationOptions,
   verifyAuthenticationResponse,
 } = require('@simplewebauthn/server');
-const { query, pool } = require('./db');
+const { query, pool, withTransaction } = require('./db');
 const { prune } = require('./prune');
+const { mergeWorkspace } = require('./workspace-merge');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 8080);
@@ -34,6 +35,11 @@ const AGENT_CHECK_HOURS = Math.max(1, Number(process.env.AGENT_CHECK_HOURS || 24
 const SERVE_STATIC = String(process.env.SERVE_STATIC ?? '1') !== '0';
 const SESSION_COOKIE = 'qd_session';
 const CHALLENGE_COOKIE = 'qd_chal';
+const TEAM_INVITE_DAYS = Math.max(1, Number(process.env.TEAM_INVITE_DAYS || 7));
+const TEAM_MAX_MEMBERS = Math.max(2, Number(process.env.TEAM_MAX_MEMBERS || 50));
+const TEAM_PRESENCE_MS = 30000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const validUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
 
 const app = express();
 app.disable('x-powered-by');
@@ -354,9 +360,7 @@ function mePayload(session) {
   };
 }
 
-async function workspaceFor(session) {
-  const ownerKind = session.kind;
-  const ownerId = session.kind === 'user' ? session.user_id : session.guest_id;
+async function workspaceRow(ownerKind, ownerId) {
   const result = await query(
     `select data, revision, updated_at
        from workspaces
@@ -399,6 +403,180 @@ async function workspaceFor(session) {
     revision: Number(again.rows[0].revision),
     updatedAt: again.rows[0].updated_at,
   };
+}
+
+async function workspaceFor(session) {
+  const ownerKind = session.kind;
+  const ownerId = session.kind === 'user' ? session.user_id : session.guest_id;
+  return workspaceRow(ownerKind, ownerId);
+}
+
+/* ---------------- shared team workspaces ---------------- */
+async function teamsForUser(userId) {
+  const result = await query(
+    `select t.id, t.name, t.owner_id, t.created_at, t.updated_at,
+            m.role,
+            coalesce(nullif(u.display_name, ''), u.email) as owner_name,
+            (select count(*)::int from team_members c where c.team_id = t.id) as member_count,
+            coalesce(w.revision, 0) as revision, w.updated_at as ws_updated_at
+       from team_members m
+       join teams t on t.id = m.team_id
+       join users u on u.id = t.owner_id
+       left join workspaces w on w.owner_kind = 'team' and w.owner_id = t.id::text
+      where m.user_id = $1
+      order by t.updated_at desc, t.name asc`,
+    [userId]
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    ownerId: row.owner_id,
+    ownerName: row.owner_name || 'Owner',
+    memberCount: Number(row.member_count || 0),
+    revision: Number(row.revision || 0),
+    updatedAt: row.ws_updated_at || row.updated_at,
+    createdAt: row.created_at,
+  }));
+}
+
+function teamView(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    ownerId: row.owner_id,
+    memberCount: Number(row.member_count || 0),
+    revision: Number(row.revision || 0),
+    updatedAt: row.ws_updated_at || row.updated_at,
+    createdAt: row.created_at,
+  };
+}
+
+async function teamById(teamId) {
+  const result = await query('select * from teams where id = $1', [teamId]);
+  return result.rows[0] || null;
+}
+
+async function teamAccess(req, res, teamId, opts = {}) {
+  if (!req.session || req.session.kind !== 'user') {
+    fail(res, 401, 'sign_in_required');
+    return null;
+  }
+  if (!validUuid(teamId)) {
+    fail(res, 404, 'team_not_found');
+    return null;
+  }
+  const result = await query(
+    `select t.id, t.name, t.owner_id, t.created_at, t.updated_at, m.role
+       from teams t
+       left join team_members m on m.team_id = t.id and m.user_id = $2
+      where t.id = $1`,
+    [teamId, req.session.user_id]
+  );
+  const row = result.rows[0];
+  if (!row || !row.role) {
+    fail(res, 404, 'team_not_found');
+    return null;
+  }
+  if (opts.owner && row.role !== 'owner') {
+    fail(res, 403, 'not_owner');
+    return null;
+  }
+  if (opts.write && row.role === 'viewer') {
+    fail(res, 403, 'read_only');
+    return null;
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    ownerId: row.owner_id,
+    role: row.role,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function resolveWorkspaceTarget(req, res, rawTeamId, opts = {}) {
+  const teamId = typeof rawTeamId === 'string' ? rawTeamId.trim() : '';
+  if (teamId) {
+    const team = await teamAccess(req, res, teamId, { write: opts.write });
+    if (!team) return null;
+    return { ownerKind: 'team', ownerId: team.id, team };
+  }
+  if (req.session.kind === 'user') {
+    return { ownerKind: 'user', ownerId: req.session.user_id, team: null };
+  }
+  return { ownerKind: 'guest', ownerId: req.session.guest_id, team: null };
+}
+
+/* Presence is in memory: one VPS Node process owns it. */
+const teamPresence = new Map();
+
+function presenceMap(teamId) {
+  if (!teamPresence.has(teamId)) teamPresence.set(teamId, new Map());
+  return teamPresence.get(teamId);
+}
+
+function presenceList(teamId) {
+  const now = Date.now();
+  const map = teamPresence.get(teamId);
+  if (!map) return [];
+  const out = [];
+  for (const [userId, entry] of map) {
+    if (now - entry.at > TEAM_PRESENCE_MS) {
+      map.delete(userId);
+      continue;
+    }
+    out.push({
+      userId: entry.userId,
+      name: entry.name,
+      role: entry.role,
+      docId: entry.docId || '',
+      at: new Date(entry.at).toISOString(),
+      ...(entry.cursor ? { cursor: entry.cursor } : {}),
+    });
+  }
+  if (!map.size) teamPresence.delete(teamId);
+  return out;
+}
+
+function presenceRemove(teamId, userId) {
+  const map = teamPresence.get(teamId);
+  if (!map) return;
+  if (userId) map.delete(userId);
+  else map.clear();
+  if (!map.size) teamPresence.delete(teamId);
+}
+
+function cleanPresence() {
+  const cutoff = Date.now() - TEAM_PRESENCE_MS;
+  for (const [teamId, map] of teamPresence) {
+    for (const [userId, entry] of map) if (entry.at < cutoff) map.delete(userId);
+    if (!map.size) teamPresence.delete(teamId);
+  }
+}
+setInterval(cleanPresence, 60000).unref();
+
+/* Server-Sent Events push presence and live cursors to open tabs. */
+const teamStreams = new Map();
+
+function broadcastTeam(teamId, event, payload) {
+  const set = teamStreams.get(teamId);
+  if (!set || !set.size) return;
+  const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const stream of set) {
+    try { stream.write(frame); } catch { set.delete(stream); }
+  }
+}
+
+function closeTeamStreams(teamId) {
+  const set = teamStreams.get(teamId);
+  if (!set) return;
+  for (const stream of set) {
+    try { stream.end(); } catch { /* already closed */ }
+  }
+  teamStreams.delete(teamId);
 }
 
 /* ---------------- client country ---------------- */
@@ -529,6 +707,7 @@ app.get('/api/me', async (req, res, next) => {
     if (!session) return fail(res, 401, 'no_session');
     const workspace = await workspaceFor(session);
     let auth = null;
+    let teams = [];
     if (session.kind === 'user') {
       const result = await query(
         `select (select count(*)::int from webauthn_credentials where user_id = $1) as passkeys,
@@ -539,10 +718,12 @@ app.get('/api/me', async (req, res, next) => {
       auth = result.rowCount
         ? { passkeys: Number(result.rows[0].passkeys || 0), password: Boolean(result.rows[0].has_password) }
         : { passkeys: 0, password: false };
+      teams = await teamsForUser(session.user_id);
     }
     res.json({
       ...mePayload(session),
       auth,
+      teams,
       workspace: {
         revision: workspace.revision,
         updatedAt: workspace.updatedAt,
@@ -559,13 +740,14 @@ app.post('/api/session/guest', async (req, res, next) => {
     const existing = await loadSession(req);
     if (existing) {
       const workspace = await workspaceFor(existing);
-      return res.json({ ...mePayload(existing), workspace: { revision: workspace.revision, updatedAt: workspace.updatedAt } });
+      return res.json({ ...mePayload(existing), teams: [], workspace: { revision: workspace.revision, updatedAt: workspace.updatedAt } });
     }
     const guest = await createGuestSession(res);
     res.status(201).json({
       mode: 'guest',
       user: null,
       guest: { id: guest.guestId },
+      teams: [],
       workspace: { revision: 0, updatedAt: nowIso(), empty: true },
       serverTime: nowIso(),
     });
@@ -589,12 +771,15 @@ app.post('/api/auth/logout', async (req, res, next) => {
 /* ---------------- workspace sync ---------------- */
 app.get('/api/workspace', requireSession, async (req, res, next) => {
   try {
-    const workspace = await workspaceFor(req.session);
+    const target = await resolveWorkspaceTarget(req, res, req.query.team);
+    if (!target) return;
+    const workspace = await workspaceRow(target.ownerKind, target.ownerId);
     res.json({
       data: workspace.data,
       revision: workspace.revision,
       updatedAt: workspace.updatedAt,
-      mode: req.session.kind,
+      mode: target.team ? 'team' : req.session.kind,
+      ...(target.team ? { team: { id: target.team.id, name: target.team.name, role: target.team.role } } : {}),
     });
   } catch (err) {
     next(err);
@@ -612,12 +797,59 @@ app.put('/api/workspace', requireSession, async (req, res, next) => {
     if (size > MAX_WORKSPACE_MB * 1024 * 1024) {
       return fail(res, 413, 'workspace_too_large', { limitMb: MAX_WORKSPACE_MB });
     }
-    const ownerKind = req.session.kind;
-    const ownerId = ownerKind === 'user' ? req.session.user_id : req.session.guest_id;
-    const baseRevision = Number.isFinite(Number(body.baseRevision)) ? Number(body.baseRevision) : null;
+    const target = await resolveWorkspaceTarget(req, res, body.teamId || req.query.team, { write: true });
+    if (!target) return;
+    const ownerKind = target.ownerKind;
+    const ownerId = target.ownerId;
+    const baseRevision = Number.isFinite(Number(body.baseRevision)) && body.baseRevision !== null && body.baseRevision !== ''
+      ? Number(body.baseRevision)
+      : null;
 
     let updated;
-    if (baseRevision === null) {
+    let merged = false;
+    let mergedData = null;
+
+    if (ownerKind === 'team') {
+      const incomingUpdatedAt = typeof body.updatedAt === 'string' ? body.updatedAt : '';
+      const outcome = await withTransaction(async (client) => {
+        await client.query(
+          `insert into workspaces (owner_kind, owner_id, data) values ('team', $1, '{}'::jsonb)
+           on conflict (owner_kind, owner_id) do nothing`,
+          [ownerId]
+        );
+        const current = await client.query(
+          `select data, revision, updated_at from workspaces
+            where owner_kind = 'team' and owner_id = $1 for update`,
+          [ownerId]
+        );
+        const row = current.rows[0];
+        const currentRevision = Number(row.revision);
+        const currentData = row.data && typeof row.data === 'object' && !Array.isArray(row.data) ? row.data : {};
+        const empty = Object.keys(currentData).length === 0;
+        const matches = baseRevision !== null && baseRevision === currentRevision;
+        const shouldMerge = !matches && !empty;
+        let nextData = data;
+        if (shouldMerge) {
+          nextData = mergeWorkspace(currentData, data, row.updated_at, incomingUpdatedAt || nowIso());
+        }
+        const saved = await client.query(
+          `update workspaces
+              set data = $1, revision = revision + 1, updated_at = now()
+            where owner_kind = 'team' and owner_id = $2
+            returning revision, updated_at`,
+          [JSON.stringify(nextData), ownerId]
+        );
+        return {
+          revision: Number(saved.rows[0].revision),
+          updatedAt: saved.rows[0].updated_at,
+          merged: shouldMerge,
+          data: shouldMerge ? nextData : null,
+        };
+      });
+      updated = { rows: [outcome] };
+      merged = outcome.merged;
+      mergedData = outcome.data;
+    } else if (baseRevision === null) {
       updated = await query(
         `insert into workspaces (owner_kind, owner_id, data, revision)
          values ($1, $2, $3, 1)
@@ -668,23 +900,483 @@ app.put('/api/workspace', requireSession, async (req, res, next) => {
       }
     }
 
-    if (ownerKind === 'guest') {
+    if (req.session.kind === 'guest') {
       await query(
         `update guests set last_seen_at = now(), expires_at = now() + $2::interval where id = $1`,
-        [ownerId, days(GUEST_DAYS)]
+        [req.session.guest_id, days(GUEST_DAYS)]
       ).catch(() => {});
       await query(
         `update sessions set expires_at = now() + $2::interval where token_hash = $1 and kind = 'guest'`,
         [req.session.token_hash, days(GUEST_DAYS)]
       ).catch(() => {});
     } else {
-      await query('update users set last_seen_at = now() where id = $1', [ownerId]).catch(() => {});
+      await query('update users set last_seen_at = now() where id = $1', [req.session.user_id]).catch(() => {});
     }
 
     res.json({
       ok: true,
       revision: Number(updated.rows[0].revision),
-      updatedAt: updated.rows[0].updated_at,
+      updatedAt: updated.rows[0].updatedAt || updated.rows[0].updated_at,
+      merged,
+      ...(merged ? { data: mergedData } : {}),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ---------------- teams ---------------- */
+function teamName(value) {
+  return String(value == null ? '' : value).trim().replace(/\s+/g, ' ').slice(0, 80);
+}
+
+app.get('/api/teams', requireSession, async (req, res, next) => {
+  try {
+    if (req.session.kind !== 'user') return fail(res, 401, 'sign_in_required');
+    res.json({ teams: await teamsForUser(req.session.user_id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/teams', requireSession, rateLimit('teamcreate', 30, 600000), async (req, res, next) => {
+  try {
+    if (req.session.kind !== 'user') return fail(res, 401, 'sign_in_required');
+    const name = teamName(req.body && req.body.name);
+    if (!name) return fail(res, 400, 'team_name_required');
+    const userId = req.session.user_id;
+    const team = await withTransaction(async (client) => {
+      const inserted = await client.query(
+        `insert into teams (name, owner_id) values ($1, $2) returning *`,
+        [name, userId]
+      );
+      const row = inserted.rows[0];
+      await client.query(
+        `insert into team_members (team_id, user_id, role, invited_by) values ($1, $2, 'owner', $2)`,
+        [row.id, userId]
+      );
+      await client.query(
+        `insert into workspaces (owner_kind, owner_id, data) values ('team', $1, '{}'::jsonb)
+         on conflict (owner_kind, owner_id) do nothing`,
+        [row.id]
+      );
+      return row;
+    });
+    res.status(201).json({
+      team: {
+        id: team.id,
+        name: team.name,
+        role: 'owner',
+        ownerId: team.owner_id,
+        memberCount: 1,
+        revision: 0,
+        updatedAt: team.updated_at,
+        createdAt: team.created_at,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/teams/:id', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id, { owner: true });
+    if (!access) return;
+    const name = teamName(req.body && req.body.name);
+    if (!name) return fail(res, 400, 'team_name_required');
+    const updated = await query(
+      `update teams set name = $2, updated_at = now() where id = $1 returning *`,
+      [access.id, name]
+    );
+    const row = updated.rows[0];
+    res.json({ team: { id: row.id, name: row.name, role: 'owner', ownerId: row.owner_id, createdAt: row.created_at, updatedAt: row.updated_at } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/teams/:id', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id, { owner: true });
+    if (!access) return;
+    await withTransaction(async (client) => {
+      await client.query(`delete from workspaces where owner_kind = 'team' and owner_id = $1`, [access.id]);
+      await client.query('delete from teams where id = $1', [access.id]);
+    });
+    presenceRemove(access.id);
+    closeTeamStreams(access.id);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/teams/:id/members', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id);
+    if (!access) return;
+    const result = await query(
+      `select m.user_id, m.role, m.joined_at,
+              coalesce(nullif(u.display_name, ''), u.email) as name, u.email
+         from team_members m
+         join users u on u.id = m.user_id
+        where m.team_id = $1
+        order by case m.role when 'owner' then 0 when 'editor' then 1 else 2 end, m.joined_at asc`,
+      [access.id]
+    );
+    res.json({
+      members: result.rows.map((row) => ({
+        userId: row.user_id,
+        name: row.name,
+        email: row.email,
+        role: row.role,
+        joinedAt: row.joined_at,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/teams/:id/members/:userId', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id, { owner: true });
+    if (!access) return;
+    const role = req.body && req.body.role;
+    if (role !== 'editor' && role !== 'viewer') return fail(res, 400, 'invalid_role');
+    const targetId = req.params.userId;
+    if (!validUuid(targetId)) return fail(res, 404, 'member_not_found');
+    const current = await query(
+      'select role from team_members where team_id = $1 and user_id = $2',
+      [access.id, targetId]
+    );
+    if (!current.rowCount) return fail(res, 404, 'member_not_found');
+    if (current.rows[0].role === 'owner' || targetId === access.ownerId) {
+      return fail(res, 400, 'cannot_change_owner');
+    }
+    await query(
+      'update team_members set role = $3 where team_id = $1 and user_id = $2',
+      [access.id, targetId, role]
+    );
+    const liveEntry = teamPresence.get(access.id) && teamPresence.get(access.id).get(targetId);
+    if (liveEntry) {
+      liveEntry.role = role;
+      liveEntry.at = Date.now();
+      broadcastTeam(access.id, 'presence', { online: presenceList(access.id) });
+    }
+    res.json({ ok: true, role });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/teams/:id/members/:userId', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id);
+    if (!access) return;
+    const targetId = req.params.userId;
+    if (!validUuid(targetId)) return fail(res, 404, 'member_not_found');
+    const self = req.session.user_id === targetId;
+    if (access.role !== 'owner' && !self) return fail(res, 403, 'not_owner');
+    const current = await query(
+      'select role from team_members where team_id = $1 and user_id = $2',
+      [access.id, targetId]
+    );
+    if (!current.rowCount) return fail(res, 404, 'member_not_found');
+    if (current.rows[0].role === 'owner' || targetId === access.ownerId) {
+      return fail(res, 400, 'owner_cannot_leave');
+    }
+    await query('delete from team_members where team_id = $1 and user_id = $2', [access.id, targetId]);
+    presenceRemove(access.id, targetId);
+    broadcastTeam(access.id, 'presence', { online: presenceList(access.id) });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function inviteView(row) {
+  const expired = new Date(row.expires_at) <= new Date();
+  const usedUp = Number(row.uses) >= Number(row.max_uses);
+  return {
+    token: row.token,
+    role: row.role,
+    label: row.label || '',
+    uses: Number(row.uses || 0),
+    maxUses: Number(row.max_uses || 0),
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    revokedAt: row.revoked_at || null,
+    active: !row.revoked_at && !expired && !usedUp,
+  };
+}
+
+function inviteProblem(row) {
+  if (!row) return { status: 404, error: 'invite_not_found' };
+  if (row.revoked_at) return { status: 410, error: 'invite_revoked' };
+  if (new Date(row.expires_at) <= new Date()) return { status: 410, error: 'invite_expired' };
+  if (Number(row.uses) >= Number(row.max_uses)) return { status: 410, error: 'invite_limit' };
+  return null;
+}
+
+app.post('/api/teams/:id/invites', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id, { owner: true });
+    if (!access) return;
+    const role = req.body && req.body.role === 'viewer' ? 'viewer' : 'editor';
+    const label = String((req.body && req.body.label) || '').trim().slice(0, 80);
+    const token = randomId('inv_');
+    const inserted = await query(
+      `insert into team_invites (token, team_id, role, created_by, label, expires_at)
+       values ($1, $2, $3, $4, $5, now() + $6::interval)
+       returning *`,
+      [token, access.id, role, req.session.user_id, label, days(TEAM_INVITE_DAYS)]
+    );
+    res.status(201).json({ invite: inviteView(inserted.rows[0]) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/teams/:id/invites', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id, { owner: true });
+    if (!access) return;
+    const result = await query(
+      `select * from team_invites where team_id = $1 order by created_at desc limit 50`,
+      [access.id]
+    );
+    res.json({ invites: result.rows.map(inviteView) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/teams/invites/:token', requireSession, async (req, res, next) => {
+  try {
+    if (req.session.kind !== 'user') return fail(res, 401, 'sign_in_required');
+    const token = String(req.params.token || '');
+    const found = await query(
+      `select i.*, m.role as my_role
+         from team_invites i
+         left join team_members m on m.team_id = i.team_id and m.user_id = $2
+        where i.token = $1`,
+      [token, req.session.user_id]
+    );
+    if (!found.rowCount) return fail(res, 404, 'invite_not_found');
+    if (found.rows[0].my_role !== 'owner') return fail(res, 403, 'not_owner');
+    await query('update team_invites set revoked_at = now() where token = $1', [token]);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/teams/invite/:token', rateLimit('inviteview', 120, 600000), async (req, res, next) => {
+  try {
+    const token = String(req.params.token || '');
+    const found = await query(
+      `select i.*, t.name as team_name, t.id as team_pk,
+              coalesce(nullif(u.display_name, ''), u.email) as owner_name,
+              (select count(*)::int from team_members c where c.team_id = t.id) as member_count
+         from team_invites i
+         join teams t on t.id = i.team_id
+         join users u on u.id = t.owner_id
+        where i.token = $1`,
+      [token]
+    );
+    const row = found.rows[0];
+    const problem = inviteProblem(row);
+    if (problem) return fail(res, problem.status, problem.error);
+    const session = await loadSession(req).catch(() => null);
+    let joined = false;
+    if (session && session.kind === 'user') {
+      const member = await query(
+        'select 1 from team_members where team_id = $1 and user_id = $2',
+        [row.team_pk, session.user_id]
+      );
+      joined = member.rowCount > 0;
+    }
+    res.json({
+      team: {
+        id: row.team_pk,
+        name: row.team_name,
+        ownerName: row.owner_name,
+        memberCount: Number(row.member_count || 0),
+      },
+      role: row.role,
+      label: row.label || '',
+      expiresAt: row.expires_at,
+      joined,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/teams/invite/:token/accept', requireSession, async (req, res, next) => {
+  try {
+    if (req.session.kind !== 'user') return fail(res, 401, 'sign_in_required');
+    const token = String(req.params.token || '');
+    const userId = req.session.user_id;
+    const outcome = await withTransaction(async (client) => {
+      const found = await client.query(
+        `select i.*, t.name as team_name
+           from team_invites i
+           join teams t on t.id = i.team_id
+          where i.token = $1
+          for update of i`,
+        [token]
+      );
+      const row = found.rows[0];
+      if (!row) return { problem: { status: 404, error: 'invite_not_found' } };
+      const problem = inviteProblem(row);
+      if (problem) return { problem };
+      const member = await client.query(
+        'select role from team_members where team_id = $1 and user_id = $2',
+        [row.team_id, userId]
+      );
+      if (member.rowCount) {
+        return {
+          alreadyMember: true,
+          team: { id: row.team_id, name: row.team_name, role: member.rows[0].role },
+        };
+      }
+      const count = await client.query(
+        'select count(*)::int as count from team_members where team_id = $1',
+        [row.team_id]
+      );
+      if (Number(count.rows[0].count) >= TEAM_MAX_MEMBERS) {
+        return { problem: { status: 409, error: 'team_full' } };
+      }
+      await client.query(
+        `insert into team_members (team_id, user_id, role, invited_by)
+         values ($1, $2, $3, $4)`,
+        [row.team_id, userId, row.role, row.created_by]
+      );
+      await client.query(
+        'update team_invites set uses = uses + 1 where token = $1',
+        [token]
+      );
+      await client.query(
+        `insert into workspaces (owner_kind, owner_id, data) values ('team', $1, '{}'::jsonb)
+         on conflict (owner_kind, owner_id) do nothing`,
+        [row.team_id]
+      );
+      return {
+        alreadyMember: false,
+        team: { id: row.team_id, name: row.team_name, role: row.role },
+      };
+    });
+    if (outcome.problem) return fail(res, outcome.problem.status, outcome.problem.error);
+    res.json({ ok: true, team: outcome.team, alreadyMember: outcome.alreadyMember });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/teams/:id/presence', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id);
+    if (!access) return;
+    const session = req.session;
+    const name = (session.display_name && String(session.display_name).trim())
+      || (session.email ? String(session.email).split('@')[0] : 'Member');
+    const docId = String((req.body && req.body.docId) || '').slice(0, 90);
+    presenceMap(access.id).set(session.user_id, {
+      userId: session.user_id,
+      name: name.slice(0, 60),
+      role: access.role,
+      docId,
+      at: Date.now(),
+    });
+    const ws = await query(
+      `select revision, updated_at from workspaces where owner_kind = 'team' and owner_id = $1`,
+      [access.id]
+    );
+    const online = presenceList(access.id);
+    broadcastTeam(access.id, 'presence', { online });
+    res.json({
+      teamId: access.id,
+      online,
+      revision: ws.rowCount ? Number(ws.rows[0].revision) : 0,
+      updatedAt: ws.rowCount ? ws.rows[0].updated_at : nowIso(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/teams/:id/cursor', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id);
+    if (!access) return;
+    const body = req.body || {};
+    const x = Number(body.x);
+    const y = Number(body.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return fail(res, 400, 'invalid_cursor');
+    const session = req.session;
+    const name = ((session.display_name && String(session.display_name).trim())
+      || (session.email ? String(session.email).split('@')[0] : 'Member')).slice(0, 60);
+    const docId = String(body.docId || '').slice(0, 90);
+    const map = presenceMap(access.id);
+    const isNew = !map.has(session.user_id);
+    const existing = map.get(session.user_id) || {
+      userId: session.user_id,
+      name,
+      role: access.role,
+      docId: '',
+      at: Date.now(),
+    };
+    const now = Date.now();
+    existing.at = now;
+    existing.role = access.role;
+    existing.cursor = {
+      x: Math.min(1, Math.max(0, x)),
+      y: Math.min(1, Math.max(0, y)),
+      docId,
+      at: now,
+    };
+    map.set(session.user_id, existing);
+    broadcastTeam(access.id, 'cursor', {
+      userId: session.user_id,
+      name: existing.name,
+      role: access.role,
+      x: existing.cursor.x,
+      y: existing.cursor.y,
+      docId,
+      at: now,
+    });
+    if (isNew) broadcastTeam(access.id, 'presence', { online: presenceList(access.id) });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/teams/:id/live', requireSession, async (req, res, next) => {
+  try {
+    const access = await teamAccess(req, res, req.params.id);
+    if (!access) return;
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    if (!teamStreams.has(access.id)) teamStreams.set(access.id, new Set());
+    const set = teamStreams.get(access.id);
+    set.add(res);
+    res.write(`event: presence\ndata: ${JSON.stringify({ online: presenceList(access.id) })}\n\n`);
+    const beat = setInterval(() => {
+      try { res.write(': ping\n\n'); } catch { /* closed */ }
+    }, 20000);
+    if (beat.unref) beat.unref();
+    req.on('close', () => {
+      clearInterval(beat);
+      set.delete(res);
+      if (!set.size) teamStreams.delete(access.id);
     });
   } catch (err) {
     next(err);
@@ -927,11 +1619,13 @@ async function userAuthResponse(req, res, user) {
   );
   await query('update users set last_seen_at = now() where id = $1', [user.id]).catch(() => {});
   const workspace = await workspaceFor({ kind: 'user', user_id: user.id });
+  const teams = await teamsForUser(user.id);
   return {
     ok: true,
     mode: 'user',
     user: { id: user.id, email: user.email, displayName: user.display_name },
     guest: null,
+    teams,
     auth: {
       passkeys: Number((auth.rows[0] && auth.rows[0].passkeys) || 0),
       password: Boolean(auth.rows[0] && auth.rows[0].has_password),
@@ -995,6 +1689,26 @@ app.post('/api/auth/password/login', rateLimit('pwlogin', 25, 600000), async (re
     if (!ok) return fail(res, 401, 'invalid_credentials');
 
     res.json(await userAuthResponse(req, res, user));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/password/change', rateLimit('pwchange', 20, 600000), requireSession, async (req, res, next) => {
+  try {
+    if (req.session.kind !== 'user') return fail(res, 400, 'not_a_user');
+    const nextPassword = validPassword(req.body && req.body.password);
+    if (!nextPassword) return fail(res, 400, 'weak_password');
+    const current = String((req.body && req.body.current) || '').slice(0, 400);
+    const user = (await query('select id, password_hash from users where id = $1', [req.session.user_id])).rows[0];
+    if (!user) return fail(res, 401, 'no_session');
+    if (user.password_hash) {
+      const ok = await verifyPassword(current, user.password_hash);
+      if (!ok) return fail(res, 403, 'invalid_credentials');
+    }
+    const passwordHash = await hashPassword(nextPassword);
+    await query('update users set password_hash = $2, updated_at = now() where id = $1', [user.id, passwordHash]);
+    res.json({ ok: true, auth: { password: true } });
   } catch (err) {
     next(err);
   }
