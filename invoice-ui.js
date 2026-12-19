@@ -97,6 +97,22 @@ const InvoiceUI = (function () {
     return view;
   }
 
+  /* scale the A4 sheet down to the pane width, keeping true A4 proportions */
+  let invFitBound = false;
+  function fitInvSheets() {
+    if (!invFitBound) {
+      invFitBound = true;
+      window.addEventListener('resize', () => fitInvSheets());
+    }
+    document.querySelectorAll('.inv-preview-scroll').forEach((wrap) => {
+      const box = wrap.firstElementChild;
+      if (!box) return;
+      const avail = Math.max(220, wrap.clientWidth - 32);
+      const z = Math.min(1, avail / 794);
+      box.style.zoom = z.toFixed(4);
+    });
+  }
+
   function mount(route, app) {
     currentRoute = route;
     syncRegionFromCountry();
@@ -117,6 +133,8 @@ const InvoiceUI = (function () {
     $$('#mainNav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navKey(route.view)));
     if (route.view === 'invoice') refreshPreview();
     if (route.view === 'statement') refreshStatement();
+    if (route.view === 'sample') refreshSamplePreview();
+    requestAnimationFrame(fitInvSheets);
     window.scrollTo(0, 0);
   }
 
@@ -136,48 +154,23 @@ const InvoiceUI = (function () {
     <section class="group" data-group="invoicing">
       <div class="group-head"><h2>Invoicing &amp; books</h2><p>Region-aware tax invoices, purchase bills, receivables, payables and bank reconciliation.</p></div>
       <div class="cards">
-        <a class="svc-card" href="#/invoices">
-          <span class="svc-icon">₹</span>
-          <h3>Sales invoices</h3>
-          <p>GST, VAT and sales-tax invoices that configure themselves for the country you sell in.</p>
-          <span class="svc-meta">${open} open · ${sales.length} total</span>
-        </a>
-        <a class="svc-card" href="#/bills">
-          <span class="svc-icon">⇥</span>
-          <h3>Purchase bills</h3>
-          <p>Record what vendors bill you, claim input tax, and track what is still payable.</p>
-          <span class="svc-meta">${billDocs.length} bills recorded</span>
-        </a>
-        <a class="svc-card" href="#/receivables">
-          <span class="svc-icon">◷</span>
-          <h3>Receivables</h3>
-          <p>Ageing by 0–30, 31–60, 61–90 and 90+ days, with the total still owed by customers.</p>
-          <span class="svc-meta">${E.money(recv, cur)} · ${open} awaiting payment</span>
-        </a>
-        <a class="svc-card" href="#/payables">
-          <span class="svc-icon">◴</span>
-          <h3>Payables</h3>
-          <p>The same ageing on the buying side — what you still owe vendors, and how late it is.</p>
-          <span class="svc-meta">${E.money(pay, cur)} · ${openBills} open bills</span>
-        </a>
-        <a class="svc-card" href="#/reconcile">
-          <span class="svc-icon">⇄</span>
-          <h3>Bank reconciliation</h3>
-          <p>Import a CSV or PDF statement, match receipts to invoices, and see exactly what is still unexplained.</p>
-          <span class="svc-meta">${s.accounts.length} accounts · ${s.statementLines.length} lines</span>
-        </a>
-        <a class="svc-card" href="#/statement">
-          <span class="svc-icon">▤</span>
-          <h3>Statement of account</h3>
-          <p>A columnar debit / credit / balance statement for one customer or vendor, with opening b/f and closing c/f.</p>
-          <span class="svc-meta">opening + movements = closing, checked</span>
-        </a>
-        <a class="svc-card" href="#/regions">
-          <span class="svc-icon">⚙</span>
-          <h3>Tax &amp; issuer settings</h3>
-          <p>Your letterhead, tax IDs, bank details and the default country whose rules new invoices follow.</p>
-          <span class="svc-meta">${esc(E.region(s.defaultRegion).country)} · ${esc(cur)}</span>
-        </a>
+        ${[
+          ['#/invoices', 'rupee', 'Sales invoices', 'GST, VAT and sales-tax invoices that configure themselves for the country you sell in.', `${open} open · ${sales.length} total`],
+          ['#/bills', 'upload', 'Purchase bills', 'Record what vendors bill you, claim input tax, and track what is still payable.', `${billDocs.length} bills recorded`],
+          ['#/receivables', 'clock', 'Receivables', 'Ageing by 0–30, 31–60, 61–90 and 90+ days, with the total still owed by customers.', `${E.money(recv, cur)} · ${open} awaiting payment`],
+          ['#/payables', 'sessions', 'Payables', 'The same ageing on the buying side — what you still owe vendors, and how late it is.', `${E.money(pay, cur)} · ${openBills} open bills`],
+          ['#/reconcile', 'swap', 'Bank reconciliation', 'Import a CSV or PDF statement, match receipts to invoices, and see exactly what is still unexplained.', `${s.accounts.length} accounts · ${s.statementLines.length} lines`],
+          ['#/statement', 'docs', 'Statement of account', 'A columnar debit / credit / balance statement for one customer or vendor, with opening b/f and closing c/f.', 'opening + movements = closing, checked'],
+          ['#/regions', 'sliders', 'Tax &amp; issuer settings', 'Your letterhead, tax IDs, bank details and the default country whose rules new invoices follow.', `${esc(E.region(s.defaultRegion).country)} · ${esc(cur)}`],
+        ].map(([href, ico, title, copy, meta], i) => `
+          <a class="svc-card" href="${href}" style="--i:${i}">
+            <span class="svc-art tone-${i % 4}" aria-hidden="true"><span class="svc-art-frame">${icon(ico)}</span></span>
+            <span class="svc-body">
+              <h3>${title}</h3>
+              <p>${copy}</p>
+              <span class="svc-meta">${meta}</span>
+            </span>
+          </a>`).join('')}
       </div>
     </section>`;
   }
@@ -474,6 +467,7 @@ const InvoiceUI = (function () {
     const opts = statementOpts(s);
     const model = E.statementFor(s, opts);
     box.innerHTML = E.statementHTML(s, opts);
+    requestAnimationFrame(fitInvSheets);
     const tie = $('#stmtTie');
     if (tie) tie.innerHTML = tieBadge(model);
   }
@@ -649,6 +643,7 @@ const InvoiceUI = (function () {
     }
     refreshLineFoots(inv, s);
     refreshIssues(inv, s);
+    requestAnimationFrame(fitInvSheets);
   }
 
   function refreshLineFoots(inv, s) {
@@ -1126,6 +1121,7 @@ const InvoiceUI = (function () {
     set('smpDebit', model.totalDebit);
     set('smpCredit', model.totalCredit);
     set('smpClosing', model.closing);
+    requestAnimationFrame(fitInvSheets);
   }
 
   let smpPreviewTimer = null;

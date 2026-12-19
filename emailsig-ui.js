@@ -44,11 +44,42 @@ const EmailSigUI = (function () {
   };
 
   const LAYOUTS = [
-    ['classic', 'Classic — photo, divider and details'],
-    ['card', 'Card — soft panel with an accent edge'],
-    ['stacked', 'Stacked — name and details in one column'],
-    ['minimal', 'Minimal — one compact line of contact'],
-    ['banner', 'Banner — coloured header with your logo'],
+    ['classic', 'Classic'],
+    ['card', 'Card'],
+    ['stacked', 'Stacked'],
+    ['minimal', 'Minimal'],
+    ['banner', 'Banner'],
+    ['split', 'Split'],
+    ['sidebar', 'Sidebar'],
+    ['ribbon', 'Ribbon'],
+    ['monogram', 'Monogram'],
+    ['bold', 'Bold'],
+    ['elegant', 'Elegant'],
+    ['compact', 'Compact'],
+    ['corporate', 'Corporate'],
+    ['modern', 'Modern'],
+    ['gradient', 'Gradient'],
+    ['badge', 'Badge'],
+    ['double', 'Double column'],
+    ['quote', 'Quote'],
+    ['boxed', 'Boxed'],
+    ['script', 'Script'],
+    ['tab', 'Tab'],
+    ['stripe', 'Stripe'],
+    ['grid', 'Contact grid'],
+    ['spotlight', 'Spotlight'],
+    ['outline', 'Outline'],
+    ['dark', 'Dark panel'],
+  ];
+  const ACCENT_SWATCHES = [
+    ['Navy', '#14315c'],
+    ['Slate', '#334155'],
+    ['Teal', '#0f766e'],
+    ['Forest', '#166534'],
+    ['Plum', '#7e22ce'],
+    ['Crimson', '#be123c'],
+    ['Amber', '#b45309'],
+    ['Ink', '#1f2937'],
   ];
   const FONTS = [
     ['Arial, Helvetica, sans-serif', 'Arial / Helvetica'],
@@ -111,99 +142,302 @@ const EmailSigUI = (function () {
       + '</div>';
   }
 
+  function mixHex(hex, ratio) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return '#eef2f7';
+    const n = parseInt(m[1], 16);
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * ratio));
+    return '#' + ch.map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
   function signatureHtml(st) {
     const size = Number(st.size) || 13;
     const font = st.font || DEFAULTS.font;
     const color = st.text || DEFAULTS.text;
     const muted = st.muted || DEFAULTS.muted;
     const accent = st.accent || DEFAULTS.accent;
+    const soft = mixHex(accent, 0.9);
+    const softer = mixHex(accent, 0.95);
     const f = (n) => `${n}px`;
-    const textLink = (href, label) => `<a href="${esc(href)}" style="color:${color};text-decoration:none;font-family:${font};">${esc(label)}</a>`;
-    const accentLink = (href, label) => `<a href="${esc(href)}" style="color:${accent};text-decoration:none;font-family:${font};">${esc(label)}</a>`;
-    const email = String(st.email || '').trim() ? accentLink('mailto:' + String(st.email).trim(), String(st.email).trim()) : '';
-    const phone = String(st.phone || '').trim() ? textLink('tel:' + String(st.phone).replace(/[^\d+]/g, ''), String(st.phone).trim()) : '';
-    const site = String(st.website || '').trim() ? accentLink(linkUrl(st.website), String(st.website).trim()) : '';
-    const address = st.showAddress && String(st.address || '').trim() ? esc(String(st.address).trim()) : '';
-    const photo = st.showPhoto && st.photo
-      ? `<img src="${esc(st.photo)}" width="88" height="88" alt="" style="display:block;width:88px;height:88px;max-width:88px;border-radius:50%;object-fit:cover;border:0;outline:none;" />`
-      : '';
-    const logo = st.showLogo && st.logo
-      ? `<img src="${esc(st.logo)}" alt="${esc(st.company || 'Logo')}" style="display:block;max-width:130px;max-height:48px;width:auto;height:auto;border:0;outline:none;" />`
-      : '';
-    const name = `<div style="font-family:${font};font-size:${f(size + 3)};line-height:1.25;font-weight:700;color:${accent};">${esc(st.name || 'Your name')}</div>`;
-    const role = String(st.role || '').trim()
-      ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.4;color:${muted};margin-top:1px;">${esc(String(st.role).trim())}${String(st.company || '').trim() ? ' &middot; ' + esc(String(st.company).trim()) : ''}</div>`
-      : (String(st.company || '').trim() ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.4;color:${muted};margin-top:1px;">${esc(String(st.company).trim())}</div>` : '');
-    const tagline = String(st.tagline || '').trim()
-      ? `<div style="font-family:${font};font-size:${f(Math.max(10, size - 2))};line-height:1.4;color:${muted};font-style:italic;margin-top:4px;">${esc(String(st.tagline).trim())}</div>`
-      : '';
-    const line = (html) => html ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.5;color:${muted};margin-top:2px;">${html}</div>` : '';
-    const contact = [
-      [email, phone].filter(Boolean).join(' &nbsp;|&nbsp; '),
-      site,
-      address,
-    ].filter(Boolean).map(line).join('');
+    const layout = st.layout && LAYOUTS.some(([id]) => id === st.layout) ? st.layout : 'classic';
+
+    const nameStr = String(st.name || 'Your name').trim();
+    const roleStr = String(st.role || '').trim();
+    const coStr = String(st.company || '').trim();
+    const tagStr = String(st.tagline || '').trim();
+    const addrStr = st.showAddress && String(st.address || '').trim() ? String(st.address).trim() : '';
+    const emailStr = String(st.email || '').trim();
+    const phoneStr = String(st.phone || '').trim();
+    const siteStr = String(st.website || '').trim();
+    const initialsStr = nameStr.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'Y';
+
+    const link = (href, label, c = accent) => `<a href="${esc(href)}" style="color:${c};text-decoration:none;font-family:${font};">${esc(label)}</a>`;
+    const emailLink = emailStr ? link('mailto:' + emailStr, emailStr, accent) : '';
+    const phoneLink = phoneStr ? link('tel:' + phoneStr.replace(/[^\d+]/g, ''), phoneStr, color) : '';
+    const siteLink = siteStr ? link(linkUrl(siteStr), siteStr, accent) : '';
+    const addrHtml = addrStr ? esc(addrStr) : '';
+    const inlineContact = [emailLink, phoneLink].filter(Boolean).join(' &nbsp;|&nbsp; ');
     const socials = socialRows(st, size);
     const cta = String(st.ctaText || '').trim() && String(st.ctaUrl || '').trim()
       ? `<div style="margin:8px 0 0;"><a href="${esc(linkUrl(st.ctaUrl))}" style="display:inline-block;padding:6px 12px;border-radius:5px;background:${accent};color:#ffffff;font-family:${font};font-size:${f(Math.max(10, size - 2))};font-weight:600;text-decoration:none;">${esc(String(st.ctaText).trim())}</a></div>`
       : '';
-    const table = (inner) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${inner}</table>`;
-    const outer = (inner) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;max-width:560px;"><tbody>${inner}</tbody></table>`;
 
-    if (st.layout === 'card') {
+    const line = (html, c = muted) => html ? `<div style="font-family:${font};font-size:${f(Math.max(10, size - 1))};line-height:1.5;color:${c};margin-top:3px;">${html}</div>` : '';
+    const contactLines = () => [inlineContact, siteLink, addrHtml].filter(Boolean).map((x) => line(x)).join('');
+    const rule = (bg = '#e2e8f0', margin = '9px 0 7px', h = '1px') => `<div style="height:${h};line-height:${h};font-size:0;background:${bg};margin:${margin};">&nbsp;</div>`;
+    const photoOf = (px, radius = '50%', extra = '') => (st.showPhoto && st.photo
+      ? `<img src="${esc(st.photo)}" width="${px}" height="${px}" alt="" style="display:block;width:${px}px;height:${px}px;max-width:${px}px;border-radius:${radius};object-fit:cover;border:0;outline:none;${extra}" />`
+      : '');
+    const avatarOf = (px, bg = accent, fg = '#ffffff', radius = '50%') => `<div style="width:${px}px;height:${px}px;line-height:${px}px;border-radius:${radius};background:${bg};color:${fg};font-family:${font};font-size:${Math.round(px * 0.36)}px;font-weight:700;text-align:center;letter-spacing:.02em;">${esc(initialsStr)}</div>`;
+    const picOf = (px, radius = '50%') => photoOf(px, radius) || (st.showPhoto ? avatarOf(px, accent, '#ffffff', radius) : '');
+    const logoOf = (maxW = 130, maxH = 48) => (st.showLogo && st.logo
+      ? `<img src="${esc(st.logo)}" alt="${esc(coStr || 'Logo')}" style="display:block;max-width:${maxW}px;max-height:${maxH}px;width:auto;height:auto;border:0;outline:none;" />`
+      : '');
+
+    const nameAt = (c = accent, sz = size + 3, extra = '') => `<div style="font-family:${font};font-size:${f(sz)};line-height:1.22;font-weight:700;color:${c};${extra}">${esc(nameStr)}</div>`;
+    const roleAt = (c = muted, extra = '') => {
+      const r = roleStr ? esc(roleStr) + (coStr ? ' &middot; ' + esc(coStr) : '') : esc(coStr);
+      return r ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.42;color:${c};margin-top:2px;${extra}">${r}</div>` : '';
+    };
+    const tagAt = (c = muted, extra = '') => tagStr ? `<div style="font-family:${font};font-size:${f(Math.max(10, size - 2))};line-height:1.45;color:${c};font-style:italic;margin-top:4px;${extra}">${esc(tagStr)}</div>` : '';
+
+    const table = (inner, attrs = '') => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;${attrs}">${inner}</table>`;
+    const row = (cells) => `<tr>${cells.join('')}</tr>`;
+    const outer = (inner, maxW = 560) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;max-width:${maxW}px;"><tbody>${inner}</tbody></table>`;
+
+    if (layout === 'card') {
       const inner = [];
-      if (photo) inner.push(`<td valign="top" style="padding:0 14px 0 0;">${photo}</td>`);
+      const pic = photoOf(88);
+      if (pic) inner.push(`<td valign="top" style="padding:0 14px 0 0;">${pic}</td>`);
       inner.push(`<td valign="top">
-        ${name}${role}${tagline}
-        <div style="height:1px;line-height:1px;font-size:0;background:#e2e8f0;margin:9px 0 7px;">&nbsp;</div>
-        ${line([email, phone].filter(Boolean).join(' &nbsp;|&nbsp; '))}${line(site)}${line(address)}${socials}${cta}
+        ${nameAt()}${roleAt()}${tagAt()}
+        ${rule()}
+        ${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}
       </td>`);
-      if (logo) inner.push(`<td valign="top" style="padding:0 0 0 14px;">${logo}</td>`);
+      if (logoOf()) inner.push(`<td valign="top" style="padding:0 0 0 14px;">${logoOf()}</td>`);
       return outer(`<tr><td style="padding:14px 16px;background:#f8fafc;border-left:4px solid ${accent};border-radius:6px;">
         ${table(`<tr>${inner.join('')}</tr>`)}
       </td></tr>`);
     }
 
-    if (st.layout === 'stacked') {
+    if (layout === 'stacked') {
       const inner = [];
-      if (logo) inner.push(`<div style="margin-bottom:9px;">${logo}</div>`);
-      inner.push(name + role + tagline);
-      inner.push(`<div style="height:1px;line-height:1px;font-size:0;background:#e2e8f0;margin:10px 0 7px;">&nbsp;</div>`);
-      inner.push(line(email) + line(phone) + line(site) + line(address) + socials + cta);
+      if (logoOf()) inner.push(`<div style="margin-bottom:9px;">${logoOf()}</div>`);
+      inner.push(nameAt() + roleAt() + tagAt());
+      inner.push(rule('#e2e8f0', '10px 0 7px'));
+      inner.push(line(emailLink) + line(phoneLink) + line(siteLink) + line(addrHtml) + socials + cta);
       return outer(`<tr><td style="font-family:${font};color:${color};">${inner.join('')}</td></tr>`);
     }
 
-    if (st.layout === 'minimal') {
-      const inlineRole = String(st.role || '').trim() ? ` &middot; ${esc(String(st.role).trim())}` : '';
-      const inlineCo = String(st.company || '').trim() ? ` &middot; ${esc(String(st.company).trim())}` : '';
-      const inlineContact = [email, phone, site].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
-      const body = `<div style="font-family:${font};font-size:${f(size)};line-height:1.5;color:${color};"><strong style="color:${accent};">${esc(st.name || 'Your name')}</strong>${inlineRole}${inlineCo}</div>`
-        + (inlineContact ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.5;color:${muted};margin-top:2px;">${inlineContact}</div>` : '')
-        + line(address) + socials + cta;
+    if (layout === 'minimal') {
+      const inlineRole = roleStr ? ` &middot; ${esc(roleStr)}` : '';
+      const inlineCo = coStr ? ` &middot; ${esc(coStr)}` : '';
+      const inlineAll = [emailLink, phoneLink, siteLink].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
+      const body = `<div style="font-family:${font};font-size:${f(size)};line-height:1.5;color:${color};"><strong style="color:${accent};">${esc(nameStr)}</strong>${inlineRole}${inlineCo}</div>`
+        + (inlineAll ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.5;color:${muted};margin-top:2px;">${inlineAll}</div>` : '')
+        + line(addrHtml) + socials + cta;
       return outer(`<tr><td style="font-family:${font};color:${color};">${body}</td></tr>`);
     }
 
-    if (st.layout === 'banner') {
-      const headLeft = `<div style="font-family:${font};font-size:${f(size + 3)};line-height:1.25;font-weight:700;color:#ffffff;">${esc(st.name || 'Your name')}</div>`
-        + (String(st.role || '').trim() ? `<div style="font-family:${font};font-size:${f(Math.max(11, size - 1))};line-height:1.4;color:#ffffff;opacity:.86;margin-top:1px;">${esc(String(st.role).trim())}${String(st.company || '').trim() ? ' &middot; ' + esc(String(st.company).trim()) : ''}</div>` : '');
-      const head = logo
-        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td valign="middle">${headLeft}</td><td valign="middle" align="right" style="padding-left:12px;">${logo}</td></tr></table>`
+    if (layout === 'banner') {
+      const headLeft = nameAt('#ffffff') + roleAt('#ffffff', 'opacity:.86;');
+      const head = logoOf()
+        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td valign="middle">${headLeft}</td><td valign="middle" align="right" style="padding-left:12px;">${logoOf()}</td></tr></table>`
         : headLeft;
       return outer(`<tr><td style="background:${accent};padding:12px 16px;">${head}</td></tr>`
         + `<tr><td style="padding:11px 16px 13px;border:1px solid #e2e8f0;border-top:0;border-radius:0 0 6px 6px;">
-          ${tagline}${line([email, phone].filter(Boolean).join(' &nbsp;|&nbsp; '))}${line(site)}${line(address)}${socials}${cta}
+          ${tagAt()}${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}
         </td></tr>`);
+    }
+
+    if (layout === 'split') {
+      return outer(`<tr>
+        <td valign="top" style="padding:2px 0 2px 14px;border-left:4px solid ${accent};">${nameAt()}${roleAt()}${tagAt()}${rule(accent, '9px 0 7px', '2px')}${contactLines()}${socials}${cta}</td>
+        ${logoOf() ? `<td valign="top" width="140" align="right" style="padding:2px 0 0 12px;">${logoOf(120, 44)}</td>` : ''}
+      </tr>`);
+    }
+
+    if (layout === 'sidebar') {
+      const pic = picOf(64);
+      return outer(`<tr>
+        <td valign="top" width="96" style="width:96px;padding:14px 8px;background:${accent};text-align:center;border-radius:8px 0 0 8px;">
+          ${pic ? `<div style="display:inline-block;">${pic}</div>` : ''}
+          ${logoOf() ? `<div style="margin-top:${pic ? '8px' : '0'};">${logoOf(74, 30)}</div>` : ''}
+        </td>
+        <td valign="top" style="padding:6px 0 6px 14px;">${nameAt()}${roleAt()}${tagAt()}${contactLines()}${socials}${cta}</td>
+      </tr>`);
+    }
+
+    if (layout === 'ribbon') {
+      const head = logoOf()
+        ? table(row([`<td valign="middle">${nameAt()}${roleAt()}</td>`, `<td valign="middle" align="right" style="padding-left:12px;">${logoOf(110, 36)}</td>`]), 'width:100%;')
+        : `${nameAt()}${roleAt()}`;
+      return outer(`<tr><td style="padding-top:10px;border-top:3px solid ${accent};">${head}</td></tr>
+        <tr><td style="padding-top:6px;">${tagAt()}${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'monogram') {
+      return outer(`<tr><td>${table(row([
+        `<td valign="top" width="70" style="padding:0 14px 0 0;"><div style="display:inline-block;">${avatarOf(56)}</div></td>`,
+        `<td valign="top">${nameAt()}${roleAt()}${rule(accent, '8px 0 6px', '1px')}${contactLines()}${socials}${cta}</td>`,
+      ]))}</td></tr>`);
+    }
+
+    if (layout === 'bold') {
+      const cells1 = [emailLink, phoneLink].filter(Boolean).map((v) => `<td valign="top" width="50%" style="padding:2px 10px 2px 0;">${line(v)}</td>`).join('');
+      const cells2 = [siteLink, addrHtml].filter(Boolean).map((v) => `<td valign="top" width="50%" style="padding:2px 10px 2px 0;">${line(v)}</td>`).join('');
+      return outer(`<tr><td>${nameAt(accent, size + 7, 'letter-spacing:-.01em;text-transform:uppercase;font-weight:800;')}${roleAt()}${tagAt()}
+        <div style="width:48px;height:4px;background:${accent};border-radius:2px;margin:9px 0 6px;font-size:0;line-height:0;">&nbsp;</div>
+        ${cells1 ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;"><tr>${cells1}</tr></table>` : ''}
+        ${cells2 ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;"><tr>${cells2}</tr></table>` : ''}
+        ${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'elegant') {
+      const serif = "Georgia, 'Times New Roman', serif";
+      return outer(`<tr><td style="text-align:center;">
+        ${logoOf() ? `<div style="margin-bottom:8px;">${logoOf(110, 36)}</div>` : ''}
+        <div style="font-family:${serif};font-size:${f(size + 6)};line-height:1.2;color:${accent};letter-spacing:.02em;">${esc(nameStr)}</div>
+        <div style="width:140px;margin:8px auto;border-top:1px solid ${accent};border-bottom:1px solid ${accent};height:3px;font-size:0;line-height:0;">&nbsp;</div>
+        ${roleAt(muted, 'letter-spacing:.06em;text-transform:uppercase;font-size:' + f(Math.max(9, size - 2)) + ';')}${tagAt()}
+        <div style="margin-top:6px;">${line(inlineContact)}${line(siteLink)}${line(addrHtml)}</div>
+        ${socials}${cta}
+      </td></tr>`);
+    }
+
+    if (layout === 'compact') {
+      const right = [emailLink, phoneLink, siteLink].filter(Boolean).map((x) => line(x)).join('').replace(/margin-top:3px;/g, 'margin-top:0;');
+      return outer(`<tr><td>${table(row([
+        `<td valign="top">${nameAt(accent, size + 2)}${roleAt()}</td>`,
+        `<td valign="top" align="right" style="padding-left:16px;">${right}${logoOf() ? `<div style="margin-top:4px;">${logoOf(96, 32)}</div>` : ''}</td>`,
+      ]), 'width:100%;')}</td></tr>`);
+    }
+
+    if (layout === 'corporate') {
+      const head = table(row([
+        `<td valign="middle">${nameAt(accent)}${roleAt()}</td>`,
+        `<td valign="middle" align="right" style="padding-left:12px;">${logoOf(120, 40) || (coStr ? `<div style="font-family:${font};font-size:${f(Math.max(9, size - 3))};letter-spacing:.12em;text-transform:uppercase;color:${muted};font-weight:700;">${esc(coStr)}</div>` : '')}</td>`,
+      ]), 'width:100%;');
+      const c3 = (val) => val ? `<td valign="top" style="padding:1px 10px 1px 0;">${line(val)}</td>` : '';
+      const cols = [c3(emailLink), c3(phoneLink), c3(siteLink)].filter(Boolean);
+      return outer(`<tr><td style="padding-bottom:8px;border-bottom:1px solid ${accent};">${head}</td></tr>
+        <tr><td style="padding-top:7px;">${cols.length ? table(row(cols), 'width:100%;') : ''}${addrHtml ? line(addrHtml) : ''}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'modern') {
+      const headText = [roleStr, coStr].filter(Boolean).join(' &middot; ');
+      const head = logoOf()
+        ? table(row([`<td valign="middle">${nameAt('#ffffff', size + 4)}<div style="font-family:${font};font-size:${f(Math.max(10, size - 1))};line-height:1.4;color:#ffffff;opacity:.88;margin-top:2px;">${headText}</div></td>`, `<td valign="middle" align="right" style="padding-left:12px;">${logoOf(104, 38)}</td>`]), 'width:100%;')
+        : `${nameAt('#ffffff', size + 4)}<div style="font-family:${font};font-size:${f(Math.max(10, size - 1))};line-height:1.4;color:#ffffff;opacity:.88;margin-top:2px;">${headText}</div>`;
+      return outer(`<tr><td style="background:${accent};padding:13px 16px;border-radius:8px 8px 0 0;">${head}</td></tr>
+        <tr><td style="padding:12px 16px 13px;background:${softer};border-radius:0 0 8px 8px;">${tagAt()}${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'gradient') {
+      return outer(`<tr><td style="padding:14px 16px;border-radius:8px;background:${soft};background:linear-gradient(135deg, ${soft} 0%, #ffffff 78%);border-left:6px solid ${accent};">${nameAt()}${roleAt()}${tagAt()}${rule(accent, '9px 0 7px', '2px')}${contactLines()}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'badge') {
+      return outer(`<tr><td>
+        <div style="display:inline-block;padding:5px 14px;border-radius:999px;background:${accent};font-family:${font};font-size:${f(size + 2)};line-height:1.25;font-weight:700;color:#ffffff;">${esc(nameStr)}</div>
+        ${roleAt(muted, 'margin-top:5px;')}${tagAt()}${contactLines()}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'double') {
+      return outer(`<tr><td>${table(row([
+        `<td valign="top" width="52%" style="padding:0 14px 0 0;">${nameAt()}${roleAt()}${tagAt()}${socials}${cta}</td>`,
+        `<td valign="top" style="padding:0 0 0 14px;border-left:1px solid #e2e8f0;">${line(emailLink)}${line(phoneLink)}${line(siteLink)}${line(addrHtml)}</td>`,
+      ]), 'width:100%;')}</td></tr>`);
+    }
+
+    if (layout === 'quote') {
+      return outer(`<tr><td>
+        ${tagStr ? `<div style="padding-left:11px;border-left:3px solid ${accent};font-family:${font};font-size:${f(Math.max(10, size - 1))};line-height:1.5;color:${muted};font-style:italic;margin-bottom:9px;">&ldquo;${esc(tagStr)}&rdquo;</div>` : ''}
+        ${nameAt()}${roleAt()}${rule(accent, '9px 0 7px', '2px')}${contactLines()}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'boxed') {
+      return outer(`<tr><td style="padding:14px 16px;border:1.5px solid ${accent};border-radius:10px;">
+        ${logoOf() ? `<div style="margin-bottom:8px;">${logoOf(110, 36)}</div>` : ''}
+        ${nameAt()}${roleAt()}${tagAt()}${rule(accent, '9px 0 7px', '1px')}${contactLines()}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'script') {
+      const serif = "Georgia, 'Times New Roman', serif";
+      const nameScript = `<div style="font-family:${serif};font-style:italic;font-size:${f(size + 8)};line-height:1.2;color:${accent};">${esc(nameStr)}</div>`;
+      const head = logoOf()
+        ? table(row([`<td valign="middle">${nameScript}${roleAt()}</td>`, `<td valign="middle" align="right" style="padding-left:12px;">${logoOf(104, 36)}</td>`]), 'width:100%;')
+        : `${nameScript}${roleAt()}`;
+      return outer(`<tr><td>${head}${tagAt()}${rule(accent, '9px 0 7px', '1px')}${contactLines()}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'tab') {
+      return outer(`<tr><td>
+        ${table(`<tr><td width="56" valign="top" style="width:56px;padding:0 12px 0 0;">${avatarOf(44, accent, '#ffffff', '10px')}</td><td valign="top">${nameAt()}${roleAt()}</td></tr>`)}
+        <div style="margin-top:9px;padding-top:8px;border-top:3px solid ${accent};">${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}</div></td></tr>`);
+    }
+
+    if (layout === 'stripe') {
+      return outer(`<tr>
+        <td width="5" style="width:5px;background:${accent};font-size:0;line-height:0;">&nbsp;</td>
+        <td valign="top" style="padding:2px 0 2px 14px;">
+          <div style="font-family:${font};font-size:${f(size + 2)};line-height:1.25;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${accent};">${esc(nameStr)}</div>
+          ${roleAt()}${tagAt()}${line(inlineContact)}${line(siteLink)}${line(addrHtml)}
+          ${logoOf() ? `<div style="margin-top:8px;">${logoOf(110, 34)}</div>` : ''}${socials}${cta}</td>
+      </tr>`);
+    }
+
+    if (layout === 'grid') {
+      const cell = (label, val) => val ? `<td valign="top" width="50%" style="padding:6px 10px 6px 0;"><div style="font-family:${font};font-size:${f(Math.max(8, size - 4))};letter-spacing:.12em;text-transform:uppercase;color:${accent};font-weight:700;">${label}</div><div style="font-family:${font};font-size:${f(Math.max(10, size - 1))};color:${color};margin-top:2px;">${val}</div></td>` : '<td></td>';
+      const r1 = [cell('Email', emailLink), cell('Phone', phoneLink)].join('');
+      const r2 = [cell('Website', siteLink), cell('Address', addrHtml)].join('');
+      return outer(`<tr><td>${nameAt()}${roleAt()}${rule(accent, '9px 0 4px', '2px')}
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;"><tr>${r1}</tr><tr>${r2}</tr></table>${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'spotlight') {
+      const pic = picOf(84);
+      return outer(`<tr><td style="text-align:center;">
+        ${pic ? `<div style="display:inline-block;padding:4px;border-radius:50%;border:2px solid ${accent};">${pic}</div>` : ''}
+        <div style="margin-top:8px;">${nameAt(accent, size + 4)}</div>${roleAt()}${tagAt()}
+        <div style="width:44px;height:3px;background:${accent};border-radius:2px;margin:8px auto;font-size:0;line-height:0;">&nbsp;</div>
+        ${line(inlineContact)}${line(siteLink)}${line(addrHtml)}
+        ${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'outline') {
+      const head = table(row([
+        `<td valign="middle"><div style="font-family:${font};font-size:${f(size + 4)};line-height:1.25;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(nameStr)}</div>${roleAt()}</td>`,
+        `<td valign="middle" align="right" style="padding-left:12px;">${logoOf(110, 36)}</td>`,
+      ]), 'width:100%;');
+      return outer(`<tr><td>${head}<div style="height:3px;margin:9px 0;border-top:1px solid ${accent};border-bottom:1px solid ${accent};font-size:0;line-height:0;">&nbsp;</div>${tagAt()}${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}</td></tr>`);
+    }
+
+    if (layout === 'dark') {
+      const wLine = (html) => html ? `<div style="font-family:${font};font-size:${f(Math.max(10, size - 1))};line-height:1.5;color:#cbd5e1;margin-top:3px;">${html}</div>` : '';
+      const wEmail = emailStr ? link('mailto:' + emailStr, emailStr, '#ffffff') : '';
+      const wPhone = phoneStr ? link('tel:' + phoneStr.replace(/[^\d+]/g, ''), phoneStr, '#ffffff') : '';
+      const wSite = siteStr ? link(linkUrl(siteStr), siteStr, '#ffffff') : '';
+      const wRole = [roleStr, coStr].filter(Boolean).join(' &middot; ');
+      return outer(`<tr><td style="background:#1f2937;padding:14px 16px;border-radius:8px;border-top:4px solid ${accent};">
+        ${logoOf() ? `<div style="margin-bottom:8px;">${logoOf(110, 36)}</div>` : ''}
+        ${nameAt('#ffffff', size + 4)}
+        ${wRole ? `<div style="font-family:${font};font-size:${f(Math.max(10, size - 1))};line-height:1.4;color:#cbd5e1;margin-top:2px;">${wRole}</div>` : ''}
+        ${tagAt('#cbd5e1')}
+        ${wLine([wEmail, wPhone].filter(Boolean).join(' &nbsp;|&nbsp; '))}${wLine(wSite)}${wLine(addrHtml)}
+        ${socials}${cta}</td></tr>`);
     }
 
     /* classic */
     const cells = [];
-    if (photo) cells.push(`<td valign="top" style="padding:0 14px 0 0;">${photo}</td>`);
-    cells.push(`<td valign="top" style="border-left:${photo ? '1px solid #e2e8f0' : '0'};padding:${photo ? '0 0 0 14px' : '0'};">
-      ${name}${role}${tagline}
-      <div style="height:1px;line-height:1px;font-size:0;background:#e2e8f0;margin:9px 0 7px;">&nbsp;</div>
-      ${line([email, phone].filter(Boolean).join(' &nbsp;|&nbsp; '))}${line(site)}${line(address)}${socials}${cta}
+    const classicPic = photoOf(88);
+    if (classicPic) cells.push(`<td valign="top" style="padding:0 14px 0 0;">${classicPic}</td>`);
+    cells.push(`<td valign="top" style="border-left:${classicPic ? '1px solid #e2e8f0' : '0'};padding:${classicPic ? '0 0 0 14px' : '0'};">
+      ${nameAt()}${roleAt()}${tagAt()}
+      ${rule()}
+      ${line(inlineContact)}${line(siteLink)}${line(addrHtml)}${socials}${cta}
     </td>`);
-    if (logo) cells.push(`<td valign="top" style="padding:0 0 0 14px;">${logo}</td>`);
+    if (logoOf()) cells.push(`<td valign="top" style="padding:0 0 0 14px;">${logoOf()}</td>`);
     return outer(`<tr><td>${table(`<tr>${cells.join('')}</tr>`)}</td></tr>`);
   }
 
@@ -244,15 +478,15 @@ const EmailSigUI = (function () {
   .top h1{margin:0 0 5px;font-size:20px;}
   .top p{margin:0;color:#cbd5e1;font-size:13px;line-height:1.55;max-width:760px;}
   .steps{max-width:820px;margin:18px auto 0;padding:0 20px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;}
-  .steps button{border:0;background:#ff5a1f;color:#fff;font:inherit;font-weight:650;font-size:14px;padding:10px 18px;border-radius:999px;cursor:pointer;}
-  .steps button:hover{background:#e14d15;}
+  .steps button{border:0;background:#0028c0;color:#fff;font:inherit;font-weight:650;font-size:14px;padding:10px 18px;border-radius:999px;cursor:pointer;}
+  .steps button:hover{background:#001d96;}
   .steps button.done{background:#15803d;}
   .steps span{font-size:12.5px;color:#64748b;line-height:1.5;}
   .card{max-width:820px;margin:14px auto 42px;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(15,23,42,.12);padding:24px 26px 28px;}
   .card h2{margin:0 0 6px;font-size:14px;letter-spacing:.02em;}
   .hint{font-size:12.5px;color:#64748b;line-height:1.55;margin:0 0 14px;}
   .sig-box{border:1px dashed #cbd5e1;border-radius:10px;padding:18px;min-height:70px;outline:none;}
-  .sig-box:focus{border-color:#ff5a1f;box-shadow:0 0 0 3px rgba(255,90,31,.15);}
+  .sig-box:focus{border-color:#0028c0;box-shadow:0 0 0 3px rgba(0,40,192,.16);}
   .tips{margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;line-height:1.6;}
   @media print{.top,.steps,.tips{display:none;}.card{box-shadow:none;margin:0;}}
 </style></head><body>
@@ -341,6 +575,69 @@ const EmailSigUI = (function () {
     </div>`;
   }
 
+  function workspaceSnap() {
+    const ws = window.QDCloudBridge && typeof window.QDCloudBridge.snapshot === 'function' ? window.QDCloudBridge.snapshot() : null;
+    return ws || {};
+  }
+
+  function brandAccent() {
+    const b = workspaceSnap().brand || {};
+    const hex = String(b.accent || '').trim();
+    return /^#[0-9a-f]{6}$/i.test(hex) ? hex : DEFAULTS.accent;
+  }
+
+  function peopleList() {
+    const team = workspaceSnap().team || [];
+    return Array.isArray(team) ? team : [];
+  }
+
+  function titleCaseName(value) {
+    const s = String(value || '').trim();
+    if (!s || s !== s.toUpperCase()) return s;
+    return s.toLowerCase().replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
+  }
+
+  function layoutCarousel() {
+    const base = { ...S, photo: '', logo: '' };
+    return `<div class="es-layouts-wrap">
+      <div class="es-layouts-head">
+        <b>Pick a design</b><span class="es-layout-count">${LAYOUTS.length} designs</span>
+        <div class="es-layout-nav">
+          <button type="button" class="btn mini ghost" data-es="layout-prev" aria-label="Scroll designs left">‹</button>
+          <button type="button" class="btn mini ghost" data-es="layout-next" aria-label="Scroll designs right">›</button>
+        </div>
+      </div>
+      <div class="es-layouts" role="listbox" aria-label="Signature designs">
+        ${LAYOUTS.map(([id, label]) => `<button type="button" class="es-layout-card${S.layout === id ? ' on' : ''}" data-es-layout="${id}" role="option" aria-selected="${S.layout === id}">
+          <span class="es-layout-thumb"><span class="es-layout-scaled">${signatureHtml({ ...base, layout: id })}</span></span>
+          <span class="es-layout-name">${esc(label)}</span>
+        </button>`).join('')}
+      </div>
+    </div>`;
+  }
+
+  function accentSwatches() {
+    const brand = brandAccent();
+    const list = [['Brand', brand]].concat(ACCENT_SWATCHES.filter(([, c]) => c.toLowerCase() !== brand.toLowerCase()));
+    return `<div class="es-swatches" aria-label="Accent colour presets">
+      ${list.map(([label, c]) => `<button type="button" class="es-swatch${String(S.accent).toLowerCase() === c.toLowerCase() ? ' on' : ''}" data-es-accent="${c}" title="${esc(label)} · ${c}"><i style="background:${c}"></i>${label === 'Brand' ? 'Brand accent' : esc(label)}</button>`).join('')}
+    </div>`;
+  }
+
+  function peoplePicker() {
+    const team = peopleList();
+    if (!team.length) return '';
+    return `<div class="es-person-row">
+      <label class="field es-field"><span>Fill from People</span>
+        <select data-es-person>
+          <option value="">— Choose a person —</option>
+          ${team.map((p) => `<option value="${esc(p.id)}">${esc(titleCaseName(p.name || 'Unnamed'))}${p.designation ? ' · ' + esc(p.designation) : ''}</option>`).join('')}
+        </select>
+      </label>
+      <p class="hint">Copies name, role, email, phone and address from the roster.</p>
+    </div>`;
+  }
+
   function view() {
     return `
     <div class="page wide es-page" id="esPage">
@@ -360,6 +657,7 @@ const EmailSigUI = (function () {
         <div class="es-form">
           <section class="card es-card">
             <h2>Who you are</h2>
+            ${peoplePicker()}
             <div class="grid2">
               ${field('Full name', 'name', { placeholder: 'e.g. Mira Patel' })}
               ${field('Role or title', 'role', { placeholder: 'e.g. Senior Designer' })}
@@ -392,15 +690,16 @@ const EmailSigUI = (function () {
           </section>
 
           <section class="card es-card">
-            <h2>Style</h2>
-            <div class="grid2">
-              ${field('Layout', 'layout', { type: 'select', options: LAYOUTS })}
+            <h2>Design</h2>
+            ${layoutCarousel()}
+            <div class="grid2 es-style-grid">
               ${field('Font', 'font', { type: 'select', options: FONTS })}
               ${field('Text size', 'size', { type: 'number' })}
               ${field('Accent colour', 'accent', { type: 'color' })}
               ${field('Text colour', 'text', { type: 'color' })}
               ${field('Muted colour', 'muted', { type: 'color' })}
             </div>
+            ${accentSwatches()}
           </section>
 
           <section class="card es-card">
@@ -434,7 +733,6 @@ const EmailSigUI = (function () {
               </div>
             </div>
             <div class="es-actions">
-              <button class="btn primary block-btn" type="button" data-es="open-tab">${ic('mail')} Open in new tab — copy and paste in your email</button>
               <div class="row-btns">
                 <button class="btn mini" type="button" data-es="copy-rich">${ic('copy')} Copy signature</button>
                 <button class="btn mini ghost" type="button" data-es="copy-html">Copy HTML code</button>
@@ -529,7 +827,7 @@ const EmailSigUI = (function () {
     try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
     sel.removeAllRanges();
     holder.remove();
-    say(ok ? 'Signature copied. Paste it into your email signature settings.' : 'Copy failed. Use “Open in new tab” and copy from there.', ok ? '' : 'bad');
+    say(ok ? 'Signature copied. Paste it into your email signature settings.' : 'Copy failed. Select the signature and copy it instead.', ok ? '' : 'bad');
   }
 
   function openTab() {
@@ -575,12 +873,56 @@ const EmailSigUI = (function () {
     reader.readAsDataURL(file);
   }
 
+  function fillFromPerson(id) {
+    const p = peopleList().find((x) => x.id === id);
+    if (!p) return;
+    const brand = workspaceSnap().brand || {};
+    S.name = titleCaseName(p.name || S.name);
+    if (p.designation) S.role = p.designation;
+    if (p.email) S.email = p.email;
+    if (p.phone) S.phone = p.phone;
+    if (p.address) S.address = p.address;
+    else if (!String(S.address || '').trim() && brand.address) S.address = brand.address;
+    save();
+    mount({ view: 'emailsig' }, document.getElementById('app'));
+    say(`Details filled from ${titleCaseName(p.name || 'the roster')}.`);
+  }
+
   function onClick(e) {
     const tab = e.target.closest('[data-es-tab]');
     if (tab) { e.preventDefault(); setTab(tab.dataset.esTab); return; }
+    const layoutCard = e.target.closest('[data-es-layout]');
+    if (layoutCard) {
+      e.preventDefault();
+      const id = layoutCard.dataset.esLayout;
+      if (!LAYOUTS.some(([lid]) => lid === id)) return;
+      S.layout = id;
+      save();
+      $$('.es-layout-card').forEach((el) => {
+        const on = el.dataset.esLayout === id;
+        el.classList.toggle('on', on);
+        el.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      refreshOutput();
+      return;
+    }
+    const swatch = e.target.closest('[data-es-accent]');
+    if (swatch) {
+      e.preventDefault();
+      S.accent = swatch.dataset.esAccent;
+      save();
+      mount({ view: 'emailsig' }, document.getElementById('app'));
+      return;
+    }
     const actionEl = e.target.closest('[data-es]');
     if (!actionEl) return;
     const act = actionEl.dataset.es;
+    if (act === 'layout-prev' || act === 'layout-next') {
+      e.preventDefault();
+      const rail = $('.es-layouts');
+      if (rail) rail.scrollBy({ left: (act === 'layout-next' ? 1 : -1) * 390, behavior: 'smooth' });
+      return;
+    }
     if (act === 'copy-rich') { e.preventDefault(); copyRich(); return; }
     if (act === 'copy-html') { e.preventDefault(); copyText(signatureHtml(S), 'Signature HTML copied.'); return; }
     if (act === 'open-tab') { e.preventDefault(); openTab(); return; }
@@ -599,6 +941,7 @@ const EmailSigUI = (function () {
   }
 
   function onChange(e) {
+    if (e.target.dataset && e.target.dataset.esPerson !== undefined) { fillFromPerson(e.target.value); return; }
     if (e.target.dataset && e.target.dataset.esField) readField(e.target);
     if (e.target.dataset && e.target.dataset.esUpload) handleUpload(e.target);
   }

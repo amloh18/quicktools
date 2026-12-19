@@ -1158,6 +1158,32 @@ const InvoiceEngine = (function () {
       </div>`;
   }
 
+  function invHeaderHtml(st, reg, rightHtml) {
+    const s = st.settings || {};
+    const b = (typeof ws !== 'undefined' && ws && ws.brand) ? ws.brand : null;
+    if (typeof renderBrandLetterhead === 'function' && b && b.useBrandLetterhead !== false) {
+      const has = (needle) => needle && String(s.address || '').toLowerCase().includes(String(needle).toLowerCase());
+      const cityLine = [s.city, s.state, s.postal].filter(Boolean).join(', ');
+      const lines = [s.address];
+      if (cityLine && !has(s.city)) lines.push(cityLine);
+      if (s.country && !has(s.country)) lines.push(s.country);
+      const addr = lines.filter((x) => String(x || '').trim()).join(', ');
+      const merged = {
+        ...b,
+        name: s.legalName || s.name || b.name,
+        address: addr || b.address,
+        phone: s.phone || b.phone,
+        email: s.email || b.email,
+        website: s.website || b.website,
+        gstin: s.gstin || b.gstin,
+        cin: s.cin || b.cin,
+        logo: s.logo || b.logo,
+      };
+      return renderBrandLetterhead(merged, { dense: true, ids: true, class: 'qd-lh-inv', right: rightHtml });
+    }
+    return `<header class="inv-head">${issuerBlock(st, reg)}${rightHtml}</header>`;
+  }
+
   function partyBlock(title, p, reg) {
     if (!p) {
       return `<div class="inv-party"><h3>${esc(title)}</h3><p class="inv-empty">Not selected</p></div>`;
@@ -1318,15 +1344,12 @@ const InvoiceEngine = (function () {
       <div class="inv-inner">
         <div class="inv-accent"></div>
 
-        <header class="inv-head">
-          ${issuerBlock(st, reg)}
-          <div class="inv-head-right">
+        ${invHeaderHtml(st, reg, `<div class="inv-head-right">
             <div class="inv-kind">${kindLabel}</div>
             <table class="inv-meta">
               ${meta.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v || '—')}</td></tr>`).join('')}
             </table>
-          </div>
-        </header>
+          </div>`)}
 
         <section class="inv-parties">
           ${partyBlock(reg.id === 'US' ? 'Bill to' : (inv.kind === 'bill' ? 'Vendor' : 'Bill to'), cust, reg)}
@@ -1363,10 +1386,10 @@ const InvoiceEngine = (function () {
         </section>` : ''}
 
         <footer class="inv-foot">
-          <div class="inv-foot-note">
-            <p>This is a computer-generated document. Please quote the document number on every payment.</p>
-            <p class="inv-small">Generated with QuickDoc tools. This document is a tax record of the issuing business.</p>
-          </div>
+          ${((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerStyle === 'none') ? '<div class="inv-foot-note"></div>' : `<div class="inv-foot-note">
+            <p>${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerNote) || 'This is a computer-generated document. Please quote the document number on every payment.')}</p>
+            <p class="inv-small">${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerShowIds !== false && (s.cin || s.gstin)) ? [s.cin ? 'CIN: ' + s.cin : '', s.gstin ? 'GSTIN: ' + s.gstin : ''].filter(Boolean).join(' · ') : 'Generated with QuickDoc tools. This document is a tax record of the issuing business.')}</p>
+          </div>`)}
           ${s.showSignature ? `<div class="inv-sign">
             ${s.signature ? `<img src="${esc(s.signature)}" alt="" />` : ''}
             <div class="inv-sign-line"></div>
@@ -1845,9 +1868,7 @@ const InvoiceEngine = (function () {
       <div class="inv-inner">
         <div class="inv-accent"></div>
 
-        <header class="inv-head">
-          ${issuerBlock(st, reg)}
-          <div class="inv-head-right">
+        ${invHeaderHtml(st, reg, `<div class="inv-head-right">
             <div class="inv-kind">STATEMENT OF ACCOUNT</div>
             <table class="inv-meta">
               <tr><th>Date</th><td>${esc(fmtDate(todayISO(), s.dateOrder))}</td></tr>
@@ -1855,8 +1876,7 @@ const InvoiceEngine = (function () {
               <tr><th>Currency</th><td>${esc(c)}</td></tr>
               <tr><th>Entries</th><td>${s.count}</td></tr>
             </table>
-          </div>
-        </header>
+          </div>`)}
 
         <section class="inv-parties">
           ${partyBlock(s.scope === 'vendor' ? 'Vendor' : 'Customer', party, reg)}
@@ -1910,10 +1930,10 @@ const InvoiceEngine = (function () {
         </section>
 
         <footer class="inv-foot">
-          <div class="inv-foot-note">
-            <p>This statement lists documents and payments recorded in ${esc(settings.name || 'our books')} for the period shown. It is not a bank statement and carries no bank guarantee.</p>
+          ${((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerStyle === 'none') ? '<div class="inv-foot-note"></div>' : `<div class="inv-foot-note">
+            <p>${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerNote) || `This statement lists documents and payments recorded in ${settings.name || 'our books'} for the period shown. It is not a bank statement and carries no bank guarantee.`)}</p>
             <p class="inv-small">Prepared ${esc(longDate(todayISO(), s.dateOrder))} · ${s.count} entr${s.count === 1 ? 'y' : 'ies'} · currency ${esc(c)}.</p>
-          </div>
+          </div>`)}
           ${settings.showSignature ? `<div class="inv-sign">
             ${settings.signature ? `<img src="${esc(settings.signature)}" alt="" />` : ''}
             <div class="inv-sign-line"></div>

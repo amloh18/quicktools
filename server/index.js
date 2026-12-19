@@ -701,6 +701,29 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+/* public client config: ad slots come from server env, never from the database */
+app.get('/api/config', (req, res) => {
+  const env = process.env;
+  const script = String(env.GOOGLE_ADS_SCRIPT || env.GOOGLE_ADS_LINK || env.ADSENSE_SCRIPT || '').trim();
+  let client = String(env.GOOGLE_ADS_CLIENT || env.ADSENSE_CLIENT || '').trim();
+  if (!client && script) {
+    const match = /[?&]client=([^&]+)/.exec(script);
+    if (match) client = decodeURIComponent(match[1]);
+  }
+  const slots = {
+    rail: String(env.GOOGLE_ADS_SLOT_RAIL || env.ADSENSE_SLOT_RAIL || '').trim(),
+    page: String(env.GOOGLE_ADS_SLOT_PAGE || env.ADSENSE_SLOT_PAGE || '').trim(),
+  };
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ads: {
+      client,
+      script: script || (client ? `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(client)}` : ''),
+      slots,
+    },
+  });
+});
+
 app.get('/api/me', async (req, res, next) => {
   try {
     const session = await loadSession(req);

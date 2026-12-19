@@ -141,7 +141,14 @@ const DEFAULT_BRAND = () => ({
   signatoryName: 'AVERY CHEN',
   signatoryRole: 'Studio lead',
   footerNote: '',
+  footerStyle: 'rule',
+  footerAlign: 'split',
+  footerShowIds: true,
+  footerShowContact: true,
+  footerShowAddress: true,
   sealText: 'NORTHWIND DESIGN CO.',
+  letterhead: 'classic',
+  useBrandLetterhead: true,
 });
 
 const SEED_TEAM = () => ([
@@ -188,6 +195,8 @@ function makePayslipDoc(empId, period, over = {}) {
     body: '', note: '',
     template: 'classic',
     paper: 'a4',
+    showHeader: true,
+    showFooter: true,
     fields: {},
     meta: { title: '', author: '', subject: '', keywords: '' },
     annexures: [],
@@ -470,6 +479,8 @@ function makeDoc(type, employeeId, over = {}) {
     subject: typeDef(type).subject || '',
     body: typeDef(type).body || '',
     paper: defaultPaper(type),
+    showHeader: true,
+    showFooter: true,
     fields: defaultFields(type),
     rows: typeDef(type).rows === 'subjects' ? defaultSubjectRows() : [],
     meta: { title: '', author: '', subject: '', keywords: '' },

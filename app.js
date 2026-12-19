@@ -28,6 +28,8 @@ let drawerTab = '';
 let drawerCloseTimer = 0;
 let switcherCloseTimer = 0;
 let sideTab = 'form';
+let docTilesClosed = false;
+try { docTilesClosed = localStorage.getItem('qd_doc_tiles_closed') === '1'; } catch (err) { /* storage blocked */ }
 const collapsedCards = new Set();
 let stampMode = false;
 let signMode = false;
@@ -85,7 +87,19 @@ function normalizeWorkspace(data) {
   const out = {
     v: APP.version,
     mode: data.mode === 'individual' ? 'individual' : 'company',
-    brand: legacyBrand ? seed.brand : { ...seed.brand, ...(data.brand || {}) },
+    brand: (() => {
+      const merged = legacyBrand ? seed.brand : { ...seed.brand, ...(data.brand || {}) };
+      return {
+        ...merged,
+        letterhead: typeof letterheadDesignId === 'function' ? letterheadDesignId(merged.letterhead) : (merged.letterhead || 'classic'),
+        useBrandLetterhead: merged.useBrandLetterhead !== false,
+        footerStyle: ['rule', 'band', 'minimal', 'none'].includes(merged.footerStyle) ? merged.footerStyle : 'rule',
+        footerAlign: ['split', 'left', 'center'].includes(merged.footerAlign) ? merged.footerAlign : 'split',
+        footerShowIds: merged.footerShowIds !== false,
+        footerShowContact: merged.footerShowContact !== false,
+        footerShowAddress: merged.footerShowAddress !== false,
+      };
+    })(),
     team,
     stamps: (Array.isArray(data.stamps) ? data.stamps : [])
       .filter((s) => s && s.id && s.dataUrl)
@@ -161,6 +175,8 @@ function normalizeWorkspace(data) {
       ? { text: String(d.watermark.text).trim().slice(0, 40), opacity: Math.min(.4, Math.max(.04, Number(d.watermark.opacity) || .1)) }
       : null,
     paper: d.paper && PAPERS[d.paper] ? d.paper : defaultPaper(d.type),
+    showHeader: d.showHeader !== false,
+    showFooter: d.showFooter !== false,
     fields: { ...defaultFields(d.type), ...(d.fields || {}) },
     meta: { title: '', author: '', subject: '', keywords: '', ...(d.meta || {}) },
     annexures: Array.isArray(d.annexures) ? d.annexures : [],
@@ -199,6 +215,8 @@ function makeDocDefaults(type) {
     body: typeDef(type).body || '', fields: defaultFields(type),
     template: typeof defaultTemplateKey === 'function' ? defaultTemplateKey(type) : 'classic',
     templateOpts: {},
+    showHeader: true,
+    showFooter: true,
     meta: { title: '', author: '', subject: '', keywords: '' }, annexures: [], stamps: [],
     signatureFields: [], notes: [], qr: null, form: null, share: null,
   };
@@ -587,6 +605,9 @@ function navigate(hash) {
 function render() {
   renderRoute();
   refreshOpenPanel();
+  syncDocsCount();
+  if (rightSidebarMode !== 'none') renderRightSidebar();
+  mountBrandPreview();
   if (window.Cloud && typeof Cloud.paintPresence === 'function') Cloud.paintPresence();
   if (window.Motion) Motion.sync(parseRoute().view);
 }
@@ -636,11 +657,18 @@ function renderRoute() {
   const toolsBtn = $('#toolsNavBtn');
   if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools', 'pdftools', 'bulk', 'emailsig'].includes(route.view));
 
-  /* branding and sessions are panels over the current page, not separate pages */
-  if (route.view === 'brand' || route.view === 'sessions') {
+  /* branding opens as a modal; sessions opens as the right-edge sidebar */
+  if (route.view === 'brand') {
     app.innerHTML = viewDocuments();
     buildRail(route);
-    openPanel(route.view);
+    openPanel('brand');
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (route.view === 'sessions') {
+    app.innerHTML = viewDocuments();
+    buildRail(route);
+    setRightSidebar('sessions');
     window.scrollTo(0, 0);
     return;
   }
@@ -684,6 +712,7 @@ function renderRoute() {
     app.innerHTML = viewWorkspace(doc);
     refreshPreview();
     if (drawerTab === 'stamp') paintStampDraft();
+    if (sideTab === 'sign') requestAnimationFrame(setupSideSignPad);
     return;
   }
 
@@ -1007,8 +1036,8 @@ function openSignaturePad(fieldId, local = false) {
   requestAnimationFrame(() => setupSignPad());
 }
 
-function setupSignPad() {
-  const canvas = $('#signPad');
+function setupSignPad(canvasId = 'signPad') {
+  const canvas = $('#' + canvasId);
   if (!canvas) return;
   const ratio = window.devicePixelRatio || 1;
   const w = Math.max(320, Math.round(canvas.clientWidth || 640));
@@ -1220,7 +1249,7 @@ function trimSignatureCanvas(canvas) {
 }
 
 function signPadImage() {
-  const canvas = $('#signPad');
+  const canvas = signPadState && signPadState.canvas ? signPadState.canvas : $('#signPad');
   if (!canvas || canvas.dataset.inked !== '1') return '';
   return trimSignatureCanvas(canvas);
 }
@@ -1462,7 +1491,30 @@ function toggleDocQr(doc) {
 function sideSign(doc) {
   const fields = doc.signatureFields || [];
   const signed = fields.filter((f) => f.signed).length;
+  const saved = savedSignature();
   return `
+    <div class="panel open-static side-sign-panel">
+      <div class="panel-title">${icon('signature')} Create my signature</div>
+      <div class="sign-pad-head">
+        <div class="sign-pad-inks" role="group" aria-label="Ink colour">
+          ${SIGN_INKS.map(([ink, label], i) => `<button type="button" class="sp-ink ${i ? '' : 'on'}" data-action="sign-pad-ink" data-ink="${ink}" style="background:${ink}" title="${label}" aria-label="${label}"></button>`).join('')}
+        </div>
+        <div class="sign-pad-tools">
+          <button class="btn mini ghost" type="button" data-action="sign-pad-undo" title="Undo the last stroke">Undo</button>
+          <button class="btn mini ghost" type="button" data-action="side-sign-clear">Clear</button>
+        </div>
+      </div>
+      <div class="sign-pad-wrap side-sign-pad-wrap">
+        <canvas id="sideSignPad" width="520" height="170" aria-label="Draw your signature with a mouse, touch or pen"></canvas>
+        <span class="sign-pad-rule">Sign above the line</span>
+      </div>
+      <div class="row-btns side-sign-tools">
+        ${saved ? `<button class="btn mini ghost" type="button" data-action="side-sign-reuse">Use my saved signature</button>` : ''}
+        ${ws.brand.signature ? `<button class="btn mini ghost" type="button" data-action="side-sign-brand">${icon('brand')} Use branded signature</button>` : ''}
+      </div>
+      <button class="btn primary block-btn" type="button" data-action="sign-inline-place">${icon('check')} Place signature on document</button>
+      <p class="hint">Sign with a mouse, touch or a connected pen. Then place it on the page — drag it to move, and use the bar to resize or rotate it.</p>
+    </div>
     <div class="panel open-static">
       <div class="panel-title">${icon('signature')} Signature fields <span class="pill">${fields.length}</span></div>
       ${fields.length ? `<div class="side-placed">
@@ -1759,55 +1811,38 @@ function pdfStudioHtml() {
   </div>`;
 }
 
+/* service card art: a line icon on a glowing plate, like the reference cards */
+function svcCardArt(svg, tone) {
+  return `<span class="svc-art tone-${Number(tone) % 4}" aria-hidden="true"><span class="svc-art-frame">${svg}</span></span>`;
+}
+
 function serviceGroupsHtml() {
-  return GROUPS.map((g, gi) => {
+  const groups = GROUPS.map((g, gi) => {
     if (g.id === 'tools') {
+      const tools = [
+        { href: '#/emailsig', ico: 'mail', title: 'Email signature', copy: 'Build an HTML and CSS email signature in a visual editor, then copy it into any email app.', meta: 'Live preview · Copy or new tab' },
+        { href: '#/scan', ico: 'scan', title: 'Scan &amp; OCR', copy: 'Photograph a page, clean it up, pull out the text and attach it to any document.', meta: 'Camera or file · JPG with EXIF' },
+        { href: '#/pdftools', ico: 'pdf', title: 'PDF studio', copy: 'Edit, merge, split, crop, compress, sign and convert pages without leaving this tab.', meta: '19 tools · never uploaded' },
+        { action: 'batch-payslips', ico: 'docs', title: 'Batch payslips', copy: 'The whole roster for one month, or one person for a year — generated at once.', meta: `${ws.team.length} people on the roster` },
+        { href: '#/brand', ico: 'palette', title: 'Branding', copy: 'Logo, signature, round seal, accent colour and the letterhead every document inherits.', meta: ws.brand.logo ? 'Logo set' : 'No logo yet' },
+        { href: '#/filetools', ico: 'shield', title: 'Metadata &amp; protection', copy: 'Edit metadata, clone it between PDFs, protect a file with AES-256, or recover a password you own.', meta: 'PDF · PNG · clone · AES-256' },
+        { href: '#/sessions', ico: 'clock', title: 'Sessions &amp; backups', copy: 'Autosave is on. Take named snapshots before a payroll run, and roll back in one click.', meta: `${sessionCount()} saved sessions` },
+      ];
+      const inner = tools.map((tool, i) => {
+        const tag = tool.href ? 'a' : 'button';
+        const attr = tool.href ? `href="${tool.href}"` : `type="button" data-action="${tool.action}"`;
+        return `<${tag} class="svc-card tool" ${attr} style="--i:${i}">
+          ${svcCardArt(icon(tool.ico), i)}
+          <span class="svc-body">
+            <h3>${tool.title}</h3>
+            <p>${tool.copy}</p>
+            <span class="svc-meta">${tool.meta}</span>
+          </span>
+        </${tag}>`;
+      }).join('');
       return `<section class="group" data-group="tools" data-ord="${gi}">
         <div class="group-head"><h2>${g.label}</h2><p>${g.note}</p><span class="group-count">7 tools</span></div>
-        <div class="cards">
-          <a class="svc-card tool" href="#/emailsig">
-            <span class="svc-icon">✉</span>
-            <h3>Email signature</h3>
-            <p>Build an HTML and CSS email signature in a visual editor, then copy it into any email app.</p>
-            <span class="svc-meta">Live preview · Copy or new tab</span>
-          </a>
-          <a class="svc-card tool" href="#/scan">
-            <span class="svc-icon">⌗</span>
-            <h3>Scan &amp; OCR</h3>
-            <p>Photograph a page, clean it up, pull out the text and attach it to any document.</p>
-            <span class="svc-meta">Camera or file · JPG with EXIF</span>
-          </a>
-          <a class="svc-card tool" href="#/pdftools">
-            <span class="svc-icon">▤</span>
-            <h3>PDF studio</h3>
-            <p>Edit, merge, split, crop, compress, sign and convert pages without leaving this tab.</p>
-            <span class="svc-meta">19 tools · never uploaded</span>
-          </a>
-          <button class="svc-card tool" data-action="batch-payslips">
-            <span class="svc-icon">≡</span>
-            <h3>Batch payslips</h3>
-            <p>The whole roster for one month, or one person for a year — generated at once.</p>
-            <span class="svc-meta">${ws.team.length} people on the roster</span>
-          </button>
-          <a class="svc-card tool" href="#/brand">
-            <span class="svc-icon">✎</span>
-            <h3>Branding</h3>
-            <p>Logo, signature, round seal, accent colour and the letterhead every document inherits.</p>
-            <span class="svc-meta">${ws.brand.logo ? 'Logo set' : 'No logo yet'}</span>
-          </a>
-          <a class="svc-card tool" href="#/filetools">
-            <span class="svc-icon">▣</span>
-            <h3>Metadata &amp; protection</h3>
-            <p>Edit metadata, clone it between PDFs, protect a file with AES-256, or recover a password you own.</p>
-            <span class="svc-meta">PDF · PNG · clone · AES-256</span>
-          </a>
-          <a class="svc-card tool" href="#/sessions">
-            <span class="svc-icon">◷</span>
-            <h3>Sessions &amp; backups</h3>
-            <p>Autosave is on. Take named snapshots before a payroll run, and roll back in one click.</p>
-            <span class="svc-meta">${sessionCount()} saved sessions</span>
-          </a>
-        </div>
+        <div class="cards">${inner}</div>
       </section>`;
     }
     const types = TYPE_ORDER.filter((t) => DOC_TYPES[t].group === g.id);
@@ -1815,19 +1850,26 @@ function serviceGroupsHtml() {
       const def = DOC_TYPES[type];
       const count = countByType(type);
       const hay = [def.label, def.desc, g.label, type, def.prefix, TYPE_ALIASES[type] || ''].join(' ').toLowerCase();
-      return `<button class="svc-card${i >= 8 ? ' svc-extra' : ''}" data-action="new-doc" data-type="${type}" data-idx="${i}" data-label="${esc(def.label)}" data-hay="${esc(hay)}">
-        <span class="svc-icon">${typeIcon(type)}</span>
-        <h3>${esc(def.label)}</h3>
-        <p>${esc(def.desc)}</p>
-        <span class="svc-meta">${Object.keys(templatesFor(type)).length} designs${count ? ` · ${count} saved` : ''}</span>
+      return `<button class="svc-card" data-action="new-doc" data-type="${type}" data-idx="${i}" data-label="${esc(def.label)}" data-hay="${esc(hay)}" style="--i:${i}">
+        ${svcCardArt(typeIcon(type), i)}
+        <span class="svc-body">
+          <h3>${esc(def.label)}</h3>
+          <p>${esc(def.desc)}</p>
+          <span class="svc-meta">${Object.keys(templatesFor(type)).length} designs${count ? ` · ${count} saved` : ''}</span>
+        </span>
       </button>`;
     }).join('');
     return `<section class="group" data-group="${g.id}" data-ord="${gi}">
       <div class="group-head"><h2>${esc(g.label)}</h2><p>${esc(g.note)}</p><span class="group-count">${types.length} template${types.length === 1 ? '' : 's'}</span></div>
       <div class="cards">${cards}</div>
-      ${types.length > 8 ? `<button class="btn ghost block-btn svc-more" type="button" data-action="svc-more">Show all ${types.length} templates</button>` : ''}
     </section>`;
-  }).join('');
+  });
+  if (groups.length > 1) {
+    groups.splice(1, 0, `<div class="svc-inline-ad" role="complementary" aria-label="Advertisement">
+      <div class="ad-slot svc-card-ad" data-ad-slot="page"></div>
+    </div>`);
+  }
+  return groups.join('');
 }
 
 function hasSavedWork() {
@@ -1839,6 +1881,7 @@ function hasSavedWork() {
 function viewHome() {
   return `
   <div class="qd-home">
+    <canvas class="qd-mosaic" id="mosaicBg" aria-hidden="true"></canvas>
     <section class="qd-hero">
       <div class="qd-orbit" aria-hidden="true" data-parallax="0.06"><span></span><span></span><span></span></div>
       <a class="qd-announce" href="#/guide" data-reveal style="--i:0">
@@ -2036,40 +2079,48 @@ function viewServices() {
       </div>
     </header>
 
-    <a class="guide-banner" href="#/guide">
-      <span class="guide-banner-pet">${mascotSvg('', "Don't know the template? Tell me the set.")}</span>
-      <span class="guide-banner-copy">
-        <b>Not sure which documents you need?</b>
-        <small>Pip builds a set for a student visa, a work move, a first week abroad — then opens the editor in order. Or pick the documents yourself.</small>
-      </span>
-      <span class="guide-banner-cta">Start guided setup →</span>
-    </a>
+    <div class="svc-promo-row">
+      <a class="guide-banner" href="#/guide">
+        <span class="guide-banner-pet">${mascotSvg('', "Don't know the template? Tell me the set.")}</span>
+        <span class="guide-banner-copy">
+          <b>Not sure which documents you need?</b>
+          <small>Pip builds a set for a student visa, a work move, a first week abroad — then opens the editor in order. Or pick the documents yourself.</small>
+        </span>
+        <span class="guide-banner-cta">Start guided setup →</span>
+      </a>
 
-    <a class="bulk-banner" href="#/bulk">
-      <span class="bulk-banner-copy">
-        <b>Making more than one?</b>
-        <small>Create in bulk — upload a CSV or Excel file and generate a document for every row, or a whole pack per person.</small>
-      </span>
-      <span class="bulk-banner-cta">Create in bulk →</span>
-    </a>
+      <a class="bulk-banner" href="#/bulk">
+        <span class="bulk-banner-copy">
+          <b>Making more than one?</b>
+          <small>Create in bulk — upload a CSV or Excel file and generate a document for every row, or a whole pack per person.</small>
+        </span>
+        <span class="bulk-banner-cta">Create in bulk →</span>
+      </a>
+    </div>
 
-    <div class="searchbar">
-      <input id="svcSearch" type="search" placeholder="Search ${TYPE_ORDER.length} templates — rent agreement, purchase order, visa letter…" autocomplete="off" aria-label="Search services" />
-      <span class="search-hint" id="svcResultHint">${TYPE_ORDER.length} templates · ${categories} categories</span>
+    <div class="svc-layout">
+      <aside class="svc-side">
+        ${serviceChipsHtml()}
+      </aside>
+      <div class="svc-main">
+        <div class="searchbar">
+          <input id="svcSearch" type="search" placeholder="Search ${TYPE_ORDER.length} templates — rent agreement, purchase order, visa letter…" autocomplete="off" aria-label="Search services" />
+          <span class="search-hint" id="svcResultHint">${TYPE_ORDER.length} templates · ${categories} categories</span>
+        </div>
+        <div class="svc-suggest" aria-label="Suggested searches">
+          <span>Try</span>
+          ${['salary slip', 'offer letter', 'rent agreement', 'nda', 'visa', 'purchase order', 'warning', 'rent receipt'].map((s) => `<button type="button" data-action="svc-query" data-q="${esc(s)}">${esc(s)}</button>`).join('')}
+        </div>
+        <div id="serviceGroups">${serviceGroupsHtml()}${window.InvoiceUI ? window.InvoiceUI.homeSection() : ''}</div>
+        <div class="empty-state" id="svcEmpty" hidden>${mascotScene({
+          compact: true,
+          center: true,
+          title: 'Nothing matches that search',
+          copy: 'Try a broader word, or ask Pip to show the whole catalogue.',
+          actions: '<button class="btn mini" data-action="svc-reset">Clear the filter</button><a class="btn mini ghost" href="#/guide">Guided setup →</a>',
+        })}</div>
+      </div>
     </div>
-    <div class="svc-suggest" aria-label="Suggested searches">
-      <span>Try</span>
-      ${['salary slip', 'offer letter', 'rent agreement', 'nda', 'visa', 'purchase order', 'warning', 'rent receipt'].map((s) => `<button type="button" data-action="svc-query" data-q="${esc(s)}">${esc(s)}</button>`).join('')}
-    </div>
-    ${serviceChipsHtml()}
-    <div id="serviceGroups">${serviceGroupsHtml()}${window.InvoiceUI ? window.InvoiceUI.homeSection() : ''}</div>
-    <div class="empty-state" id="svcEmpty" hidden>${mascotScene({
-      compact: true,
-      center: true,
-      title: 'Nothing matches that search',
-      copy: 'Try a broader word, or ask Pip to show the whole catalogue.',
-      actions: '<button class="btn mini" data-action="svc-reset">Clear the filter</button><a class="btn mini ghost" href="#/guide">Guided setup →</a>',
-    })}</div>
   </div>`;
 }
 
@@ -2081,10 +2132,11 @@ function serviceChipsHtml() {
   const invoice = window.InvoiceUI
     ? '<button class="svc-chip" type="button" data-action="svc-group" data-group="invoicing" aria-pressed="false">Invoicing <span>₹</span></button>'
     : '';
-  return `<div class="svc-chips" id="svcFilterBar" role="group" aria-label="Filter services by category">
+  return `<nav class="svc-cats" id="svcFilterBar" aria-label="Filter services by category">
+    <div class="svc-cats-head">Categories</div>
     <button class="svc-chip on" type="button" data-action="svc-group" data-group="all" aria-pressed="true">All services <span>${TYPE_ORDER.length}</span></button>
     ${chips}${invoice}
-  </div>`;
+  </nav>`;
 }
 
 function searchTerms(q) {
@@ -2503,8 +2555,8 @@ function autofillDoc(doc) {
 }
 
 const SIDE_TABS = [
-  ['form', 'Form', 'sliders'],
-  ['docs', 'Docs', 'docs'],
+  ['form', 'Content', 'sliders'],
+  ['brand', 'Branding', 'brand'],
   ['people', 'People', 'people'],
   ['stamp', 'Stamp', 'stamp'],
   ['sign', 'Sign', 'signature'],
@@ -2528,30 +2580,205 @@ function stampById(id) {
   return (ws.stamps || []).find((s) => s.id === id) || null;
 }
 
-function sideDocs(doc) {
-  const t = typeDef(doc.type);
-  const sameType = allDocs().filter((d) => d.type === doc.type);
-  const person = personOf(doc);
-  return `
-    <div class="panel open-static">
-      <button class="side-person-strip" type="button" data-action="side-tab" data-tab="people" title="Switch or add a person">
-        <span class="avatar">${esc(initials(person.name))}</span>
-        <span class="sps-copy"><b>${esc(person.name || 'Unnamed')}</b><small>${esc(person.designation || '—')}${person.code ? ' · ' + esc(person.code) : ''}</small></span>
-        ${icon('swap')}
-      </button>
-      <div class="panel-title">${typeIcon(doc.type)} ${esc(t.label)}s <span class="pill">${sameType.length}</span></div>
-      <ul class="doc-list">
-        ${sameType.map((d) => `<li class="${d.id === doc.id ? 'active' : ''}" data-open="${d.id}">
-          <div>
-            <div class="d-name">${esc(d.type === 'payslip' ? monthLabel(d.period) : (d.subject || t.label))}</div>
-            <div class="d-meta">${esc(docPerson(d))}${d.refNo ? ' · ' + esc(d.refNo) : ''}</div>
-          </div>
-          <div class="d-date">${esc(d.type === 'payslip' ? d.period.slice(5) : fmtDate(d.date, 'short').slice(0, 5))}</div>
-        </li>`).join('')}
-      </ul>
-      <button class="btn ghost block-btn" data-action="new-doc" data-type="${doc.type}">+ New ${esc(t.label.toLowerCase())}</button>
-      <a class="btn ghost block-btn" href="#/documents">All documents →</a>
-    </div>`;
+/* ============================================================
+   Right-edge Push Sidebar: All Docs & Sessions & Backups
+   ============================================================ */
+let rightSidebarMode = 'none'; // 'none' | 'docs' | 'sessions'
+let docsSidebarQuery = '';
+
+function orderedDocsForSidebar() {
+  const list = allDocs();
+  const route = parseRoute();
+  const curId = route.view === 'doc' ? (route.id || ws.activeDocId) : ws.activeDocId;
+  const active = curId ? list.find((d) => d.id === curId) : null;
+  if (!active) return { list, activeId: '' };
+  return { list: [active, ...list.filter((d) => d.id !== active.id)], activeId: active.id };
+}
+
+function docMiniThumbHtml(d) {
+  try {
+    return `<span class="rd-thumb" aria-hidden="true"><span class="rd-thumb-sheet">${renderDocument(ws, d)}</span></span>`;
+  } catch (err) {
+    return `<span class="rd-thumb" aria-hidden="true"></span>`;
+  }
+}
+
+function docsSidebarItemHtml(d, activeId) {
+  const t = typeDef(d.type);
+  const isActive = d.id === activeId;
+  const title = d.type === 'payslip' ? `${t.label} · ${monthLabel(d.period)}` : (d.subject || t.label);
+  const person = docPerson(d);
+  const dateStr = d.type === 'payslip' ? monthLabel(d.period) : fmtDate(d.date, 'dmy');
+  const hay = [title, t.label, person, d.refNo, dateStr].filter(Boolean).join(' ').toLowerCase();
+  return `<button type="button" class="rd-item${isActive ? ' is-active' : ''}" data-open="${esc(d.id)}" data-rd-hay="${esc(hay)}">
+    ${docMiniThumbHtml(d)}
+    <span class="rd-copy">
+      <span class="rd-item-top">
+        <span class="rd-type-tag">${esc(t.label)}</span>
+        ${isActive ? '<span class="rd-badge">Editing</span>' : ''}
+      </span>
+      <b>${esc(title)}</b>
+      <small>${esc(person || 'Unassigned')}</small>
+      <small class="rd-meta">${esc([d.refNo, dateStr].filter(Boolean).join(' · '))}</small>
+    </span>
+  </button>`;
+}
+
+function docsSidebarHtml() {
+  const { list, activeId } = orderedDocsForSidebar();
+  return `<div class="rd-panel">
+    <div class="rd-head">
+      <div class="rd-title">
+        <h2>Documents</h2>
+        <span class="pill">${list.length}</span>
+      </div>
+      <div class="rd-head-actions">
+        <button type="button" class="btn mini primary" data-action="open-new-menu">${icon('plus')} New</button>
+        <button type="button" class="icon-btn" data-action="docs-sidebar-close" aria-label="Close documents sidebar" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="rd-search-wrap">
+      <label class="rd-search">${icon('search')}
+        <input id="docsSidebarSearch" type="search" value="${esc(docsSidebarQuery)}" placeholder="Filter documents…" autocomplete="off" aria-label="Filter documents" />
+      </label>
+    </div>
+    <div class="rd-list" id="docsSidebarList">
+      ${list.length
+        ? list.map((d) => docsSidebarItemHtml(d, activeId)).join('')
+        : `<div class="rd-empty">No documents yet.<br/><button type="button" class="btn mini primary" style="margin-top:8px" data-action="open-new-menu">Create first document</button></div>`}
+    </div>
+  </div>`;
+}
+
+function sessionsSidebarHtml() {
+  const list = readSessions();
+  return `<div class="rd-panel">
+    <div class="rd-head">
+      <div class="rd-title">
+        <h2>Sessions &amp; backups</h2>
+        <span class="pill">${list.length}</span>
+      </div>
+      <div class="rd-head-actions">
+        <button type="button" class="btn mini primary" data-action="save-session">${icon('plus')} Save</button>
+        <button type="button" class="icon-btn" data-action="docs-sidebar-close" aria-label="Close sessions sidebar" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="rd-sessions-body">
+      <section class="rd-sec">
+        <div class="rd-sec-head">
+          <h3>This session</h3>
+          <small>Autosaved in this browser</small>
+        </div>
+        <div class="rd-facts">
+          <div><span>Workspace</span><b>${esc(ws.brand.name)}</b></div>
+          <div><span>Mode</span><b>${ws.mode === 'individual' ? 'Individual' : 'Company'}</b></div>
+          <div><span>Documents</span><b>${ws.docs.length}</b></div>
+          <div><span>People</span><b>${ws.team.length}</b></div>
+          <div><span>Last autosave</span><b>${lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</b></div>
+          <div><span>Size</span><b>${(JSON.stringify(ws).length / 1024).toFixed(1)} KB</b></div>
+        </div>
+        <div class="rd-actions">
+          <button type="button" class="btn mini" data-action="export-session">Export JSON</button>
+          <label class="btn mini" for="fileImport">Import JSON</label>
+          <button type="button" class="btn mini danger" data-action="reset-workspace">Reset sample</button>
+        </div>
+      </section>
+      <section class="rd-sec">
+        <div class="rd-sec-head">
+          <h3>Snapshots</h3>
+          <small>Restore points before big edits</small>
+        </div>
+        ${list.length ? `<div class="rd-sess-list">
+          ${list.map((s) => `<div class="rd-sess-item">
+            <div class="rd-sess-copy">
+              <b>${esc(s.name)}</b>
+              <small>${new Date(s.savedAt).toLocaleString('en-IN')} · ${s.docs} docs · ${(s.size / 1024).toFixed(1)} KB</small>
+            </div>
+            <div class="rd-sess-btns">
+              <button type="button" class="btn mini" data-action="load-session" data-id="${s.id}">Load</button>
+              <button type="button" class="btn mini danger" data-action="del-session" data-id="${s.id}" aria-label="Delete snapshot" title="Delete">✕</button>
+            </div>
+          </div>`).join('')}
+        </div>` : `<div class="rd-empty">No snapshots yet.<br/><button type="button" class="btn mini primary" style="margin-top:8px" data-action="save-session">Save a snapshot</button></div>`}
+      </section>
+    </div>
+  </div>`;
+}
+
+function filterDocsSidebar() {
+  const needle = docsSidebarQuery.trim().toLowerCase();
+  const items = $$('#docsSidebarList .rd-item');
+  let shown = 0;
+  items.forEach((item) => {
+    const match = !needle || (item.dataset.rdHay || '').includes(needle);
+    item.hidden = !match;
+    if (match) shown++;
+  });
+  let empty = $('#docsSidebarList .rd-empty-filter');
+  if (!shown && items.length) {
+    if (!empty) {
+      empty = document.createElement('div');
+      empty.className = 'rd-empty rd-empty-filter';
+      empty.textContent = 'No documents match your filter.';
+      const listEl = $('#docsSidebarList');
+      if (listEl) listEl.appendChild(empty);
+    }
+    empty.hidden = false;
+  } else if (empty) {
+    empty.hidden = true;
+  }
+}
+
+function syncDocsCount() {
+  const count = $('#docsTopCount');
+  if (count) count.textContent = String((ws.docs || []).length);
+  const docsBtn = $('#docsTopBtn');
+  if (docsBtn) docsBtn.setAttribute('aria-expanded', rightSidebarMode === 'docs' ? 'true' : 'false');
+  const sessBtn = $('#sessionsTopBtn');
+  if (sessBtn) sessBtn.setAttribute('aria-expanded', rightSidebarMode === 'sessions' ? 'true' : 'false');
+}
+
+function renderRightSidebar() {
+  syncDocsCount();
+  const host = $('#docsSidebar');
+  if (!host || rightSidebarMode === 'none') return;
+  const searchActive = rightSidebarMode === 'docs' && document.activeElement && document.activeElement.id === 'docsSidebarSearch';
+  const caret = searchActive ? document.activeElement.selectionStart : null;
+  host.setAttribute('aria-label', rightSidebarMode === 'sessions' ? 'Sessions and backups' : 'All documents');
+  host.innerHTML = rightSidebarMode === 'sessions' ? sessionsSidebarHtml() : docsSidebarHtml();
+  if (rightSidebarMode === 'docs') filterDocsSidebar();
+  if (searchActive) {
+    const nextSearch = $('#docsSidebarSearch');
+    if (nextSearch) {
+      nextSearch.focus();
+      if (caret !== null) nextSearch.setSelectionRange(caret, caret);
+    }
+  }
+}
+
+function refreshActiveDocThumb() {
+  if (rightSidebarMode !== 'docs') return;
+  const active = activeDoc();
+  if (!active) return;
+  const thumb = $('#docsSidebarList .rd-item.is-active .rd-thumb-sheet');
+  if (thumb) {
+    try { thumb.innerHTML = renderDocument(ws, active); } catch (err) { /* ignore */ }
+  }
+}
+
+function setRightSidebar(mode) {
+  const next = mode === 'docs' || mode === 'sessions' ? mode : 'none';
+  rightSidebarMode = next;
+  const host = $('#docsSidebar');
+  if (next !== 'none' && host) renderRightSidebar();
+  document.body.classList.toggle('docs-sidebar-open', next !== 'none');
+  if (host) host.setAttribute('aria-hidden', next !== 'none' ? 'false' : 'true');
+  syncDocsCount();
+  if (window.Motion) Motion.refresh();
+}
+
+function setDocsSidebar(open) {
+  setRightSidebar(open ? 'docs' : 'none');
 }
 
 function sidePeople(doc) {
@@ -2633,14 +2860,139 @@ function sideStamp(doc) {
     </div>`;
 }
 
+function letterheadThumbHtml(b, d) {
+  const name = esc(b.shortName || b.name || 'Organisation');
+  const mark = b.logo ? `<img src="${esc(b.logo)}" alt="" />` : esc(monogram(b));
+  const style = `--lh-accent:${esc(b.accent || '#14315c')}`;
+  if (d.id === 'modern') {
+    return `<span class="lh-thumb is-modern" style="${style}">
+      <span class="lht-band"><span class="lht-brand"><span class="lht-dot">${mark}</span><span class="lht-name">${name}</span></span><span class="lht-tag">DOC</span></span>
+      <span class="lht-lines"><i></i><i></i></span>
+    </span>`;
+  }
+  if (d.id === 'ribbon') {
+    return `<span class="lh-thumb is-ribbon" style="${style}">
+      <span class="lht-pillar"><span class="lht-dot">${mark}</span></span>
+      <span class="lht-rbody"><span class="lht-top"><span class="lht-name">${name}</span><span class="lht-tag">DOC</span></span><span class="lht-lines"><i></i><i></i></span></span>
+    </span>`;
+  }
+  if (d.id === 'editorial') {
+    return `<span class="lh-thumb is-editorial" style="${style}">
+      <span class="lht-ed"></span>
+      <span class="lht-top"><span class="lht-brand"><span class="lht-dot">${mark}</span><span class="lht-name">${name}</span></span><span class="lht-tag">DOC</span></span>
+      <span class="lht-lines"><i></i><i></i></span>
+    </span>`;
+  }
+  return `<span class="lh-thumb is-${esc(d.id)}" style="${style}">
+    <span class="lht-top"><span class="lht-brand"><span class="lht-dot">${mark}</span><span class="lht-name">${name}</span></span><span class="lht-tag">DOC</span></span>
+    <span class="lht-lines"><i></i><i></i></span>
+    <span class="lht-rule"></span>
+  </span>`;
+}
+
+function letterheadPickerHtml(b, opts = {}) {
+  const designs = typeof LETTERHEAD_DESIGNS !== 'undefined' ? LETTERHEAD_DESIGNS : [];
+  const current = typeof letterheadDesignId === 'function' ? letterheadDesignId(b.letterhead) : (b.letterhead || 'classic');
+  const shared = b.useBrandLetterhead !== false;
+  const activeIdx = Math.max(0, designs.findIndex((x) => x.id === current));
+  const activeLabel = (designs[activeIdx] || {}).label || 'Classic rule';
+  const toggleHtml = `
+    <label class="lh-toggle">
+      <span class="lh-toggle-copy">
+        <b>Use on all documents</b>
+        <small>Apply this letterhead across letters, payslips, certificates, marksheets &amp; invoices instead of each template's own header.</small>
+      </span>
+      <input type="checkbox" data-action="toggle-brand-letterhead" ${shared ? 'checked' : ''} />
+    </label>`;
+
+  if (opts.carousel) {
+    return `
+      ${toggleHtml}
+      <div class="lh-carousel" role="region" aria-roledescription="carousel" aria-label="Letterhead designs">
+        <div class="lh-picker-head">
+          <b>Letterhead design (${designs.length})</b>
+          <span class="pill" data-lh-pill>${activeIdx + 1} / ${designs.length} · ${esc(activeLabel)}</span>
+          <div class="lh-carousel-nav">
+            <button type="button" class="icon-btn lh-nav-btn" data-action="lh-carousel-prev" aria-label="Previous letterhead design" title="Previous design">‹</button>
+            <button type="button" class="icon-btn lh-nav-btn" data-action="lh-carousel-next" aria-label="Next letterhead design" title="Next design">›</button>
+          </div>
+        </div>
+        <div class="lh-carousel-track" tabindex="0" role="group" aria-label="Letterhead design slides">
+          ${designs.map((d, idx) => `
+            <div class="lh-slide" role="group" aria-roledescription="slide" aria-label="${idx + 1} of ${designs.length}">
+              <button type="button" class="lh-card${d.id === current ? ' on' : ''}" data-action="set-letterhead" data-letterhead="${esc(d.id)}" data-idx="${idx}" aria-pressed="${d.id === current}">
+                ${letterheadThumbHtml(b, d)}
+                <span class="lh-card-meta"><b>${esc(d.label)}</b><small>${esc(d.note)}</small></span>
+              </button>
+            </div>`).join('')}
+        </div>
+        <p class="sr-only lh-carousel-status" role="status" aria-live="polite"></p>
+        <nav class="lh-carousel-markers" aria-label="Choose a letterhead design">
+          ${designs.map((d, idx) => `<button type="button" class="lh-dot" data-action="lh-carousel-jump" data-letterhead="${esc(d.id)}" data-idx="${idx}" aria-label="Slide ${idx + 1}: ${esc(d.label)}" ${d.id === current ? 'aria-current="true"' : ''}></button>`).join('')}
+        </nav>
+      </div>`;
+  }
+
+  const gridCls = opts.cols === 5 ? 'lh-grid cols-5' : 'lh-grid';
+  return `
+    ${toggleHtml}
+    <div class="lh-picker-head">
+      <b>Letterhead design (${designs.length})</b>
+      <span class="pill" data-lh-pill>${esc(activeLabel)}</span>
+    </div>
+    <div class="${gridCls}" role="radiogroup" aria-label="Letterhead design">
+      ${designs.map((d) => `
+        <button type="button" class="lh-card${d.id === current ? ' on' : ''}" data-action="set-letterhead" data-letterhead="${esc(d.id)}" role="radio" aria-checked="${d.id === current}">
+          ${letterheadThumbHtml(b, d)}
+          <span class="lh-card-meta"><b>${esc(d.label)}</b><small>${esc(d.note)}</small></span>
+        </button>`).join('')}
+    </div>`;
+}
+
+function sideBrand(doc) {
+  const b = ws.brand;
+  const accents = ['#14315c', '#0f766e', '#1f2937', '#6d28d9', '#166534', '#b45309', '#991b1b', '#0028c0'];
+  return `
+    <div class="panel open-static">
+      <div class="panel-title">${icon('brand')} Letterhead</div>
+      ${letterheadPickerHtml(b, { cols: 2 })}
+    </div>
+    <div class="panel open-static">
+      <div class="panel-title">Brand details</div>
+      <div class="grid2">
+        <label class="field span2"><span>Accent colour</span>
+          <span class="color-row">
+            <input type="color" data-path="brand.accent" value="${esc(b.accent || '#14315c')}" />
+            <input data-path="brand.accent" value="${esc(b.accent || '#14315c')}" />
+          </span>
+        </label>
+        <div class="span2" style="display:flex;gap:5px;flex-wrap:wrap">
+          ${accents.map((hex) => `<button type="button" class="tpl-swatch${(b.accent || '').toLowerCase() === hex ? ' on' : ''}" style="background:${hex}" data-action="set-brand-accent" data-accent="${hex}" title="${hex}" aria-label="Set accent ${hex}"></button>`).join('')}
+        </div>
+        <label class="field span2"><span>Legal name</span><input data-path="brand.name" value="${esc(b.name)}" /></label>
+        <label class="field span2"><span>Tagline</span><input data-path="brand.tagline" value="${esc(b.tagline)}" /></label>
+        <label class="field span2"><span>Address</span><textarea rows="2" data-path="brand.address">${esc(b.address)}</textarea></label>
+        <label class="field"><span>Phone</span><input data-path="brand.phone" value="${esc(b.phone)}" /></label>
+        <label class="field"><span>Email</span><input data-path="brand.email" value="${esc(b.email)}" /></label>
+        <label class="field span2"><span>Website</span><input data-path="brand.website" value="${esc(b.website)}" /></label>
+        <label class="field"><span>Signatory</span><input data-path="brand.signatoryName" value="${esc(b.signatoryName)}" /></label>
+        <label class="field"><span>Role</span><input data-path="brand.signatoryRole" value="${esc(b.signatoryRole)}" /></label>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+        <button class="btn ghost block-btn" type="button" data-popup="brand">${icon('brand')} Branding &amp; marks →</button>
+        <a class="btn ghost block-btn" href="#/brand">Full branding page →</a>
+      </div>
+    </div>`;
+}
+
 function sidebarHtml(doc) {
   return `
       <div class="side-view">
-        ${sideTab === 'people' ? sidePeople(doc)
+        ${sideTab === 'brand' ? sideBrand(doc)
+          : sideTab === 'people' ? sidePeople(doc)
           : sideTab === 'stamp' ? sideStamp(doc)
           : sideTab === 'sign' ? sideSign(doc)
-          : sideTab === 'notes' ? sideNotes(doc)
-          : sideDocs(doc)}
+          : sideNotes(doc)}
       </div>
       <div class="panel open-static side-checks">
         <div class="panel-title">Checks</div>
@@ -2654,6 +3006,7 @@ function viewWorkspace(doc) {
   const formView = sideTab === 'form';
   return `
   <div class="doc-page">
+  <div class="doc-main-card">
   <div class="layout" data-panel="${formView ? 'form' : 'side'}">
     <aside class="side-rail" role="tablist" aria-label="Editor options">${sideRailHtml()}</aside>
     <aside class="sidebar" ${formView ? 'hidden' : ''}>${sidebarHtml(doc)}</aside>
@@ -2702,6 +3055,7 @@ function viewWorkspace(doc) {
     <div id="drawerHost">${drawerTab ? drawerHtml(doc) : ''}</div>
   </div>
   ${window.GuideUI && doc.packId && window.GuideUI.packById(doc.packId) ? window.GuideUI.packRail(doc) : docTilesHtml(doc)}
+  </div>
   <div id="switcherHost"></div>
   </div>`;
 }
@@ -2715,13 +3069,17 @@ function docTilesHtml(doc) {
   const group = docGroup(doc);
   const list = allDocs().filter((d) => d.id !== doc.id && docGroup(d) === group).slice(0, 12);
   const label = GROUP_LABELS[group] || 'Related documents';
+  const closed = docTilesClosed;
   return `
-  <div class="doc-tiles-wrap">
+  <div class="doc-tiles-wrap${closed ? ' is-collapsed' : ''}" id="docTilesWrap">
     <div class="dtr-head">
-      <span class="dtr-title">More from ${esc(label)}</span>
+      <button class="dtr-toggle" type="button" data-action="tiles-toggle" aria-expanded="${closed ? 'false' : 'true'}" aria-controls="docTilesList" title="${closed ? 'Show' : 'Hide'} related documents">
+        <span class="dtr-caret" aria-hidden="true">${icon('chevron')}</span>
+        <span class="dtr-title">More from ${esc(label)}</span>
+      </button>
       <small>${list.length ? `${list.length} related document${list.length === 1 ? '' : 's'}` : 'Nothing else saved in this category yet'}</small>
     </div>
-    <div class="doc-tiles" role="list" aria-label="Related documents">
+    <div class="doc-tiles" id="docTilesList" role="list" aria-label="Related documents"${closed ? ' hidden' : ''}>
       <a class="doc-tile new" href="#/new/${doc.type}" role="listitem">
         ${icon('plus')}<b>New</b><small>${esc(typeDef(doc.type).label)}</small>
       </a>
@@ -2844,10 +3202,6 @@ function editorHtml(doc) {
         <button class="btn mini hist-btn" id="undoBtn" type="button" data-action="undo" title="Undo (Ctrl+Z)" aria-label="Undo" ${canHistory('undo') ? '' : 'disabled'}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
         <button class="btn mini hist-btn" id="redoBtn" type="button" data-action="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" ${canHistory('redo') ? '' : 'disabled'}><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
         <button class="btn mini" data-action="autofill-doc" title="Fill empty fields from the roster and brand">${icon('sparkle')} <span>Autofill</span></button>
-        <button class="btn mini" data-action="drawer" data-tab="people" title="People">${icon('people')} <span>People</span></button>
-        <button class="btn mini" data-action="drawer" data-tab="documents" title="Documents">${icon('docs')} <span>Documents</span></button>
-        <button class="btn mini" data-action="drawer" data-tab="brand" title="Branding">${icon('brand')} <span>Branding</span></button>
-        <button class="btn mini" data-action="drawer" data-tab="stamp" title="Stamps">${icon('stamp')} <span>Stamp</span></button>
         <button class="btn mini only-mobile" data-action="jump-preview" title="Jump to the preview">${icon('doc')} <span>Preview</span></button>
         <button class="btn mini" data-action="dup-doc" data-id="${doc.id}" title="Duplicate this document">${icon('copy')}</button>
         <button class="btn mini danger" data-action="del-doc" data-id="${doc.id}" title="Delete this document">${icon('trash')}</button>
@@ -2880,6 +3234,13 @@ function editorHtml(doc) {
         <label class="field"><span>Paper format</span>
           <select data-path="doc.paper" data-rerender="1">${paperOptions(docPaper(doc))}</select>
         </label>
+        <div class="field footer-checks-wrap">
+          <span>Document sections</span>
+          <div class="footer-checks">
+            <label class="check-pill"><input type="checkbox" data-path="doc.showHeader" ${doc.showHeader !== false ? 'checked' : ''} /> <span>Header</span></label>
+            <label class="check-pill"><input type="checkbox" data-path="doc.showFooter" ${doc.showFooter !== false ? 'checked' : ''} /> <span>Footer</span></label>
+          </div>
+        </div>
       </div>
     `, { icon: 'doc', note: 'Who it is for, when it is issued and the sheet it prints on.', key: 'document' })}
 
@@ -2937,6 +3298,10 @@ function designCard(doc) {
           <button type="button" class="${opts.density === 'compact' ? 'on' : ''}" data-action="set-doc-style" data-key="density" data-value="compact" aria-checked="${opts.density === 'compact'}" role="radio">Compact</button>
         </div>
       </div>
+    </div>
+    <div class="design-lh-bar">
+      <span>Letterhead: <b>${esc(((typeof LETTERHEAD_DESIGNS !== 'undefined' ? LETTERHEAD_DESIGNS : []).find((x) => x.id === (ws.brand.letterhead || 'classic')) || {}).label || 'Classic rule')}</b>${ws.brand.useBrandLetterhead === false ? ' (template headers)' : ' (all documents)'}</span>
+      <button type="button" class="btn mini" data-action="side-tab" data-tab="brand">${icon('brand')} Change letterhead</button>
     </div>
   `, { icon: 'brand', note: 'Pick a layout, accent colour and density. The preview updates as you choose.', key: 'design' });
 }
@@ -3091,7 +3456,11 @@ function drawerBrand(doc) {
   const b = ws.brand;
   return `
     <div class="drawer-card">
-      <p class="drawer-h">Letterhead</p>
+      <p class="drawer-h">Letterhead design</p>
+      ${letterheadPickerHtml(b, { cols: 2 })}
+    </div>
+    <div class="drawer-card">
+      <p class="drawer-h">Brand details</p>
       <div class="grid2">
         <label class="field span2"><span>Legal name</span><input data-path="brand.name" value="${esc(b.name)}" /></label>
         <label class="field"><span>Tagline</span><input data-path="brand.tagline" value="${esc(b.tagline)}" /></label>
@@ -3109,15 +3478,7 @@ function drawerBrand(doc) {
           </span>
         </label>
       </div>
-      <p class="hint">Every change redraws the preview behind this panel.</p>
-    </div>
-    <div class="drawer-card">
-      <p class="drawer-h">Marks &amp; images</p>
-      <div class="upload-grid drawer-uploads">
-        ${uploadTile('logo', 'Logo', b.logo)}
-        ${uploadTile('signature', 'Signature', b.signature)}
-        ${uploadTile('stamp', 'Seal / stamp', b.stamp)}
-      </div>
+      <p class="hint">Every change redraws the preview behind this panel. Logo, signature and seal images are managed in Branding.</p>
     </div>
     <a class="btn ghost block-btn" href="#/brand">Open the branding page →</a>`;
 }
@@ -3991,9 +4352,14 @@ function fitPreviewZoom() {
   const paged = $('#preview .paged');
   if (!wrap || !paged) return;
   const base = parseFloat(paged.style.getPropertyValue('--slip-zoom')) || 1;
-  const avail = wrap.clientWidth - 36;
-  if (avail < 120) return;
-  setPreviewZoom(avail / (SHEET_W * base), false);
+  const pageH = parseFloat(paged.style.getPropertyValue('--page-h')) || 1123;
+  const availW = wrap.clientWidth - 36;
+  const availH = wrap.clientHeight - 38;
+  if (availW < 120) return;
+  /* fit the page inside the column: never taller than its box, never wider */
+  const byWidth = availW / (SHEET_W * base);
+  const byHeight = availH > 160 ? availH / ((pageH + 26) * base) : byWidth;
+  setPreviewZoom(Math.min(byWidth, byHeight), false);
 }
 
 function resetPreviewZoom() {
@@ -4003,6 +4369,8 @@ function resetPreviewZoom() {
 
 /* ---------------- preview ---------------- */
 let previewTimer = 0;
+let previewDocShown = '';
+let previewObserver = null;
 function schedulePreview(delay = 70) {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => { previewTimer = 0; refreshPreview(); }, delay);
@@ -4014,21 +4382,68 @@ function refreshPreview() {
   if (!holder || !doc) return;
   const scroll = holder.scrollTop;
   const built = buildPagedSheet(doc);
-  if (built) holder.replaceChildren(built.el);
+  if (built) {
+    if (previewDocShown !== doc.id) { previewDocShown = doc.id; built.el.classList.add('pg-in'); }
+    holder.replaceChildren(built.el);
+  }
   holder.scrollTop = scroll;
   const chip = $('#previewPageCount');
   if (chip && built) chip.textContent = `${built.count} page${built.count === 1 ? '' : 's'}`;
   if (previewZoomTouched) applyPreviewZoom(); else fitPreviewZoom();
+  if (window.ResizeObserver) {
+    if (!previewObserver) previewObserver = new ResizeObserver(() => { if (!previewZoomTouched) fitPreviewZoom(); });
+    previewObserver.observe(holder);
+  }
   refreshIssues();
   paintStampEditBar();
+  refreshActiveDocThumb();
 }
 
-/* the branding page carries a live letterhead preview */
+let brandPreviewType = '';
+
+function brandPreviewSample() {
+  const empId = (ws.team[0] || {}).id;
+  if (brandPreviewType && DOC_TYPES[brandPreviewType]) {
+    const existing = ws.docs.find((d) => d.type === brandPreviewType);
+    return existing || makeDoc(brandPreviewType, empId);
+  }
+  return ws.docs[0] || makeDoc('employmentCertificate', empId);
+}
+
+/* the branding page carries a live letterhead preview zoomed to fit vertical container */
+let brandPreviewObserver = null;
+function fitBrandPreviewZoom() {
+  const holder = $('.brand-preview');
+  const slip = holder && $('.slip', holder);
+  if (!holder || !slip) return;
+  const availW = holder.clientWidth - 24;
+  const availH = holder.clientHeight - 24;
+  if (availW < 100 || availH < 100) return;
+  slip.style.zoom = '1';
+  const slipW = slip.offsetWidth || SHEET_W || 794;
+  const slipH = Math.max(slip.scrollHeight, slip.offsetHeight, 1123);
+  const scale = Math.max(0.24, Math.min(1, availW / slipW, availH / slipH));
+  slip.style.zoom = scale.toFixed(4);
+}
+
+function mountBrandPreview() {
+  const holder = $('.brand-preview');
+  if (!holder) return;
+  if (window.ResizeObserver) {
+    if (!brandPreviewObserver) {
+      brandPreviewObserver = new ResizeObserver(() => fitBrandPreviewZoom());
+    }
+    brandPreviewObserver.disconnect();
+    brandPreviewObserver.observe(holder);
+  }
+  requestAnimationFrame(fitBrandPreviewZoom);
+}
+
 function refreshBrandPreview() {
   const holder = $('.brand-preview');
   if (!holder) return;
-  const sample = ws.docs[0] || makeDoc('employmentCertificate', (ws.team[0] || {}).id);
-  holder.innerHTML = renderDocument(ws, sample);
+  holder.innerHTML = renderDocument(ws, brandPreviewSample());
+  mountBrandPreview();
 }
 
 let searchTimer = null;
@@ -4115,6 +4530,8 @@ function getByPath(path) {
 
 function onAppInput(e) {
   const el = e.target;
+  if (el.id === 'teamSearch') { teamUi.q = el.value || ''; applyTeamFilter(); return; }
+  if (el.id === 'docsSidebarSearch') { docsSidebarQuery = el.value || ''; filterDocsSidebar(); return; }
   if (!el.dataset) return;
   if (isReadOnly()) return;
 
@@ -4133,12 +4550,13 @@ function onAppInput(e) {
 
   if (el.dataset.path) {
     const isNum = el.dataset.num === '1' || el.type === 'number';
-    const value = isNum ? num(el.value) : el.value;
+    const value = el.type === 'checkbox' ? Boolean(el.checked) : (isNum ? num(el.value) : el.value);
     const path = el.dataset.path;
     if (path.startsWith('doc.')) recordHistory(path, path);
     setByPath(path, value);
     if (path.startsWith('brand.')) {
       document.documentElement.style.setProperty('--doc-accent', ws.brand.accent || '#14315c');
+      $$(`.lh-thumb`).forEach((t) => t.style.setProperty('--lh-accent', ws.brand.accent || '#14315c'));
     }
     scheduleSave();
     if (el.dataset.rerender === '1') { setTimeout(render, 0); return; }
@@ -4169,6 +4587,41 @@ function onAppChange(e) {
   if (el.id === 'userRegionSelect' && window.QDCountry) { QDCountry.set(el.value); return; }
   if (el.id === 'targetRegionSelect' && window.QDCountry) { QDCountry.setTarget(el.value); return; }
 
+  if (el.id === 'peopleImportFile' && el.files && el.files[0]) { readPeopleImport(el.files[0]); return; }
+  if (el.dataset && el.dataset.peopleImport) {
+    if (el.value) peopleImport.mapping[el.dataset.peopleImport] = el.value;
+    else delete peopleImport.mapping[el.dataset.peopleImport];
+    return;
+  }
+  if (el.dataset && el.dataset.rota) {
+    const key = el.dataset.rota;
+    if (key === 'start' || key === 'end' || key === 'customStart' || key === 'customEnd') {
+      rotaState[key] = el.value;
+      if (key === 'customStart' || key === 'customEnd') paintRotaModal();
+      else refreshRotaPreview();
+    } else if (key === 'person') {
+      if (el.checked) rotaState.people[el.dataset.id] = true;
+      else delete rotaState.people[el.dataset.id];
+      refreshRotaPreview();
+    } else if (key === 'shift') {
+      rotaState.shifts[el.dataset.id] = el.value;
+      refreshRotaPreview();
+    } else if (key === 'editStart' || key === 'editEnd') {
+      if (rotaState.edit) rotaState.edit[key === 'editStart' ? 'start' : 'end'] = el.value;
+    } else if (key === 'editPerson') {
+      const ed = rotaState.edit;
+      if (!ed) return;
+      ed.pid = el.value;
+      const idx = ws.team.findIndex((p) => p.id === ed.pid);
+      const sh = rotaShiftDef(rotaState.shifts[ed.pid] || rotaSmartShift(ws.team[idx] || {}, Math.max(0, idx)));
+      ed.start = sh[2];
+      ed.end = sh[3];
+      ed.label = sh[1];
+      refreshRotaPreview();
+    }
+    return;
+  }
+
   if (isReadOnly()) {
     const editing = el.id === 'tplSelect' || el.id === 'modeSelect' || el.id === 'anxInput' || el.id === 'exQuality' || el.id === 'prMargins'
       || (el.dataset && (el.dataset.formTitle || el.dataset.formLabel || el.dataset.formType || el.dataset.path || el.dataset.stampField || el.dataset.formValue));
@@ -4176,6 +4629,21 @@ function onAppChange(e) {
   }
 
   if (window.GuideUI && window.GuideUI.onChange(el)) return;
+
+  if (el.dataset && el.dataset.action === 'toggle-brand-letterhead') {
+    if (isReadOnly()) return;
+    ws.brand.useBrandLetterhead = Boolean(el.checked);
+    $$('[data-action="toggle-brand-letterhead"]').forEach((cb) => { cb.checked = ws.brand.useBrandLetterhead; });
+    const bar = $('.design-lh-bar > span');
+    if (bar) {
+      const lbl = ((typeof LETTERHEAD_DESIGNS !== 'undefined' ? LETTERHEAD_DESIGNS : []).find((x) => x.id === (ws.brand.letterhead || 'classic')) || {}).label || 'Classic rule';
+      bar.innerHTML = `Letterhead: <b>${esc(lbl)}</b>${ws.brand.useBrandLetterhead === false ? ' (template headers)' : ' (all documents)'}`;
+    }
+    scheduleSave();
+    refreshPreview();
+    refreshBrandPreview();
+    return;
+  }
 
   if (el.dataset && el.dataset.stampField) { onStampFieldInput(el); return; }
 
@@ -4363,7 +4831,15 @@ function onAppClick(e) {
   if (action && window.GuideUI && window.GuideUI.onAction(action, el)) return;
   if (action && /^fmt-(bold|italic|underline|bullets|numbered)$/.test(action)) { applyBodyFormat(action); return; }
 
-  if (el.dataset.open) { location.hash = '#/doc/' + el.dataset.open; return; }
+  if (el.dataset.open) {
+    location.hash = '#/doc/' + el.dataset.open;
+    if (window.matchMedia('(max-width: 1024px)').matches) setDocsSidebar(false);
+    return;
+  }
+
+  if (action === 'docs-sidebar-toggle') { setRightSidebar(rightSidebarMode === 'docs' ? 'none' : 'docs'); return; }
+  if (action === 'docs-sidebar-close') { setRightSidebar('none'); return; }
+  if (action === 'open-new-menu') { openNewMenu(); return; }
 
   // a click inside the dialog must not close it via the backdrop
   if (action === 'close-modal' && el.classList.contains('modal-backdrop') && e.target !== el) return;
@@ -4494,6 +4970,7 @@ function onAppClick(e) {
         btn.setAttribute('aria-selected', on ? 'true' : 'false');
       });
       refreshIssues();
+      if (sideTab === 'sign') requestAnimationFrame(setupSideSignPad);
     } else {
       render();
     }
@@ -4502,6 +4979,19 @@ function onAppClick(e) {
   if (action === 'jump-preview') {
     const preview = $('.preview-wrap');
     if (preview) preview.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (action === 'tiles-toggle') {
+    docTilesClosed = !docTilesClosed;
+    try { localStorage.setItem('qd_doc_tiles_closed', docTilesClosed ? '1' : '0'); } catch (err) { /* ignore */ }
+    const wrap = el.closest('.doc-tiles-wrap') || $('#docTilesWrap');
+    if (wrap) {
+      wrap.classList.toggle('is-collapsed', docTilesClosed);
+      const btn = wrap.querySelector('.dtr-toggle');
+      const list = wrap.querySelector('.doc-tiles');
+      if (btn) btn.setAttribute('aria-expanded', docTilesClosed ? 'false' : 'true');
+      if (list) list.hidden = docTilesClosed;
+    }
     return;
   }
   if (action === 'ed-collapse') {
@@ -4729,6 +5219,73 @@ function onAppClick(e) {
     return;
   }
 
+  if (action === 'set-letterhead' || action === 'lh-carousel-jump' || action === 'lh-carousel-prev' || action === 'lh-carousel-next') {
+    const designs = typeof LETTERHEAD_DESIGNS !== 'undefined' ? LETTERHEAD_DESIGNS : [];
+    const curIdx = Math.max(0, designs.findIndex((x) => x.id === (ws.brand.letterhead || 'classic')));
+    let key = el.dataset.letterhead;
+    if (action === 'lh-carousel-prev' && designs.length) {
+      key = designs[(curIdx - 1 + designs.length) % designs.length].id;
+    } else if (action === 'lh-carousel-next' && designs.length) {
+      key = designs[(curIdx + 1) % designs.length].id;
+    }
+    key = typeof letterheadDesignId === 'function' ? letterheadDesignId(key) : (key || 'classic');
+    ws.brand.letterhead = key;
+    ws.brand.useBrandLetterhead = true;
+    scheduleSave();
+    const idx = Math.max(0, designs.findIndex((x) => x.id === key));
+    const label = (designs[idx] || {}).label || 'Classic rule';
+    $$('.lh-card').forEach((card) => {
+      const on = card.dataset.letterhead === key;
+      card.classList.toggle('on', on);
+      if (card.hasAttribute('aria-checked')) card.setAttribute('aria-checked', on ? 'true' : 'false');
+      if (card.hasAttribute('aria-pressed')) card.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) {
+        const track = card.closest('.lh-carousel-track');
+        if (track) {
+          const slide = card.closest('.lh-slide') || card;
+          const targetLeft = slide.offsetLeft - Math.max(0, (track.clientWidth - slide.offsetWidth) / 2);
+          const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          track.scrollTo({ left: targetLeft, behavior: reduce ? 'auto' : 'smooth' });
+        }
+      }
+    });
+    $$('.lh-dot').forEach((dot) => {
+      if (dot.dataset.letterhead === key) dot.setAttribute('aria-current', 'true');
+      else dot.removeAttribute('aria-current');
+    });
+    $$('.lh-picker-head .pill').forEach((pill) => {
+      pill.textContent = pill.closest('.lh-carousel') ? `${idx + 1} / ${designs.length} · ${label}` : label;
+    });
+    const status = $('.lh-carousel-status');
+    if (status) status.textContent = `Slide ${idx + 1} of ${designs.length}: ${label}`;
+    $$('[data-action="toggle-brand-letterhead"]').forEach((cb) => { cb.checked = true; });
+    const bar = $('.design-lh-bar > span');
+    if (bar) bar.innerHTML = `Letterhead: <b>${esc(label)}</b> (all documents)`;
+    refreshPreview();
+    refreshBrandPreview();
+    return;
+  }
+  if (action === 'set-brand-accent') {
+    const hex = el.dataset.accent || '#14315c';
+    ws.brand.accent = hex;
+    document.documentElement.style.setProperty('--doc-accent', hex);
+    $$('[data-path="brand.accent"]').forEach((inp) => { inp.value = hex; });
+    $$('.lh-thumb').forEach((t) => t.style.setProperty('--lh-accent', hex));
+    const swGroup = el.parentElement;
+    if (swGroup) $$('[data-action="set-brand-accent"]', swGroup).forEach((b) => b.classList.toggle('on', (b.dataset.accent || '').toLowerCase() === hex.toLowerCase()));
+    scheduleSave();
+    refreshPreview();
+    refreshBrandPreview();
+    return;
+  }
+  if (action === 'brand-preview-type') {
+    brandPreviewType = el.dataset.type || '';
+    const tabs = el.closest('.brand-preview-tabs');
+    if (tabs) $$('button', tabs).forEach((btn) => btn.classList.toggle('on', (btn.dataset.type || '') === brandPreviewType));
+    refreshBrandPreview();
+    return;
+  }
+
   const doc = activeDoc();
 
   if (action === 'undo') { applyHistory('undo'); return; }
@@ -4909,6 +5466,110 @@ function onAppClick(e) {
   if (action === 'export-session') { exportWorkspace(); return; }
   if (action === 'reset-workspace') { resetWorkspace(); return; }
   if (action === 'add-person') { addPerson(); return; }
+  if (action === 'team-view') { e.preventDefault(); teamUi.view = el.dataset.view === 'table' ? 'table' : 'cards'; render(); return; }
+  if (action === 'team-edit-person') {
+    e.preventDefault();
+    teamUi.view = 'cards';
+    teamUi.q = '';
+    render();
+    const card = document.getElementById('person-' + el.dataset.id);
+    if (card) {
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (err) { card.scrollIntoView(); }
+      card.classList.add('is-focus');
+      setTimeout(() => card.classList.remove('is-focus'), 1800);
+    }
+    return;
+  }
+  if (action === 'people-import-open') { openPeopleImport(); return; }
+  if (action === 'rota-open') { openRotaModal(); return; }
+  if (action === 'rota-quick') { const [rs, re] = rotaMonthRange(el.dataset.offset === '1' ? 1 : 0); rotaState.start = rs; rotaState.end = re; paintRotaModal(); return; }
+  if (action === 'rota-suggest') {
+    ws.team.forEach((p, i) => { rotaState.shifts[p.id] = rotaSmartShift(p, i); rotaState.people[p.id] = true; });
+    paintRotaModal();
+    toast('Smart shift suggestions applied.');
+    return;
+  }
+  if (action === 'rota-people-all') {
+    const on = el.dataset.on === '1';
+    ws.team.forEach((p) => { if (on) rotaState.people[p.id] = true; else delete rotaState.people[p.id]; });
+    paintRotaModal();
+    return;
+  }
+  if (action === 'rota-png') { downloadRotaImage(); return; }
+  if (action === 'rota-pdf') { downloadRotaPdf(); return; }
+  if (action === 'rota-weekoff') {
+    const pid = el.dataset.id;
+    const day = Number(el.dataset.day);
+    const off = rotaWeekOff(pid);
+    const at = off.indexOf(day);
+    if (at >= 0) off.splice(at, 1); else off.push(day);
+    const on = at < 0;
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.title = `${ROTA_WEEK[day]}: ${on ? 'off' : 'working'}`;
+    refreshRotaPreview();
+    return;
+  }
+  if (action === 'rota-chip-edit') {
+    const part = rotaPartFor(el.dataset.date, el.dataset.pid);
+    if (!part) return;
+    rotaState.edit = { add: false, date: el.dataset.date, pid: el.dataset.pid, start: part.start, end: part.end, label: part.label };
+    refreshRotaPreview();
+    const bar = document.querySelector('[data-rota-editor]');
+    if (bar && bar.scrollIntoView) { try { bar.scrollIntoView({ block: 'nearest' }); } catch (err) { /* ignore */ } }
+    return;
+  }
+  if (action === 'rota-cell-add') {
+    rotaState.edit = { add: true, date: el.dataset.date, pid: '', start: '09:00', end: '18:00', label: 'Custom' };
+    refreshRotaPreview();
+    return;
+  }
+  if (action === 'rota-edit-apply') {
+    const ed = rotaState.edit;
+    if (!ed) return;
+    const pid = ed.pid;
+    if (!pid) { toast('Choose a person first.', 'bad'); return; }
+    const start = ed.start || '09:00';
+    const end = ed.end || '18:00';
+    rotaState.overrides[`${ed.date}|${pid}`] = { start, end, label: ed.add ? 'Custom' : (ed.label || 'Shift') };
+    rotaForceWork(ed.date, pid);
+    rotaState.edit = null;
+    refreshRotaPreview();
+    toast(ed.add ? 'Shift added to this day.' : 'Shift time updated.');
+    return;
+  }
+  if (action === 'rota-edit-off') {
+    const ed = rotaState.edit;
+    if (!ed) return;
+    rotaForceOff(ed.date, ed.pid);
+    delete rotaState.overrides[`${ed.date}|${ed.pid}`];
+    rotaState.edit = null;
+    refreshRotaPreview();
+    toast('Marked as a day off for this date.');
+    return;
+  }
+  if (action === 'rota-edit-clear') {
+    const ed = rotaState.edit;
+    if (!ed) return;
+    delete rotaState.overrides[`${ed.date}|${ed.pid}`];
+    if (rotaState.dayOff[ed.pid]) delete rotaState.dayOff[ed.pid][ed.date];
+    if (rotaState.dayOn[ed.pid]) delete rotaState.dayOn[ed.pid][ed.date];
+    rotaState.edit = null;
+    refreshRotaPreview();
+    toast('Usual shift restored for this date.');
+    return;
+  }
+  if (action === 'rota-edit-cancel') {
+    rotaState.edit = null;
+    refreshRotaPreview();
+    return;
+  }
+  if (action === 'sign-inline-place') { placeInlineSignature(); return; }
+  if (action === 'side-sign-clear') { clearSideSignature(); return; }
+  if (action === 'side-sign-reuse') { reuseSideSignature(); return; }
+  if (action === 'side-sign-brand') { placeBrandSignature(); return; }
+  if (action === 'brand-fetch') { fetchBrandFromSite(); return; }
+  if (action === 'people-import-run') { runPeopleImport(); return; }
   if (action === 'del-person') { deletePerson(el.dataset.id); return; }
   if (action === 'upload-image') { uploadImage(el.dataset.kind); return; }
   if (action === 'clear-image') {
@@ -5976,6 +6637,13 @@ function openModal(html, cls) {
   root.innerHTML = `<div class="modal-backdrop" data-action="close-modal"><div class="modal ${cls || ''}" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;
   document.body.classList.add('modal-open');
   const modal = root.querySelector('.modal');
+  if (modal && !modal.querySelector('.modal-pet')) {
+    const pet = document.createElement('div');
+    pet.className = 'modal-pet';
+    pet.setAttribute('aria-hidden', 'true');
+    pet.innerHTML = mascotSvg('', '');
+    modal.appendChild(pet);
+  }
   if (modal && !modal.contains(document.activeElement)) {
     try { modal.focus({ preventScroll: true }); } catch (err) { modal.focus(); }
   }
@@ -6000,7 +6668,13 @@ function closeModal() {
 let openPanelKind = '';
 
 function openPanel(kind) {
-  openPanelKind = kind === 'brand' || kind === 'sessions' ? kind : '';
+  if (kind === 'sessions') {
+    const wasOnboard = !!document.querySelector('.onboard-modal');
+    if (openPanelKind || wasOnboard) closeModal();
+    setRightSidebar(rightSidebarMode === 'sessions' && !wasOnboard ? 'none' : 'sessions');
+    return;
+  }
+  openPanelKind = kind === 'brand' ? kind : '';
   paintPanel();
 }
 
@@ -6017,6 +6691,7 @@ function paintPanel() {
     </div>
     <div class="modal-body panel-body">${isBrand ? viewBrand(true) : viewSessions(true)}</div>`,
     `panel-modal ${isBrand ? 'brand-panel' : 'sessions-panel'}`);
+  if (isBrand) mountBrandPreview();
 }
 
 function refreshOpenPanel() {
@@ -6102,78 +6777,146 @@ function maybeOnboarding() {
    ============================================================ */
 function viewBrand(embedded) {
   const b = ws.brand;
+  const previewTypes = [
+    ['', 'Active doc'],
+    ['joining', 'Letter'],
+    ['purchaseOrder', 'Purchase order'],
+    ['mutualNda', 'Agreement'],
+    ['payslip', 'Payslip'],
+    ['employmentCertificate', 'Certificate'],
+    ['marksheet', 'Marksheet'],
+  ];
+  const footerStyles = [
+    ['rule', 'Ruled'],
+    ['band', 'Band'],
+    ['minimal', 'Minimal'],
+    ['none', 'Hidden'],
+  ];
+  const footerAligns = [
+    ['split', 'Split'],
+    ['left', 'Left'],
+    ['center', 'Centered'],
+  ];
+  const curFootStyle = b.footerStyle || 'rule';
+  const curFootAlign = b.footerAlign || 'split';
   return `
   <div class="${embedded ? 'panel-inner' : 'page'}">
     ${embedded ? '' : `<header class="page-head">
       <div>
         <p class="kicker">Identity</p>
         <h1>Branding</h1>
-        <p class="lede">One letterhead feeds every document: payslips, letters, certificates, marksheets and degrees.</p>
+        <p class="lede">One letterhead and footer feed every document: letters, commercial orders, agreements, payslips, certificates and marksheets.</p>
       </div>
     </header>`}
 
-    <div class="brand-grid">
-      <section class="card">
-        <h2>Organisation</h2>
-        <div class="grid2">
-          <label class="field span2"><span>Legal name</span><input data-path="brand.name" value="${esc(b.name)}" /></label>
-          <label class="field"><span>Short name</span><input data-path="brand.shortName" value="${esc(b.shortName)}" /></label>
-          <label class="field"><span>Tagline</span><input data-path="brand.tagline" value="${esc(b.tagline)}" /></label>
-          <label class="field span2"><span>Registered address</span><textarea rows="2" data-path="brand.address">${esc(b.address)}</textarea></label>
-          <label class="field"><span>City</span><input data-path="brand.city" value="${esc(b.city)}" /></label>
-          <label class="field"><span>Phone</span><input data-path="brand.phone" value="${esc(b.phone)}" /></label>
-          <label class="field"><span>Email</span><input data-path="brand.email" value="${esc(b.email)}" /></label>
-          <label class="field"><span>Website</span><input data-path="brand.website" value="${esc(b.website)}" /></label>
-          <label class="field"><span>CIN</span><input data-path="brand.cin" value="${esc(b.cin)}" /></label>
-          <label class="field"><span>GSTIN</span><input data-path="brand.gstin" value="${esc(b.gstin)}" /></label>
-        </div>
-      </section>
+    <div class="brand-cols">
+      <div class="brand-col-left">
+        <section class="card">
+          <h2>Organisation</h2>
+          <div class="brand-fetch">
+            <div class="bf-head"><b>${icon('globe')} Fetch from your website</b><small>Reads your logo, name, tagline, colour and contact details from your site. Some sites block this — then upload the logo below.</small></div>
+            <div class="brand-fetch-row">
+              <input id="brandFetchUrl" type="url" placeholder="https://yourcompany.com" value="${esc(b.website || '')}" aria-label="Website address to fetch" />
+              <button class="btn primary" type="button" data-action="brand-fetch">${icon('download')} Fetch details</button>
+            </div>
+            <p class="hint" id="brandFetchNote" hidden></p>
+          </div>
+          <div class="grid2">
+            <label class="field span2"><span>Legal name</span><input data-path="brand.name" value="${esc(b.name)}" /></label>
+            <label class="field"><span>Short name</span><input data-path="brand.shortName" value="${esc(b.shortName)}" /></label>
+            <label class="field"><span>Tagline</span><input data-path="brand.tagline" value="${esc(b.tagline)}" /></label>
+            <label class="field span2"><span>Registered address</span><textarea rows="2" data-path="brand.address">${esc(b.address)}</textarea></label>
+            <label class="field"><span>City</span><input data-path="brand.city" value="${esc(b.city)}" /></label>
+            <label class="field"><span>Phone</span><input data-path="brand.phone" value="${esc(b.phone)}" /></label>
+            <label class="field"><span>Email</span><input data-path="brand.email" value="${esc(b.email)}" /></label>
+            <label class="field"><span>Website</span><input data-path="brand.website" value="${esc(b.website)}" /></label>
+            <label class="field"><span>CIN</span><input data-path="brand.cin" value="${esc(b.cin)}" /></label>
+            <label class="field"><span>GSTIN</span><input data-path="brand.gstin" value="${esc(b.gstin)}" /></label>
+          </div>
+        </section>
 
-      <section class="card">
-        <h2>Signature block</h2>
-        <div class="grid2">
-          <label class="field"><span>Signatory name</span><input data-path="brand.signatoryName" value="${esc(b.signatoryName)}" /></label>
-          <label class="field"><span>Designation</span><input data-path="brand.signatoryRole" value="${esc(b.signatoryRole)}" /></label>
-          <label class="field span2"><span>Seal text (round stamp)</span><input data-path="brand.sealText" value="${esc(b.sealText)}" /></label>
-          <label class="field"><span>Accent colour</span>
-            <span class="color-row">
-              <input type="color" data-path="brand.accent" value="${esc(b.accent || '#14315c')}" />
-              <input data-path="brand.accent" value="${esc(b.accent || '#14315c')}" />
-            </span>
-          </label>
-          <label class="field"><span>Footer note</span><input data-path="brand.footerNote" value="${esc(b.footerNote)}" placeholder="e.g. System generated document" /></label>
-        </div>
-        <p class="hint">The accent colour is applied to the letterhead rule, certificate border and table headers.</p>
-      </section>
+        <section class="card">
+          <h2>Signature block</h2>
+          <div class="grid2">
+            <label class="field"><span>Signatory name</span><input data-path="brand.signatoryName" value="${esc(b.signatoryName)}" /></label>
+            <label class="field"><span>Designation</span><input data-path="brand.signatoryRole" value="${esc(b.signatoryRole)}" /></label>
+            <label class="field"><span>Seal text (round stamp)</span><input data-path="brand.sealText" value="${esc(b.sealText)}" /></label>
+            <label class="field"><span>Accent colour</span>
+              <span class="color-row">
+                <input type="color" data-path="brand.accent" value="${esc(b.accent || '#14315c')}" />
+                <input type="color" data-path="brand.accent" value="${esc(b.accent || '#14315c')}" style="display:none" />
+                <input data-path="brand.accent" value="${esc(b.accent || '#14315c')}" aria-label="Accent hex colour" />
+              </span>
+            </label>
+          </div>
+          <p class="hint">Used across signature blocks, letterhead accents, certificate rules and table headers.</p>
+        </section>
 
-      <section class="card">
-        <h2>Marks &amp; images</h2>
-        <div class="upload-grid">
-          ${uploadTile('logo', 'Logo', b.logo)}
-          ${uploadTile('signature', 'Signature', b.signature)}
-          ${uploadTile('stamp', 'Seal / stamp', b.stamp)}
-        </div>
-        <p class="hint">PNG with transparency works best. Images are downscaled to keep the workspace small; SVG is not accepted.</p>
-      </section>
+        <section class="card">
+          <h2>Marks &amp; images</h2>
+          <div class="upload-grid upload-grid-inline">
+            ${uploadTile('logo', 'Logo', b.logo, true)}
+            ${uploadTile('signature', 'Signature', b.signature, true)}
+            ${uploadTile('stamp', 'Seal / stamp', b.stamp, true)}
+          </div>
+          <p class="hint">PNG with transparency works best. Images are downscaled automatically.</p>
+        </section>
 
-      <section class="card">
-        <h2>Letterhead preview</h2>
-        <div class="brand-preview">
-          ${renderDocument(ws, ws.docs[0] || makeDoc('employmentCertificate', (ws.team[0] || {}).id))}
-        </div>
-      </section>
+        <section class="card">
+          <h2>Footer</h2>
+          <div class="grid2">
+            <label class="field"><span>Footer style</span>
+              <select data-path="brand.footerStyle">
+                ${footerStyles.map(([k, lbl]) => `<option value="${k}" ${curFootStyle === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+              </select>
+            </label>
+            <label class="field"><span>Alignment</span>
+              <select data-path="brand.footerAlign">
+                ${footerAligns.map(([k, lbl]) => `<option value="${k}" ${curFootAlign === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+              </select>
+            </label>
+            <div class="field span2 footer-checks-wrap">
+              <span>Include in footer</span>
+              <div class="footer-checks">
+                <label class="check-pill"><input type="checkbox" data-path="brand.footerShowIds" ${b.footerShowIds !== false ? 'checked' : ''} /> <span>CIN / GSTIN</span></label>
+                <label class="check-pill"><input type="checkbox" data-path="brand.footerShowContact" ${b.footerShowContact !== false ? 'checked' : ''} /> <span>Phone, email &amp; web</span></label>
+                <label class="check-pill"><input type="checkbox" data-path="brand.footerShowAddress" ${b.footerShowAddress !== false ? 'checked' : ''} /> <span>Address</span></label>
+              </div>
+            </div>
+            <label class="field span2"><span>Footer note</span><input data-path="brand.footerNote" value="${esc(b.footerNote)}" placeholder="e.g. System generated document · Registered office in Ahmedabad" /></label>
+          </div>
+        </section>
+      </div>
+
+      <div class="brand-col-right">
+        <section class="card">
+          ${letterheadPickerHtml(b, { carousel: true })}
+        </section>
+
+        <section class="card brand-preview-card">
+          <div class="brand-preview-head">
+            <h2>Letterhead preview</h2>
+            <div class="brand-preview-tabs" role="tablist" aria-label="Preview document type">
+              ${previewTypes.map(([k, lbl]) => `<button type="button" class="${brandPreviewType === k ? 'on' : ''}" data-action="brand-preview-type" data-type="${esc(k)}">${esc(lbl)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="brand-preview">
+            ${renderDocument(ws, brandPreviewSample())}
+          </div>
+        </section>
+      </div>
     </div>
   </div>`;
 }
 
-function uploadTile(kind, label, dataUrl) {
-  return `<div class="upload-tile ${dataUrl ? 'has' : ''}">
+function uploadTile(kind, label, dataUrl, compact = false) {
+  return `<div class="upload-tile ${dataUrl ? 'has' : ''}${compact ? ' is-inline' : ''}">
     <div class="ut-preview">${dataUrl ? `<img src="${esc(dataUrl)}" alt="" />` : `<span>${esc(label[0])}</span>`}</div>
     <div class="ut-meta">
       <b>${esc(label)}</b>
       <div class="ut-actions">
-        <button class="btn mini" data-action="upload-image" data-kind="${kind}">${dataUrl ? 'Replace' : 'Upload'}</button>
-        ${dataUrl ? `<button class="btn mini danger" data-action="clear-image" data-kind="${kind}">Remove</button>` : ''}
+        <button class="btn mini" type="button" data-action="upload-image" data-kind="${kind}">${dataUrl ? 'Replace' : 'Upload'}</button>
+        ${dataUrl ? `<button class="btn mini danger" type="button" data-action="clear-image" data-kind="${kind}" aria-label="Remove ${esc(label)}" title="Remove">✕</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -6213,9 +6956,100 @@ function uploadImage(kind) {
 /* ============================================================
    Team roster
    ============================================================ */
-function viewTeam() {
+const teamUi = { q: '', view: 'cards' };
+
+function peopleHaystack(p) {
+  return [p.name, p.code, p.designation, p.department, p.email, p.phone, p.location, p.band, p.pan, p.bankName]
+    .filter(Boolean).join(' ').toLowerCase();
+}
+
+function peopleMatches(p) {
+  const q = teamUi.q.trim().toLowerCase();
+  return !q || peopleHaystack(p).includes(q);
+}
+
+function personCardHtml(p) {
+  const docCount = ws.docs.filter((d) => d.employeeId === p.id).length;
   return `
-  <div class="page">
+      <section class="card person-edit person-row" id="person-${p.id}" data-person-card data-id="${p.id}" ${peopleMatches(p) ? '' : 'hidden'}>
+        <div class="person-anchor">
+          <div class="avatar">${esc(initials(p.name))}</div>
+          <span class="pa-label">${esc((p.name || 'Unnamed').split(' ')[0])}</span>
+        </div>
+        <div class="person-form">
+          <div class="pe-head">
+            <div>
+              <b>${esc(p.name || 'Unnamed person')}</b>
+              <small>${esc(p.designation || '—')}${p.code ? ' · ' + esc(p.code) : ''}</small>
+            </div>
+            <button class="icon-btn danger" data-action="del-person" data-id="${p.id}" title="Remove">✕</button>
+          </div>
+          <div class="person-fields">
+            <label class="field"><span>Full name</span><input data-path="team.${p.id}.name" value="${esc(p.name)}" /></label>
+            <label class="field"><span>Employee code</span><input data-path="team.${p.id}.code" value="${esc(p.code)}" /></label>
+            <label class="field"><span>Designation</span><input data-path="team.${p.id}.designation" value="${esc(p.designation)}" /></label>
+            <label class="field"><span>Department</span><input data-path="team.${p.id}.department" value="${esc(p.department)}" /></label>
+            <label class="field"><span>Date of joining</span><input type="date" data-path="team.${p.id}.doj" value="${esc(p.doj)}" /></label>
+            <label class="field"><span>Last working day</span><input type="date" data-path="team.${p.id}.dol" value="${esc(p.dol)}" /></label>
+            <label class="field"><span>Location</span><input data-path="team.${p.id}.location" value="${esc(p.location)}" /></label>
+            <label class="field"><span>Band / grade</span><input data-path="team.${p.id}.band" value="${esc(p.band)}" /></label>
+            <label class="field"><span>PAN</span><input data-path="team.${p.id}.pan" value="${esc(p.pan)}" maxlength="10" /></label>
+            <label class="field"><span>Parent / guardian</span><input data-path="team.${p.id}.guardian" value="${esc(p.guardian)}" /></label>
+            <label class="field"><span>PF No</span><input data-path="team.${p.id}.pfNo" value="${esc(p.pfNo)}" /></label>
+            <label class="field"><span>PF UAN</span><input data-path="team.${p.id}.pfUan" value="${esc(p.pfUan)}" /></label>
+            <label class="field"><span>ESI No</span><input data-path="team.${p.id}.esiNo" value="${esc(p.esiNo)}" /></label>
+            <label class="field"><span>Reporting to</span><input data-path="team.${p.id}.reportingTo" value="${esc(p.reportingTo)}" /></label>
+            <label class="field"><span>Bank</span><input data-path="team.${p.id}.bankName" value="${esc(p.bankName)}" /></label>
+            <label class="field"><span>Account no</span><input data-path="team.${p.id}.bankAccount" value="${esc(p.bankAccount)}" /></label>
+            <label class="field"><span>IFSC code</span><input data-path="team.${p.id}.ifsc" value="${esc(p.ifsc)}" /></label>
+            <label class="field"><span>Email</span><input type="email" data-path="team.${p.id}.email" value="${esc(p.email)}" /></label>
+            <label class="field"><span>Phone</span><input data-path="team.${p.id}.phone" value="${esc(p.phone)}" /></label>
+            <label class="field"><span>Address</span><input data-path="team.${p.id}.address" value="${esc(p.address)}" /></label>
+          </div>
+          <p class="hint">${docCount} document(s) issued.</p>
+        </div>
+      </section>`;
+}
+
+function teamTableHtml() {
+  return `<table class="people-table">
+    <thead><tr><th>Person</th><th>Code</th><th>Designation</th><th>Department</th><th>Email</th><th>Phone</th><th>Joined</th><th>Docs</th><th></th></tr></thead>
+    <tbody>
+      ${ws.team.map((p) => {
+        const docCount = ws.docs.filter((d) => d.employeeId === p.id).length;
+        return `<tr data-person-row data-id="${p.id}" ${peopleMatches(p) ? '' : 'hidden'}>
+          <td><span class="pt-person"><span class="avatar">${esc(initials(p.name))}</span><span><b>${esc(p.name || 'Unnamed person')}</b><small>${esc(p.location || '')}</small></span></span></td>
+          <td>${esc(p.code || '—')}</td>
+          <td>${esc(p.designation || '—')}</td>
+          <td>${esc(p.department || '—')}</td>
+          <td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="pt-muted">—</span>'}</td>
+          <td>${esc(p.phone || '—')}</td>
+          <td class="pt-muted">${esc(p.doj || '—')}</td>
+          <td class="pt-muted">${docCount}</td>
+          <td><button class="btn mini" type="button" data-action="team-edit-person" data-id="${p.id}">Edit</button></td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table>`;
+}
+
+function applyTeamFilter() {
+  const count = ws.team.filter(peopleMatches).length;
+  $$('#teamBody [data-person-card], #teamBody tr[data-person-row]').forEach((elm) => {
+    const id = elm.dataset.id;
+    const p = ws.team.find((x) => x.id === id);
+    elm.hidden = p ? !peopleMatches(p) : false;
+  });
+  const countEl = $('#teamCount');
+  if (countEl) countEl.textContent = teamUi.q.trim() ? `${count} of ${ws.team.length} people` : `${ws.team.length} ${ws.team.length === 1 ? 'person' : 'people'}`;
+  const empty = $('#teamEmpty');
+  if (empty) empty.hidden = count > 0;
+}
+
+function viewTeam() {
+  const anyMatch = ws.team.some(peopleMatches);
+  return `
+  <div class="page wide">
     <header class="page-head">
       <div>
         <p class="kicker">Roster</p>
@@ -6223,45 +7057,193 @@ function viewTeam() {
         <p class="lede">${ws.mode === 'individual' ? 'Individual mode — this is the person the documents are about.' : 'Everyone a document can be issued to. Payslips, letters and certificates pull their details from here.'}</p>
       </div>
       <div class="page-actions">
-        <button class="btn primary" data-action="add-person">Add person</button>
+        <button class="btn" type="button" data-action="rota-open">${icon('clock')} Create roster</button>
+        <button class="btn" type="button" data-action="people-import-open">${icon('upload')} Import CSV / Excel</button>
+        <button class="btn primary" type="button" data-action="add-person">Add person</button>
       </div>
     </header>
 
-    <div class="team-grid">
-      ${ws.team.map((p) => `
-      <section class="card person-edit">
-        <div class="pe-head">
-          <div class="avatar">${esc(initials(p.name))}</div>
-          <div>
-            <b>${esc(p.name || 'Unnamed person')}</b>
-            <small>${esc(p.designation || '—')}${p.code ? ' · ' + esc(p.code) : ''}</small>
-          </div>
-          <button class="icon-btn danger" data-action="del-person" data-id="${p.id}" title="Remove">✕</button>
-        </div>
-        <div class="grid2">
-          <label class="field"><span>Full name</span><input data-path="team.${p.id}.name" value="${esc(p.name)}" /></label>
-          <label class="field"><span>Employee code</span><input data-path="team.${p.id}.code" value="${esc(p.code)}" /></label>
-          <label class="field"><span>Designation</span><input data-path="team.${p.id}.designation" value="${esc(p.designation)}" /></label>
-          <label class="field"><span>Department</span><input data-path="team.${p.id}.department" value="${esc(p.department)}" /></label>
-          <label class="field"><span>Date of joining</span><input type="date" data-path="team.${p.id}.doj" value="${esc(p.doj)}" /></label>
-          <label class="field"><span>Last working day</span><input type="date" data-path="team.${p.id}.dol" value="${esc(p.dol)}" /></label>
-          <label class="field"><span>Location</span><input data-path="team.${p.id}.location" value="${esc(p.location)}" /></label>
-          <label class="field"><span>Band / grade</span><input data-path="team.${p.id}.band" value="${esc(p.band)}" /></label>
-          <label class="field"><span>PAN</span><input data-path="team.${p.id}.pan" value="${esc(p.pan)}" maxlength="10" /></label>
-          <label class="field"><span>Parent / guardian</span><input data-path="team.${p.id}.guardian" value="${esc(p.guardian)}" /></label>
-          <label class="field"><span>PF No</span><input data-path="team.${p.id}.pfNo" value="${esc(p.pfNo)}" /></label>
-          <label class="field"><span>PF UAN</span><input data-path="team.${p.id}.pfUan" value="${esc(p.pfUan)}" /></label>
-          <label class="field"><span>ESI No</span><input data-path="team.${p.id}.esiNo" value="${esc(p.esiNo)}" /></label>
-          <label class="field"><span>Reporting to</span><input data-path="team.${p.id}.reportingTo" value="${esc(p.reportingTo)}" /></label>
-          <label class="field"><span>Bank</span><input data-path="team.${p.id}.bankName" value="${esc(p.bankName)}" /></label>
-          <label class="field"><span>Account no</span><input data-path="team.${p.id}.bankAccount" value="${esc(p.bankAccount)}" /></label>
-          <label class="field"><span>Email</span><input data-path="team.${p.id}.email" value="${esc(p.email)}" /></label>
-          <label class="field"><span>Phone</span><input data-path="team.${p.id}.phone" value="${esc(p.phone)}" /></label>
-        </div>
-        <p class="hint">${ws.docs.filter((d) => d.employeeId === p.id).length} document(s) issued.</p>
-      </section>`).join('')}
+    <div class="team-toolbar">
+      <label class="team-search">${icon('search')}<input type="search" id="teamSearch" value="${esc(teamUi.q)}" placeholder="Search people by name, code, email…" autocomplete="off" aria-label="Search people" /></label>
+      <span class="team-count" id="teamCount">${teamUi.q.trim() ? `${ws.team.filter(peopleMatches).length} of ${ws.team.length} people` : `${ws.team.length} ${ws.team.length === 1 ? 'person' : 'people'}`}</span>
+      <div class="team-view-toggle" role="tablist" aria-label="People view">
+        <button type="button" class="${teamUi.view === 'cards' ? 'on' : ''}" data-action="team-view" data-view="cards" role="tab" aria-selected="${teamUi.view === 'cards'}">${icon('people')} Cards</button>
+        <button type="button" class="${teamUi.view === 'table' ? 'on' : ''}" data-action="team-view" data-view="table" role="tab" aria-selected="${teamUi.view === 'table'}">${icon('grid')} Table</button>
+      </div>
+    </div>
+
+    <div id="teamBody">
+      <div class="team-grid-people" ${teamUi.view === 'table' ? 'hidden' : ''}>${ws.team.map(personCardHtml).join('')}</div>
+      <div class="people-table-wrap" ${teamUi.view === 'cards' ? 'hidden' : ''}>${teamTableHtml()}</div>
+      <div class="people-empty" id="teamEmpty" ${anyMatch ? 'hidden' : ''}>No people match your search. Try another name, code or email.</div>
     </div>
   </div>`;
+}
+
+
+/* ---------------- People: import from CSV or Excel with field mapping ---------------- */
+const PEOPLE_IMPORT_FIELDS = [
+  ['name', 'Full name', false, ['fullname', 'employeename', 'person', 'staffname', 'studentname']],
+  ['code', 'Employee code', false, ['empcode', 'employeecode', 'employeeid', 'staffid', 'id']],
+  ['designation', 'Designation', false, ['role', 'jobtitle', 'position', 'title']],
+  ['department', 'Department', false, ['dept', 'division', 'team']],
+  ['doj', 'Date of joining', true, ['joiningdate', 'dateofjoining', 'startdate', 'joinedon']],
+  ['dol', 'Last working day', true, ['lastworkingday', 'exitdate', 'enddate', 'leavingdate']],
+  ['location', 'Location', false, ['city', 'place', 'office', 'campus']],
+  ['band', 'Band / grade', false, ['grade', 'band', 'level']],
+  ['reportingTo', 'Reporting to', false, ['manager', 'reportsto', 'reportingmanager']],
+  ['guardian', 'Parent / guardian', false, ['parent', 'parentname', 'fathername', 'mothername', 'guardianname']],
+  ['pan', 'PAN', false, ['panno', 'pannumber']],
+  ['pfNo', 'PF No', false, ['pfnumber', 'pf']],
+  ['pfUan', 'PF UAN', false, ['uan', 'pfuan']],
+  ['esiNo', 'ESI No', false, ['esinumber', 'esi']],
+  ['bankName', 'Bank name', false, ['bank']],
+  ['bankAccount', 'Account no', false, ['account', 'accountno', 'accountnumber', 'bankaccount']],
+  ['ifsc', 'IFSC code', false, ['ifsccode', 'ifsccode']],
+  ['email', 'Email', false, ['emailid', 'mail', 'emailaddress']],
+  ['phone', 'Phone', false, ['mobile', 'phonenumber', 'contact', 'mobileno']],
+  ['address', 'Address', false, ['fulladdress', 'street']],
+];
+const peopleImport = { fileName: '', headers: [], rows: [], mapping: {}, error: '', busy: false };
+
+function peopleNorm(value) {
+  return (window.QDBulk && QDBulk.norm) ? QDBulk.norm(value) : String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function guessPeopleMapping(headers) {
+  const mapping = {};
+  const taken = new Set();
+  PEOPLE_IMPORT_FIELDS.forEach(([key, label, , aliases]) => {
+    const keys = [peopleNorm(key), peopleNorm(label)].concat((aliases || []).map(peopleNorm));
+    let best = '';
+    let bestScore = 0;
+    headers.forEach((header) => {
+      if (taken.has(header)) return;
+      const n = peopleNorm(header);
+      if (!n) return;
+      let score = 0;
+      if (keys.includes(n)) score = 100;
+      else if (keys.some((k) => k.length > 2 && (n === k + 's' || n + 's' === k))) score = 90;
+      else if (keys.some((k) => k.length > 2 && (n.startsWith(k) || k.startsWith(n)))) score = 72;
+      else if (keys.some((k) => k.length > 3 && (n.includes(k) || k.includes(n)))) score = 55;
+      if (score > bestScore) { bestScore = score; best = header; }
+    });
+    if (best) { mapping[key] = best; taken.add(best); }
+  });
+  return mapping;
+}
+
+function peopleImportModalHtml() {
+  const hasFile = peopleImport.headers.length > 0;
+  const sample = peopleImport.rows.slice(0, 3);
+  return `
+    <div class="modal-head">
+      <div>
+        <h2>${icon('upload')} Import people</h2>
+        <p>Upload a CSV or Excel file, match the columns to the fields, then add every row to the roster.</p>
+      </div>
+      <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+    </div>
+    <div class="modal-body pi-modal">
+      <label class="pi-file">
+        <input type="file" id="peopleImportFile" accept=".csv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden />
+        <span class="btn">${icon('upload')} ${peopleImport.fileName ? 'Choose another file' : 'Choose CSV or Excel file'}</span>
+        <b>${esc(peopleImport.fileName || 'No file chosen yet')}</b>
+      </label>
+      ${peopleImport.busy ? `<p class="hint">Reading the file…</p>` : ''}
+      ${peopleImport.error ? `<p class="pd-error">${esc(peopleImport.error)}</p>` : ''}
+      ${hasFile ? `
+        <div class="pi-map-head"><b>Map the columns</b><small>${peopleImport.rows.length} row${peopleImport.rows.length === 1 ? '' : 's'} found. Pick the column for each field.</small></div>
+        <div class="pi-map">
+          ${PEOPLE_IMPORT_FIELDS.map(([key, label, isDate]) => `
+            <label class="field pi-map-row">
+              <span>${esc(label)}${isDate ? ' <b>date</b>' : ''}</span>
+              <select data-people-import="${key}">
+                <option value="">— Skip this field —</option>
+                ${peopleImport.headers.map((h) => `<option value="${esc(h)}" ${peopleImport.mapping[key] === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+              </select>
+            </label>`).join('')}
+        </div>
+        ${sample.length ? `<div class="pi-preview"><b>First rows</b><div class="pi-preview-scroll"><table><thead><tr>${peopleImport.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${sample.map((row) => `<tr>${peopleImport.headers.map((_, i) => `<td>${esc(row[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : ''}
+      ` : ''}
+      <div class="modal-actions">
+        <button class="btn" type="button" data-action="close-modal">Cancel</button>
+        ${hasFile ? `<button class="btn primary" type="button" data-action="people-import-run" ${peopleImport.busy ? 'disabled' : ''}>Import ${peopleImport.rows.length} ${peopleImport.rows.length === 1 ? 'person' : 'people'}</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function openPeopleImport() {
+  peopleImport.fileName = '';
+  peopleImport.headers = [];
+  peopleImport.rows = [];
+  peopleImport.mapping = {};
+  peopleImport.error = '';
+  peopleImport.busy = false;
+  openModal(peopleImportModalHtml(), 'pi-modal-box');
+}
+
+async function readPeopleImport(file) {
+  peopleImport.fileName = file.name || 'file';
+  peopleImport.error = '';
+  peopleImport.headers = [];
+  peopleImport.rows = [];
+  peopleImport.mapping = {};
+  peopleImport.busy = true;
+  openModal(peopleImportModalHtml(), 'pi-modal-box');
+  try {
+    if (!window.QDBulk || typeof QDBulk.readFile !== 'function') throw new Error('The spreadsheet reader is not ready. Reload the page and try again.');
+    const table = await QDBulk.readFile(file);
+    if (!table.headers.length || !table.rows.length) throw new Error('That file has a header row but no people rows.');
+    peopleImport.headers = table.headers;
+    peopleImport.rows = table.rows;
+    peopleImport.mapping = guessPeopleMapping(table.headers);
+  } catch (err) {
+    peopleImport.error = err.message || 'That file could not be read.';
+  }
+  peopleImport.busy = false;
+  openModal(peopleImportModalHtml(), 'pi-modal-box');
+}
+
+function parseImportDate(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  if (window.QDBulk && typeof QDBulk.parseDateValue === 'function') {
+    const iso = QDBulk.parseDateValue(raw);
+    if (iso) return iso;
+  }
+  return raw;
+}
+
+function runPeopleImport() {
+  if (peopleImport.busy) return;
+  const { headers, rows, mapping } = peopleImport;
+  const col = {};
+  headers.forEach((h, i) => { col[h] = i; });
+  const dateKeys = new Set(PEOPLE_IMPORT_FIELDS.filter((f) => f[2]).map((f) => f[0]));
+  const imported = [];
+  let skipped = 0;
+  rows.forEach((row) => {
+    const raw = {};
+    Object.entries(mapping).forEach(([key, header]) => {
+      if (header == null || col[header] == null) return;
+      raw[key] = String(row[col[header]] == null ? '' : row[col[header]]).trim();
+    });
+    if (!raw.name) { skipped += 1; return; }
+    if (dateKeys.has('doj')) raw.doj = parseImportDate(raw.doj);
+    if (dateKeys.has('dol')) raw.dol = parseImportDate(raw.dol);
+    imported.push(normalizePerson(raw));
+  });
+  if (!imported.length) {
+    peopleImport.error = 'No rows had a name. Map a column to Full name first.';
+    openModal(peopleImportModalHtml(), 'pi-modal-box');
+    return;
+  }
+  ws.team.push(...imported);
+  scheduleSave();
+  closeModal();
+  render();
+  toast(`${imported.length} ${imported.length === 1 ? 'person' : 'people'} imported${skipped ? ` · ${skipped} row${skipped === 1 ? '' : 's'} skipped (no name)` : ''}.`);
 }
 
 function addPerson() {
@@ -6691,6 +7673,7 @@ async function downloadDocs(docs, opts = {}) {
 }
 
 function downloadBlob(blob, filename) {
+  if (window.QDStar) window.QDStar.nudge('download');
   const fallback = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -6800,6 +7783,770 @@ function zipStore(files) {
 }
 
 /* ============================================================
+   Inline signature pad in the Sign side tab
+   ============================================================ */
+function setupSideSignPad() {
+  if (sideTab !== 'sign' || parseRoute().view !== 'doc') return;
+  if (!document.getElementById('sideSignPad')) return;
+  setupSignPad('sideSignPad');
+}
+
+function reuseSideSignature() {
+  const saved = savedSignature();
+  if (!saved || !saved.image) { toast('No saved signature on this device yet.', 'bad'); return; }
+  if (!signPadState || signPadState.canvas.id !== 'sideSignPad') setupSideSignPad();
+  useSavedSignature();
+}
+
+function placeBrandSignature() {
+  if (isReadOnly()) { toast('This workspace is view only.', 'bad'); return; }
+  const image = ws.brand.signature;
+  if (!image) { toast('Add a signature in Branding first.', 'bad'); return; }
+  const doc = activeDoc();
+  if (!doc) return;
+  let stamp = (ws.stamps || []).find((s) => s.kind === 'signature' && s.owner === 'brand');
+  if (!stamp) {
+    stamp = { id: uid('stamp'), name: 'Brand signature', dataUrl: image, kind: 'signature', shape: 'rect', ink: '', dateOn: false, owner: 'brand', createdAt: new Date().toISOString() };
+    ws.stamps.push(stamp);
+  } else {
+    stamp.dataUrl = image;
+  }
+  ws.activeStampId = stamp.id;
+  doc.stamps = doc.stamps || [];
+  doc.stamps.push({ id: uid('sp'), stampId: stamp.id, page: 0, x: 70, y: 80, w: 24, rot: 0 });
+  setStampMode(false);
+  scheduleSave();
+  render();
+  toast('Brand signature placed. Drag it to move it.');
+}
+
+function clearSideSignature() {
+  if (!signPadState || signPadState.canvas.id !== 'sideSignPad') setupSideSignPad();
+  wipeSignPad(true);
+}
+
+function placeInlineSignature() {
+  if (isReadOnly()) { toast('This workspace is view only.', 'bad'); return; }
+  if (!signPadState || signPadState.canvas.id !== 'sideSignPad') setupSideSignPad();
+  const st = signPadState;
+  const doc = activeDoc();
+  if (!st || !doc) return;
+  if (st.canvas.dataset.inked !== '1') { toast('Draw your signature first.', 'bad'); return; }
+  const image = trimSignatureCanvas(st.canvas);
+  if (!image) { toast('Draw your signature first.', 'bad'); return; }
+  let stamp = (ws.stamps || []).find((s) => s.kind === 'signature' && s.owner === 'me');
+  if (!stamp) {
+    stamp = { id: uid('stamp'), name: 'My signature', dataUrl: image, kind: 'signature', shape: 'rect', ink: '', dateOn: false, owner: 'me', createdAt: new Date().toISOString() };
+    ws.stamps.push(stamp);
+  } else {
+    stamp.dataUrl = image;
+  }
+  ws.activeStampId = stamp.id;
+  doc.stamps = doc.stamps || [];
+  doc.stamps.push({ id: uid('sp'), stampId: stamp.id, page: 0, x: 70, y: 80, w: 24, rot: 0 });
+  rememberSignature(ws.brand.signatoryName || '', image);
+  setStampMode(false);
+  scheduleSave();
+  render();
+  toast('Signature placed on the document. Drag it to move, or use the bar to resize or rotate.');
+}
+
+/* ============================================================
+   Weekly rota builder — dates, people, shifts, calendar export
+   ============================================================ */
+const ROTA_SHIFTS = [
+  ['general', 'General', '09:00', '18:00'],
+  ['morning', 'Morning', '06:00', '14:00'],
+  ['evening', 'Evening', '14:00', '22:00'],
+  ['night', 'Night', '22:00', '06:00'],
+  ['half', 'Half day', '09:00', '13:00'],
+  ['flex', 'Flexible', '10:00', '19:00'],
+];
+
+function rotaISO(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function rotaMonthRange(offset = 0) {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + offset;
+  return [rotaISO(new Date(y, m, 1)), rotaISO(new Date(y, m + 1, 0))];
+}
+
+function rotaParse(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function rotaSmartShift(person, index) {
+  const d = String((person && person.designation) || '').toLowerCase();
+  if (/night|security|watch/.test(d)) return 'night';
+  if (/operat|support|field|logistic|sales|delivery/.test(d)) return 'morning';
+  if (/design|creative|content|market|product/.test(d)) return 'flex';
+  if (/finance|account|hr|admin|analyst/.test(d)) return 'general';
+  const order = ['general', 'morning', 'evening', 'flex', 'general', 'morning'];
+  return order[index % order.length];
+}
+
+const ROTA_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const rotaState = {
+  start: '', end: '', people: {}, shifts: {}, customStart: '10:00', customEnd: '18:00',
+  weekOff: {}, dayOff: {}, dayOn: {}, overrides: {}, edit: null,
+};
+
+function rotaWeekOff(pid) {
+  if (!Array.isArray(rotaState.weekOff[pid])) rotaState.weekOff[pid] = [5, 6];
+  return rotaState.weekOff[pid];
+}
+
+function rotaInit() {
+  const [s, e] = rotaMonthRange(0);
+  if (!rotaParse(rotaState.start)) rotaState.start = s;
+  if (!rotaParse(rotaState.end)) rotaState.end = e;
+  ws.team.forEach((p, i) => {
+    if (rotaState.people[p.id] === undefined) rotaState.people[p.id] = true;
+    const key = rotaState.shifts[p.id] || rotaSmartShift(p, i);
+    if (!rotaState.shifts[p.id]) rotaState.shifts[p.id] = key;
+    rotaWeekOff(p.id);
+  });
+}
+
+function rotaForceWork(date, pid) {
+  rotaState.dayOn[pid] = rotaState.dayOn[pid] || {};
+  rotaState.dayOn[pid][date] = true;
+  if (rotaState.dayOff[pid]) delete rotaState.dayOff[pid][date];
+}
+
+function rotaForceOff(date, pid) {
+  rotaState.dayOff[pid] = rotaState.dayOff[pid] || {};
+  rotaState.dayOff[pid][date] = true;
+  if (rotaState.dayOn[pid]) delete rotaState.dayOn[pid][date];
+}
+
+function rotaShiftDef(key) {
+  if (key === 'custom') return ['custom', 'Custom', rotaState.customStart || '10:00', rotaState.customEnd || '18:00'];
+  return ROTA_SHIFTS.find(([id]) => id === key) || ROTA_SHIFTS[0];
+}
+
+function rotaBuild() {
+  rotaInit();
+  let start = rotaParse(rotaState.start) || rotaParse(rotaMonthRange(0)[0]);
+  let end = rotaParse(rotaState.end) || rotaParse(rotaMonthRange(0)[1]);
+  if (end < start) { const t = start; start = end; end = t; }
+  const people = ws.team.filter((p) => rotaState.people[p.id]);
+  const shiftFor = (p, i) => rotaShiftDef(rotaState.shifts[p.id] || rotaSmartShift(p, i));
+  const first = new Date(start);
+  first.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+  const weeks = [];
+  const cursor = new Date(first);
+  while (cursor <= end) {
+    const week = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(cursor);
+      const date = rotaISO(d);
+      const inRange = d >= start && d <= end;
+      const parts = [];
+      const dayIdx = (d.getDay() + 6) % 7;
+      if (inRange) {
+        people.forEach((p, idx) => {
+          const off = rotaWeekOff(p.id);
+          let works = !off.includes(dayIdx);
+          if (rotaState.dayOff[p.id] && rotaState.dayOff[p.id][date]) works = false;
+          if (rotaState.dayOn[p.id] && rotaState.dayOn[p.id][date]) works = true;
+          if (!works) return;
+          const base = shiftFor(p, idx);
+          const ov = rotaState.overrides[`${date}|${p.id}`] || {};
+          const startT = ov.start || base[2];
+          const endT = ov.end || base[3];
+          parts.push({
+            id: p.id, name: p.name || 'Unnamed', label: ov.label || base[1],
+            start: startT, end: endT, time: `${startT}–${endT}`, date, ov: !!ov.start,
+          });
+        });
+      }
+      week.push({ date: inRange ? date : '', day: d.getDate(), inRange, parts });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    weeks.push(week);
+  }
+  return { start, end, people, weeks };
+}
+
+function rotaPartFor(date, pid) {
+  const b = rotaBuild();
+  let found = null;
+  b.weeks.forEach((week) => week.forEach((cell) => {
+    if (cell.date !== date) return;
+    const part = cell.parts.find((p) => p.id === pid);
+    if (part) found = part;
+  }));
+  return found;
+}
+
+function rotaEditBarHtml() {
+  const ed = rotaState.edit;
+  if (!ed) return '';
+  const b = rotaBuild();
+  if (ed.add && !ed.pid) ed.pid = (b.people[0] || {}).id || '';
+  const person = ws.team.find((p) => p.id === ed.pid) || {};
+  const dateLabel = ed.date ? fmtDate(ed.date, 'short') : '';
+  return `<div class="rota-editbar" data-rota-editor>
+    <div class="rota-editbar-title">${ed.add ? 'Add a shift' : 'Shift time'} · ${esc(person.name || 'Choose a person')}${dateLabel ? ' · ' + esc(dateLabel) : ''}</div>
+    ${ed.add ? `<label class="field"><span>Person</span><select data-rota="editPerson">${b.people.map((p) => `<option value="${p.id}" ${p.id === ed.pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+    <label class="field"><span>Start</span><input type="time" data-rota="editStart" value="${esc(ed.start || '09:00')}" /></label>
+    <label class="field"><span>End</span><input type="time" data-rota="editEnd" value="${esc(ed.end || '18:00')}" /></label>
+    <div class="rota-editbtns">
+      <button class="btn mini primary" type="button" data-action="rota-edit-apply">Apply</button>
+      ${ed.add ? '' : `<button class="btn mini" type="button" data-action="rota-edit-off">Mark off</button><button class="btn mini ghost" type="button" data-action="rota-edit-clear">Usual shift</button>`}
+      <button class="btn mini ghost" type="button" data-action="rota-edit-cancel">Cancel</button>
+    </div>
+  </div>`;
+}
+
+function rotaCalendarHtml() {
+  const b = rotaBuild();
+  const today = todayISO();
+  const head = ROTA_WEEK.map((d) => `<span>${d}</span>`).join('');
+  return `<div class="rota-cal rota-v2">
+    <div class="rota-cal-top"><b>${esc(ws.brand.name || 'Weekly rota')}</b><span>Weekly rota · ${esc(fmtDate(rotaISO(b.start), 'short'))} – ${esc(fmtDate(rotaISO(b.end), 'short'))}</span></div>
+    ${rotaEditBarHtml()}
+    <div class="rota-chips-head">${head}</div>
+    <div class="rota-cal-grid">
+      ${b.weeks.map((week) => week.map((cell) => {
+        const cls = `rota-day ${cell.inRange ? '' : 'is-out'} ${cell.date && cell.date === today ? 'is-today' : ''}`;
+        return `<div class="${cls}" ${cell.inRange ? `data-rota-drop data-date="${cell.date}"` : ''}>
+        <div class="rota-day-n">${cell.day}</div>
+        ${cell.inRange ? `<button class="rota-add" type="button" data-action="rota-cell-add" data-date="${cell.date}" title="Add a shift on this day" aria-label="Add a shift">+</button>` : ''}
+        ${cell.parts.map((p) => `<span class="rota-chip${p.ov ? ' is-custom' : ''}" draggable="true" data-action="rota-chip-edit" data-rota-chip data-date="${cell.date}" data-pid="${p.id}" title="${esc(p.name)} · ${esc(p.label)} ${esc(p.time)} · Drag to move or swap; click to change the time">${esc(p.name.split(' ')[0])} · ${esc(p.time)}</span>`).join('')}
+      </div>`;
+      }).join('')).join('')}
+    </div>
+    ${!b.people.length ? '<p class="hint">Select at least one person to build the rota.</p>' : '<p class="hint">Saturday and Sunday are off by default for everyone. Drag a shift onto another day to move it, or onto another shift to swap. Click a shift to change its time. Use Weekly off on each person to change days off.</p>'}
+  </div>`;
+}
+
+function rotaModalHtml() {
+  rotaInit();
+  return `
+  <div class="modal-head">
+    <div>
+      <h2>${icon('clock')} Create weekly rota</h2>
+      <p>Set the dates, people and shifts on the left. Drag and edit the live rota on the right, then download it as an image or an A4 landscape PDF.</p>
+    </div>
+    <button class="icon-btn" type="button" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+  </div>
+  <div class="modal-body rota-modal">
+    <div class="rota-col rota-col-left">
+      <section class="rota-block">
+        <div class="rota-block-head"><b>1. Dates</b>
+          <div class="rota-quick">
+            <button class="btn mini" type="button" data-action="rota-quick" data-offset="0">This month</button>
+            <button class="btn mini" type="button" data-action="rota-quick" data-offset="1">Next month</button>
+          </div>
+        </div>
+        <div class="rota-setup">
+          <label class="field"><span>Start date</span><input type="date" data-rota="start" value="${esc(rotaState.start)}" /></label>
+          <label class="field"><span>End date</span><input type="date" data-rota="end" value="${esc(rotaState.end)}" /></label>
+          <label class="field"><span>Custom shift start</span><input type="time" data-rota="customStart" value="${esc(rotaState.customStart)}" /></label>
+          <label class="field"><span>Custom shift end</span><input type="time" data-rota="customEnd" value="${esc(rotaState.customEnd)}" /></label>
+        </div>
+      </section>
+      <section class="rota-block">
+        <div class="rota-block-head"><b>2. People and shift timings</b>
+          <div class="rota-quick">
+            <button class="btn mini" type="button" data-action="rota-suggest">${icon('sparkle')} Smart</button>
+            <button class="btn mini ghost" type="button" data-action="rota-people-all" data-on="1">All</button>
+            <button class="btn mini ghost" type="button" data-action="rota-people-all" data-on="0">Clear</button>
+          </div>
+        </div>
+        <div class="rota-people">
+          ${ws.team.map((p, i) => {
+            const key = rotaState.shifts[p.id] || rotaSmartShift(p, i);
+            const off = rotaWeekOff(p.id);
+            return `<div class="rota-person">
+              <div class="rota-person-top">
+                <label class="check"><input type="checkbox" data-rota="person" data-id="${p.id}" ${rotaState.people[p.id] ? 'checked' : ''} /> <span><b>${esc(p.name || 'Unnamed')}</b><small>${esc(p.designation || '—')}</small></span></label>
+                <select data-rota="shift" data-id="${p.id}" aria-label="Shift for ${esc(p.name || 'person')}">
+                  ${ROTA_SHIFTS.map(([id, label, a, b]) => `<option value="${id}" ${key === id ? 'selected' : ''}>${esc(label)} · ${a}–${b}</option>`).join('')}
+                  <option value="custom" ${key === 'custom' ? 'selected' : ''}>Custom · ${esc(rotaState.customStart)}–${esc(rotaState.customEnd)}</option>
+                </select>
+              </div>
+              <div class="rota-offrow" title="Days this person is off each week. Click to change.">
+                <span>Weekly off</span>
+                ${ROTA_WEEK.map((d, idx) => `<button type="button" class="rota-offchip${off.includes(idx) ? ' on' : ''}" data-action="rota-weekoff" data-id="${p.id}" data-day="${idx}" aria-pressed="${off.includes(idx) ? 'true' : 'false'}" title="${d}: ${off.includes(idx) ? 'off' : 'working'}">${d[0]}${d[1]}</button>`).join('')}
+              </div>
+            </div>`;
+          }).join('') || '<p class="hint">Add people to the roster first.</p>'}
+        </div>
+      </section>
+    </div>
+    <div class="rota-col rota-col-right">
+      <section class="rota-block">
+        <div class="rota-block-head"><b>3. Rota preview</b><small>Drag a shift to move it. Drop on another shift to swap. Click a shift to change its time.</small></div>
+        <div id="rotaPreview">${rotaCalendarHtml()}</div>
+      </section>
+      <div class="modal-actions rota-actions">
+        <button class="btn ghost" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn" type="button" data-action="rota-png">${icon('image')} Download image (PNG)</button>
+        <button class="btn primary" type="button" data-action="rota-pdf">${icon('pdf')} Download PDF (A4 landscape)</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function paintRotaModal() { openModal(rotaModalHtml(), 'rota-modal-box'); }
+
+function openRotaModal() {
+  rotaInit();
+  paintRotaModal();
+}
+
+function refreshRotaPreview() {
+  const host = document.getElementById('rotaPreview');
+  if (host) host.innerHTML = rotaCalendarHtml();
+}
+
+/* drag a shift to another day (move) or onto another shift (swap) */
+let rotaDrag = null;
+
+function rotaClearDropMarks() {
+  document.querySelectorAll('.rota-chip.is-dragging, .rota-chip.is-swap, .rota-day.is-drop').forEach((node) => {
+    node.classList.remove('is-dragging', 'is-swap', 'is-drop');
+  });
+}
+
+function onRotaDragStart(e) {
+  const chip = e.target.closest && e.target.closest('.rota-chip[data-rota-chip]');
+  if (!chip) return;
+  rotaDrag = { date: chip.dataset.date, pid: chip.dataset.pid, el: chip };
+  chip.classList.add('is-dragging');
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', rotaDrag.date + '|' + rotaDrag.pid); } catch (err) { /* ignore */ }
+  }
+}
+
+function onRotaDragOver(e) {
+  if (!rotaDrag) return;
+  const wrap = e.target.closest && e.target.closest('.rota-v2');
+  if (!wrap) return;
+  const chip = e.target.closest('.rota-chip[data-rota-chip]');
+  const day = e.target.closest('.rota-day[data-rota-drop]');
+  if (!chip && !day) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  if (chip && chip.dataset.date === rotaDrag.date && chip.dataset.pid === rotaDrag.pid) return;
+  document.querySelectorAll('.rota-chip.is-swap, .rota-day.is-drop').forEach((node) => node.classList.remove('is-swap', 'is-drop'));
+  if (chip) chip.classList.add('is-swap');
+  else if (day) day.classList.add('is-drop');
+}
+
+function onRotaDrop(e) {
+  if (!rotaDrag) return;
+  const wrap = e.target.closest && e.target.closest('.rota-v2');
+  if (!wrap) return;
+  const chip = e.target.closest('.rota-chip[data-rota-chip]');
+  const day = e.target.closest('.rota-day[data-rota-drop]');
+  if (!chip && !day) return;
+  e.preventDefault();
+  const src = rotaDrag;
+  rotaDrag = null;
+  const srcPart = rotaPartFor(src.date, src.pid);
+  rotaClearDropMarks();
+  if (!srcPart) { refreshRotaPreview(); return; }
+  if (chip && !(chip.dataset.date === src.date && chip.dataset.pid === src.pid)) {
+    const d2 = chip.dataset.date;
+    const p2 = chip.dataset.pid;
+    const dstPart = rotaPartFor(d2, p2);
+    if (!dstPart) { refreshRotaPreview(); return; }
+    if (d2 === src.date) {
+      rotaState.overrides[`${src.date}|${src.pid}`] = { start: dstPart.start, end: dstPart.end, label: srcPart.label };
+      rotaState.overrides[`${d2}|${p2}`] = { start: srcPart.start, end: srcPart.end, label: dstPart.label };
+    } else {
+      rotaState.overrides[`${d2}|${src.pid}`] = { start: dstPart.start, end: dstPart.end, label: dstPart.label };
+      rotaForceWork(d2, src.pid);
+      rotaForceOff(src.date, src.pid);
+      rotaState.overrides[`${src.date}|${p2}`] = { start: srcPart.start, end: srcPart.end, label: srcPart.label };
+      rotaForceWork(src.date, p2);
+      rotaForceOff(d2, p2);
+    }
+    rotaState.edit = null;
+    refreshRotaPreview();
+    toast('Shifts swapped.');
+    return;
+  }
+  if (!day) return;
+  const target = day.dataset.date;
+  if (!target || target === src.date || rotaPartFor(target, src.pid)) { refreshRotaPreview(); return; }
+  rotaForceOff(src.date, src.pid);
+  rotaForceWork(target, src.pid);
+  rotaState.overrides[`${target}|${src.pid}`] = { start: srcPart.start, end: srcPart.end, label: srcPart.label };
+  delete rotaState.overrides[`${src.date}|${src.pid}`];
+  rotaState.edit = null;
+  refreshRotaPreview();
+  toast(`Moved ${srcPart.name.split(' ')[0]} to ${fmtDate(target, 'short')}.`);
+}
+
+function onRotaDragEnd() {
+  rotaDrag = null;
+  rotaClearDropMarks();
+}
+
+function rotaRgba(hex, a) {
+  const h = String(hex || '#14315c').replace('#', '');
+  const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.padEnd(6, '0');
+  const n = parseInt(f, 16) || 0;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function rotaCanvas() {
+  const b = rotaBuild();
+  if (!b.people.length) { toast('Select at least one person for the rota.', 'bad'); return null; }
+  const accent = /^#[0-9a-f]{6}$/i.test(ws.brand.accent || '') ? ws.brand.accent : '#14315c';
+  /* A4 landscape at about 144 dpi: 297 × 210 mm */
+  const W = 1684;
+  const H = 1191;
+  const pad = 58;
+  const left = pad;
+  const right = W - pad;
+  const colW = (right - left) / 7;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const cx = canvas.getContext('2d');
+  const sans = '"Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  const rr = (x, y, w, h, r) => {
+    const rad = Math.min(r, h / 2, w / 2);
+    cx.beginPath();
+    cx.moveTo(x + rad, y);
+    cx.lineTo(x + w - rad, y);
+    cx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    cx.lineTo(x + w, y + h - rad);
+    cx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    cx.lineTo(x + rad, y + h);
+    cx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    cx.lineTo(x, y + rad);
+    cx.quadraticCurveTo(x, y, x + rad, y);
+    cx.closePath();
+  };
+  cx.fillStyle = '#ffffff';
+  cx.fillRect(0, 0, W, H);
+  cx.fillStyle = accent;
+  cx.fillRect(0, 0, W, 16);
+  cx.textBaseline = 'top';
+  cx.textAlign = 'left';
+  cx.fillStyle = '#111827';
+  cx.font = `700 38px ${sans}`;
+  cx.fillText(ws.brand.name || 'Organisation', pad, 48);
+  cx.fillStyle = '#4b5563';
+  cx.font = `500 19px ${sans}`;
+  cx.fillText('Weekly rota', pad, 100);
+  const range = `${fmtDate(rotaISO(b.start), 'short')} – ${fmtDate(rotaISO(b.end), 'short')}`;
+  cx.textAlign = 'right';
+  cx.fillText(range, right, 100);
+  cx.textAlign = 'left';
+  cx.strokeStyle = '#e2e8f0';
+  cx.lineWidth = 1.5;
+  cx.beginPath(); cx.moveTo(left, 136); cx.lineTo(right, 136); cx.stroke();
+  const cellsTop = 180;
+  const bottom = H - 78;
+  const rows = b.weeks.length;
+  const rowH = (bottom - cellsTop) / rows;
+  cx.font = `700 14px ${sans}`;
+  cx.fillStyle = accent;
+  ROTA_WEEK.forEach((d, i) => cx.fillText(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'][i], left + i * colW + 14, cellsTop - 30));
+  let maxParts = 1;
+  b.weeks.forEach((w) => w.forEach((c) => { if (c.parts.length > maxParts) maxParts = c.parts.length; }));
+  const chipH = Math.max(18, Math.min(28, (rowH - 46) / maxParts - 3));
+  const chipGap = 4;
+  const fontPx = Math.max(10, Math.min(15, chipH - 5));
+  cx.strokeStyle = '#e2e8f0';
+  cx.lineWidth = 1;
+  for (let r = 0; r <= rows; r++) {
+    const y = cellsTop + r * rowH;
+    cx.beginPath(); cx.moveTo(left, y); cx.lineTo(right, y); cx.stroke();
+  }
+  for (let c = 0; c <= 7; c++) {
+    const x = left + c * colW;
+    cx.beginPath(); cx.moveTo(x, cellsTop); cx.lineTo(x, bottom); cx.stroke();
+  }
+  const today = todayISO();
+  b.weeks.forEach((week, r) => {
+    week.forEach((cell, c) => {
+      const x = left + c * colW;
+      const y = cellsTop + r * rowH;
+      if (!cell.inRange) { cx.fillStyle = '#fafafa'; cx.fillRect(x + 1, y + 1, colW - 2, rowH - 2); }
+      if (cell.date && cell.date === today) { cx.fillStyle = rotaRgba(accent, 0.07); cx.fillRect(x + 1, y + 1, colW - 2, rowH - 2); }
+      cx.fillStyle = '#111827';
+      cx.font = `700 19px ${sans}`;
+      cx.fillText(String(cell.day), x + 13, y + 11);
+      if (!cell.parts.length) return;
+      const fit = Math.max(1, Math.floor((rowH - 46) / (chipH + chipGap)));
+      const shown = cell.parts.length > fit ? cell.parts.slice(0, Math.max(0, fit - 1)) : cell.parts;
+      let ty = y + 43;
+      const drawChip = (text, custom) => {
+        rr(x + 9, ty, colW - 18, chipH, 6);
+        cx.fillStyle = custom ? rotaRgba(accent, 0.16) : rotaRgba(accent, 0.09);
+        cx.fill();
+        if (custom) { cx.strokeStyle = rotaRgba(accent, 0.45); cx.lineWidth = 1; cx.stroke(); }
+        cx.fillStyle = '#111827';
+        cx.font = `600 ${fontPx}px ${sans}`;
+        cx.textBaseline = 'middle';
+        let txt = text;
+        while (cx.measureText(txt).width > colW - 38 && txt.length > 4) txt = txt.slice(0, -2);
+        if (txt !== text) txt += '…';
+        cx.fillText(txt, x + 17, ty + chipH / 2 + 0.5);
+        cx.textBaseline = 'top';
+      };
+      shown.forEach((p) => { drawChip(`${p.name.split(' ')[0]} · ${p.time}`, p.ov); ty += chipH + chipGap; });
+      if (cell.parts.length > shown.length) {
+        const more = cell.parts.length - shown.length;
+        cx.fillStyle = '#64748b';
+        cx.font = `600 ${Math.max(10, fontPx - 2)}px ${sans}`;
+        cx.fillText(`+${more} more`, x + 14, ty + 2);
+      }
+    });
+  });
+  cx.fillStyle = '#6b7280';
+  cx.font = `500 14px ${sans}`;
+  cx.fillText('Generated by QuickDoc tools', pad, H - 46);
+  cx.textAlign = 'right';
+  cx.fillText('A4 landscape · 297 × 210 mm', right, H - 46);
+  cx.textAlign = 'left';
+  return canvas;
+}
+
+function downloadRotaImage() {
+  const canvas = rotaCanvas();
+  if (!canvas) return;
+  const name = `rota-${rotaState.start || rotaISO(new Date())}.png`;
+  canvas.toBlob((blob) => {
+    if (!blob) { toast('Could not create the rota image.', 'bad'); return; }
+    downloadBlob(blob, name);
+    toast('Rota image downloaded.');
+  }, 'image/png');
+}
+
+async function downloadRotaPdf() {
+  const canvas = rotaCanvas();
+  if (!canvas) return;
+  const btn = $('[data-action="rota-pdf"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Building PDF…'; }
+  try {
+    const pdfLib = window.PDFLib || (window.PDFStudioEngine && await window.PDFStudioEngine.lib());
+    if (!pdfLib) throw new Error('The PDF engine did not start.');
+    const pdfDoc = await pdfLib.PDFDocument.create();
+    const img = await pdfDoc.embedPng(canvas.toDataURL('image/png'));
+    const pw = 842;
+    const ph = 595;
+    const page = pdfDoc.addPage([pw, ph]);
+    /* the canvas is already A4 landscape, so it fills the page with a small print margin */
+    const fill = Math.min((pw - 16) / img.width, (ph - 16) / img.height);
+    const w = img.width * fill;
+    const h = img.height * fill;
+    page.drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h });
+    const bytes = await pdfDoc.save();
+    downloadBlob(new Blob([bytes], { type: 'application/pdf' }), `rota-${rotaState.start || rotaISO(new Date())}.pdf`);
+    toast('Rota PDF downloaded.');
+  } catch (err) {
+    toast('Could not build the PDF. Check the connection and try again.', 'bad');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = icon('pdf') + ' Download PDF'; }
+  }
+}
+
+/* ============================================================
+   Branding — fetch logo and details from the website
+   ============================================================ */
+async function fetchWithTimeout(url, opts = {}, ms = 12000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchSiteText(url) {
+  const attempts = [url, 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url), 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(url)];
+  for (const target of attempts) {
+    try {
+      const res = await fetchWithTimeout(target, { headers: { Accept: 'text/html,application/xhtml+xml' } }, 9000);
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (text && text.length > 80 && /<html|<head|<meta/i.test(text)) return text;
+    } catch (err) { /* try the next one */ }
+  }
+  return '';
+}
+
+async function fetchSiteReader(url) {
+  try {
+    const res = await fetchWithTimeout('https://r.jina.ai/' + url, { headers: { Accept: 'text/plain' } }, 15000);
+    if (!res.ok) return '';
+    const text = await res.text();
+    if (!text || text.length < 20) return '';
+    return /^Title:/m.test(text) ? text : 'Title: ' + url + '\n\nMarkdown Content:\n' + text;
+  } catch (err) { return ''; }
+}
+
+async function fetchImageAsDataUrl(url, max = 480) {
+  const attempts = [url, 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url), 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(url), 'https://images.weserv.nl/?url=' + encodeURIComponent(url.replace(/^https?:\/\//i, ''))];
+  for (const target of attempts) {
+    try {
+      const res = await fetchWithTimeout(target, {}, 9000);
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      if (!blob.size || blob.size > 4e6) continue;
+      if (blob.type && !/^image\//i.test(blob.type)) continue;
+      const dataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+      if (!dataUrl) continue;
+      const scaled = await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          try { resolve(canvas.toDataURL('image/png')); } catch (err) { resolve(''); }
+        };
+        img.onerror = () => resolve('');
+        img.src = dataUrl;
+      });
+      if (scaled) return scaled;
+    } catch (err) { /* try the next one */ }
+  }
+  return '';
+}
+
+async function fetchBrandFromSite() {
+  if (isReadOnly()) { toast('This workspace is view only.', 'bad'); return; }
+  const input = $('#brandFetchUrl');
+  let raw = String((input && input.value) || ws.brand.website || '').trim();
+  if (!raw) { toast('Enter your website address first.', 'bad'); return; }
+  if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw.replace(/^\/+/, '');
+  let url;
+  try { url = new URL(raw).href; } catch (err) { toast('That website address is not valid.', 'bad'); return; }
+  const btn = $('[data-action="brand-fetch"]');
+  const note = $('#brandFetchNote');
+  const say = (text, bad) => { if (note) { note.hidden = false; note.textContent = text; note.classList.toggle('bad', !!bad); } };
+  if (btn) { btn.disabled = true; btn.textContent = 'Fetching…'; }
+  say('Reading ' + url + '…');
+  try {
+    const html = await fetchSiteText(url);
+    const found = {};
+    const host = new URL(url).hostname.replace(/^www\./i, '');
+    if (!html) {
+      say('Trying a reader service…');
+      const md = await fetchSiteReader(url);
+      if (md) {
+        const titleM = /^Title:\s*(.+)$/m.exec(md);
+        if (titleM) found.name = titleM[1].trim();
+        const body = md.split(/Markdown Content:/i)[1] || md;
+        const firstLine = body.split('\n').map((s) => s.trim()).find((s) => s && !/^[#*!>/\[\]]/.test(s) && s.length > 20);
+        if (firstLine) found.tagline = firstLine.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').slice(0, 200);
+        const mail = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(body);
+        if (mail) found.email = mail[0];
+        const imgM = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/.exec(body);
+        if (imgM && /logo|icon|brand/i.test(imgM[1])) {
+          const dataUrl = await fetchImageAsDataUrl(imgM[1]);
+          if (dataUrl) found.logo = dataUrl;
+        }
+      }
+    }
+    if (html) {
+      const dom = new DOMParser().parseFromString(html, 'text/html');
+      const meta = (sel) => { const el = dom.querySelector(sel); return el ? String(el.getAttribute('content') || '').trim() : ''; };
+      const title = String((dom.querySelector('title') || {}).textContent || '').trim();
+      const siteName = meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]');
+      const desc = meta('meta[name="description"]') || meta('meta[property="og:description"]');
+      const theme = meta('meta[name="theme-color"]');
+      const ogImage = meta('meta[property="og:image"]') || meta('meta[name="twitter:image"]');
+      const iconHrefs = [...dom.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="apple-touch-icon-precomposed"], link[rel="mask-icon"]')]
+        .map((l) => l.getAttribute('href')).filter(Boolean);
+      const abs = (h) => { try { return new URL(h, url).href; } catch (err) { return ''; } };
+      const name = siteName || title.split(/[|\-–—·:]/)[0].trim();
+      if (name) found.name = name;
+      if (desc) found.tagline = desc;
+      if (/^#[0-9a-f]{6}$/i.test(theme)) found.accent = theme;
+      const mailto = dom.querySelector('a[href^="mailto:"]');
+      if (mailto) found.email = String(mailto.getAttribute('href') || '').replace(/^mailto:/i, '').split('?')[0].trim();
+      const tel = dom.querySelector('a[href^="tel:"]');
+      if (tel) found.phone = String(tel.getAttribute('href') || '').replace(/^tel:/i, '').trim();
+      let org = null;
+      [...dom.querySelectorAll('script[type="application/ld+json"]')].forEach((s) => {
+        try {
+          const parsed = JSON.parse(s.textContent || 'null');
+          const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed]);
+          list.forEach((item) => {
+            if (item && /organization|localbusiness|corporation/i.test(String(item['@type'] || ''))) {
+              if (!org) org = item;
+            }
+          });
+        } catch (err) { /* skip bad json-ld */ }
+      });
+      if (org) {
+        if (!found.name && org.name) found.name = String(org.name);
+        if (!found.tagline && org.description) found.tagline = String(org.description);
+        if (!found.email && org.email) found.email = String(org.email).replace(/^mailto:/i, '');
+        if (!found.phone && org.telephone) found.phone = String(org.telephone);
+        const addr = Array.isArray(org.address) ? org.address[0] : org.address;
+        if (addr && typeof addr === 'object') {
+          const line = [addr.streetAddress, addr.addressLocality, addr.addressRegion, addr.postalCode, addr.addressCountry && (addr.addressCountry.name || addr.addressCountry)].filter(Boolean).join(', ');
+          if (line) found.address = line;
+        } else if (typeof addr === 'string') {
+          found.address = addr;
+        }
+      }
+      const bodyText = (dom.body ? dom.body.textContent : '').replace(/\s+/g, ' ');
+      if (!found.email) {
+        const mail2 = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(bodyText);
+        if (mail2) found.email = mail2[0];
+      }
+      const candidates = [...iconHrefs.map(abs), abs('/favicon.ico'), `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`, ogImage ? abs(ogImage) : ''].filter(Boolean);
+      for (const c of candidates) {
+        const dataUrl = await fetchImageAsDataUrl(c);
+        if (dataUrl) { found.logo = dataUrl; break; }
+      }
+    }
+    if (!found.logo) {
+      const fav = await fetchImageAsDataUrl(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`);
+      if (fav) found.logo = fav;
+    }
+    const filled = [];
+    if (found.name) { ws.brand.name = found.name.slice(0, 120); if (!ws.brand.shortName) ws.brand.shortName = found.name.split(/\s+/)[0].slice(0, 30); filled.push('name'); }
+    if (found.tagline) { ws.brand.tagline = found.tagline.slice(0, 220); filled.push('tagline'); }
+    if (found.address) { ws.brand.address = found.address.slice(0, 300); filled.push('address'); }
+    if (found.email) { ws.brand.email = found.email.slice(0, 160); filled.push('email'); }
+    if (found.phone) { ws.brand.phone = found.phone.slice(0, 60); filled.push('phone'); }
+    if (found.accent) { ws.brand.accent = found.accent; filled.push('accent colour'); }
+    if (found.logo) { ws.brand.logo = found.logo; filled.push('logo'); }
+    ws.brand.website = url.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    scheduleSave();
+    render();
+    if (filled.length) toast(`Fetched ${filled.join(', ')} from your website.`);
+    else toast('No details could be read from that site. Upload your logo in Marks & images instead.', 'bad');
+  } catch (err) {
+    say('Could not read that website. Check the address, or upload your logo manually.', true);
+    toast('Could not read that website.', 'bad');
+  } finally {
+    const b2 = $('[data-action="brand-fetch"]');
+    if (b2) { b2.disabled = false; b2.innerHTML = icon('download') + ' Fetch details'; }
+  }
+}
+
+/* ============================================================
    Sidebar rail
    ============================================================ */
 const RAIL_GROUPS = [
@@ -6807,7 +8554,6 @@ const RAIL_GROUPS = [
     { href: '#/team', nav: 'team', label: 'People', note: 'Roster & records', icon: 'people' },
     { href: '#/brand', nav: 'brand', label: 'Branding', note: 'Letterhead & marks', icon: 'brand', popup: 'brand' },
     { href: '#/invoices', nav: 'invoices', label: 'Invoicing', note: 'Invoices, bills, books', icon: 'invoice' },
-    { href: '#/sessions', nav: 'sessions', label: 'Sessions', note: 'Snapshots & backups', icon: 'sessions', popup: 'sessions' },
   ] },
   { id: 'tools', label: 'Tools', icon: 'sliders', links: [
     { href: '#/bulk', nav: 'bulk', label: 'Create in bulk', note: 'One document, many rows', icon: 'layers' },
@@ -6917,6 +8663,7 @@ function updateChrome() {
     ? 'QuickDoc tools — Personal document studio'
     : 'QuickDoc tools — Company document studio';
   $('#modeSelect').value = ws.mode;
+  syncDocsCount();
   renderSessionChip();
 }
 
@@ -7070,6 +8817,60 @@ document.addEventListener('DOMContentLoaded', () => {
     addPersonFromSidebar(form);
   });
 
+  /* ---------------- theme toggle (Auto / Light / Dark) ---------------- */
+  const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  const systemDarkQuery = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  function getEffectiveTheme() {
+    const content = colorSchemeMeta ? colorSchemeMeta.getAttribute('content') : '';
+    if (content === 'dark' || content === 'light') return content;
+    return systemDarkQuery && systemDarkQuery.matches ? 'dark' : 'light';
+  }
+  function syncThemeUI() {
+    let saved = null;
+    try { saved = localStorage.getItem('color-scheme'); } catch {}
+    const mode = (saved === 'light' || saved === 'dark') ? saved : 'system';
+    const effective = getEffectiveTheme();
+    document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.themeMode === mode));
+    });
+    const topBtn = $('#themeToggleBtn');
+    if (topBtn) {
+      topBtn.setAttribute('aria-pressed', String(effective === 'dark'));
+      const next = effective === 'dark' ? 'light' : 'dark';
+      topBtn.title = `Switch to ${next} theme (currently ${mode === 'system' ? `auto · ${effective}` : mode})`;
+    }
+    window.dispatchEvent(new CustomEvent('qd:themechange', { detail: { mode, effective } }));
+  }
+  function setThemeMode(mode) {
+    const next = (mode === 'light' || mode === 'dark') ? mode : 'system';
+    try {
+      if (next === 'system') localStorage.removeItem('color-scheme');
+      else localStorage.setItem('color-scheme', next);
+    } catch {}
+    if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', next === 'system' ? 'light dark' : next);
+    syncThemeUI();
+  }
+  syncThemeUI();
+  document.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-theme-mode]');
+    if (modeBtn) {
+      setThemeMode(modeBtn.dataset.themeMode);
+      return;
+    }
+    if (e.target.closest('[data-action="theme-toggle"]')) {
+      setThemeMode(getEffectiveTheme() === 'dark' ? 'light' : 'dark');
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'color-scheme') return;
+    const val = (e.newValue === 'light' || e.newValue === 'dark') ? e.newValue : 'light dark';
+    if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', val);
+    syncThemeUI();
+  });
+  if (systemDarkQuery && systemDarkQuery.addEventListener) {
+    systemDarkQuery.addEventListener('change', syncThemeUI);
+  }
+
   /* ---------------- sidebar rail ---------------- */
   applyRail();
   buildRail(parseRoute());
@@ -7141,6 +8942,7 @@ document.addEventListener('DOMContentLoaded', () => {
     closeNavMenus();
     closeDrawer();
     closeDocSwitcher();
+    if (rightSidebarMode !== 'none' && window.matchMedia('(max-width: 1024px)').matches) setRightSidebar('none');
     if (stampMode) setStampMode(false);
     if (signMode) setSignMode(false);
     if (stampSel) { stampSel = ''; paintStampEditBar(); }
@@ -7340,6 +9142,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!mod && !field && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepPreviewZoom(0.1); return; }
     if (!mod && !field && e.key === '-') { e.preventDefault(); stepPreviewZoom(-0.1); }
   });
+  document.addEventListener('dragstart', onRotaDragStart);
+  document.addEventListener('dragover', onRotaDragOver);
+  document.addEventListener('drop', onRotaDrop);
+  document.addEventListener('dragend', onRotaDragEnd);
   window.addEventListener('resize', () => {
     if (!previewZoomTouched) fitPreviewZoom();
     if (parseRoute().view === 'share') fitShareZoom();

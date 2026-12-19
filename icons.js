@@ -63,29 +63,125 @@ const QD_ICON_PATHS = {
   comment: '<path d="M4.5 5.5h15v10h-8.6l-4.4 3v-3H4.5z"/><path d="M8 9h8M8 12h5"/>',
   qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM18.5 14H20v2.5M14 18.5v1.5h2.5M18.5 18.5H20V20"/>',
   signature: '<path d="M3.5 16.5c3.2 0 3.5-9 6.2-9 2.2 0 1.4 8-.5 8-1.6 0 .2-6.5 2.8-6.5 2.3 0 .6 6 2.6 6 1.4 0 2-2.2 2.4-3.5"/><path d="M3.5 20.5h17"/>',
+  chevronRight: '<path d="m9.5 6 6 6-6 6"/>',
+  receipt: '<path d="M6 3.5h12v17l-3-1.8-3 1.8-3-1.8-3 1.8z"/><path d="M9.5 8h5M9.5 11.5h5M9.5 15h3"/>',
+  fileText: '<path d="M6.5 3.5h7L18 8v12.5H6.5z"/><path d="M13.5 3.5V8H18"/><path d="M9.5 12h5M9.5 15h5"/>',
+  fileCheck: '<path d="M6.5 3.5h7L18 8v12.5H6.5z"/><path d="M13.5 3.5V8H18"/><path d="m9.5 14 1.8 1.8 3.7-3.8"/>',
+  fileSignature: '<path d="M6.5 3.5h7L18 8v12.5H6.5z"/><path d="M13.5 3.5V8H18"/><path d="M9 15c2 0 2-4 4-4 1.4 0 1 3.5 2.5 3.5"/>',
+  userPlus: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c0-3 2.6-5.3 5.5-5.3 1.3 0 2.5.5 3.4 1.3"/><path d="M18 8.5v6M15 11.5h6"/>',
+  userCheck: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c0-3 2.6-5.3 5.5-5.3 1.2 0 2.3.4 3.2 1.1"/><path d="m15.5 15.5 1.8 1.8 3.2-3.5"/>',
+  users: '<circle cx="8.5" cy="8.5" r="3"/><path d="M3 20c0-3 2.4-5.2 5.5-5.2S14 17 14 20"/><path d="M16 5.8a2.8 2.8 0 0 1 0 5.4"/><path d="M17 14.8c2.2.6 3.7 2.3 3.7 4.7"/>',
+  logOut: '<path d="M9.5 5H5.5v14h4"/><path d="M12 8.5 15.5 12 12 15.5"/><path d="M9 12h11"/>',
+  building: '<path d="M4 20.5V6.5l8-3 8 3v14"/><path d="M4 20.5h16"/><path d="M9 9.5h2M13 9.5h2M9 13.5h2M13 13.5h2M9 17.5h2M13 17.5h2"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9.5h-17z"/>',
+  calendar: '<rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.3 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.3 2.6h4.4l.3-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>',
+  menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+  github: '<path d="M9 20.5c-4.5 1.2-4.5-2.2-6-2.7m12 5.2v-3.4c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6.1a4.8 4.8 0 0 0-1.3-3.3 4.4 4.4 0 0 0-.1-3.3S17.4 4.4 15 6a12 12 0 0 0-6 0C6.6 4.4 5.4 4.9 5.4 4.9a4.4 4.4 0 0 0-.1 3.3A4.8 4.8 0 0 0 4 11.5c0 4.7 2.7 5.8 5.5 6.1-.6.6-.6 1.2-.5 2v3.4"/>',
+  gitStar: '<path d="M9 20.5c-4.5 1.2-4.5-2.2-6-2.7m12 5.2v-3.4c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6.1a4.8 4.8 0 0 0-1.3-3.3 4.4 4.4 0 0 0-.1-3.3S17.4 4.4 15 6a12 12 0 0 0-6 0C6.6 4.4 5.4 4.9 5.4 4.9a4.4 4.4 0 0 0-.1 3.3A4.8 4.8 0 0 0 4 11.5c0 4.7 2.7 5.8 5.5 6.1-.6.6-.6 1.2-.5 2v3.4"/><path d="m17.5 4.5.8 1.7 1.9.3-1.4 1.3.4 1.9-1.7-.9-1.7.9.4-1.9-1.4-1.3 1.9-.3z" transform="translate(5 -1) scale(.55)"/>',
+  alert: '<path d="M12 3.5 21 20H3z"/><path d="M12 9v5M12 17h.01"/>',
+  scale: '<path d="M12 4v16M7 20h10M5 7h14"/><path d="m7 7-3 6h6zM17 7l-3 6h6z"/>',
+  landmark: '<path d="M3.5 9 12 4l8.5 5"/><path d="M5.5 9v8M10 9v8M14 9v8M18.5 9v8"/><path d="M3.5 20.5h17"/>',
+  clipboard: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 10h6M9 13.5h6M9 17h3"/>',
+  clipboardCheck: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="m9 12 2 2 4-4"/>',
+  edit: '<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  undo: '<path d="M8 7 4.5 10.5 8 14"/><path d="M5 10.5h8.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m16 7 3.5 3.5L16 14"/><path d="M19 10.5h-8.5a5.5 5.5 0 0 0 0 11H13"/>',
+  rotate: '<path d="M4 11a8 8 0 1 1 2.3 6"/><path d="M4 5v6h6"/>',
+  crop: '<path d="M6 3v13a2 2 0 0 0 2 2h13"/><path d="M18 21V8a2 2 0 0 0-2-2H3"/>',
+  tag: '<path d="M3.5 11.5v-7h7L20 14l-6.5 6.5z"/><circle cx="8" cy="8" r="1.2"/>',
+  lock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/>',
+  unlock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-1.8"/><path d="M12 14v3"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  external: '<path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v5.5H4.5V6H10"/>',
+  camera: '<path d="M4 8h3l1.8-2h6.4L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>',
+  icon: '<path d="M6 3.5h7L18 8v12.5H6.5z"/><path d="M13.5 3.5V8H18"/>'
 };
 
 /* map document types onto the icon set */
 const TYPE_ICONS = {
-  payslip: 'rupee',
-  joining: 'mail',
-  relieving: 'arrowRight',
-  experience: 'star',
+  payslip: 'receipt',
+  joining: 'userPlus',
+  relieving: 'logOut',
+  experience: 'award',
   termination: 'minus',
-  employmentCertificate: 'award',
+  employmentCertificate: 'fileCheck',
   bonafide: 'check',
-  salaryCertificate: 'brand',
+  salaryCertificate: 'receipt',
   marksheet: 'grid2',
-  degree: 'award',
+  degree: 'cap',
+  offerLetter: 'mail',
+  offerIntern: 'userPlus',
+  employmentContract: 'fileSignature',
+  mutualNda: 'fileSignature',
+  rentAgreement: 'fileSignature',
+  purchaseOrder: 'clipboardCheck',
+  quotation: 'fileText',
+  invoice: 'invoice',
+  legalNotice: 'alert',
+  policeVerification: 'shield',
+  visaCoverLetter: 'plane',
+  visaAppointment: 'passport',
+  nocVehicle: 'fileCheck',
+  warningLetter: 'alert',
+  promotionLetter: 'award',
+  salaryStructure: 'layers',
+  meetingMinutes: 'clipboard',
+  officeCircular: 'mail',
+  insuranceClaimForm: 'shield',
+  rentReceipt: 'receipt',
+  trainingNomination: 'cap',
+  paymentAdvice: 'rupee',
+  employmentVerification: 'userCheck',
+  salaryAccountChange: 'landmark',
+  leaveTravelConcession: 'plane',
+  internshipOffer: 'cap',
+  offerAcceptance: 'fileCheck',
+  appointmentOrder: 'fileCheck',
+  joiningReport: 'clipboardCheck',
+  insuranceCoverNote: 'shield',
 };
 
 function icon(name, cls = '') {
   const path = QD_ICON_PATHS[name] || QD_ICON_PATHS.doc;
-  return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${path}</svg>`;
+  return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${path}</svg>`;
+}
+
+function iconKeyForType(type) {
+  if (TYPE_ICONS[type]) return TYPE_ICONS[type];
+  const def = (typeof DOC_TYPES !== 'undefined' && DOC_TYPES[type]) || {};
+  const hay = [type, def.label, def.desc, def.group, def.layout].join(' ').toLowerCase();
+  if (/payslip|salary slip|wage|payroll|pay advice|pay stub/.test(hay)) return 'receipt';
+  if (/invoice|bill of supply|tax invoice|purchase bill/.test(hay)) return 'invoice';
+  if (/receipt|remittance|payment advice/.test(hay)) return 'receipt';
+  if (/quote|quotation|estimate|proposal/.test(hay)) return 'fileText';
+  if (/purchase order|work order|procurement/.test(hay)) return 'clipboardCheck';
+  if (/nda|non.disclosure|contract|agreement|bond|undertaking|indemn/.test(hay)) return 'fileSignature';
+  if (/offer|joining|appointment|intern|hiring|onboard|welcome/.test(hay)) return 'userPlus';
+  if (/relieving|resign|exit|termination|full and final|pink slip/.test(hay)) return 'logOut';
+  if (/experience|service certificate|tenure/.test(hay)) return 'award';
+  if (/certificate|bonafide|completion|participation|appreciation/.test(hay)) return 'award';
+  if (/marksheet|transcript|result|grade|report card/.test(hay)) return 'grid2';
+  if (/degree|diploma|graduation|convocation/.test(hay)) return 'cap';
+  if (/visa|passport|travel|flight|embassy|itinerary/.test(hay)) return 'plane';
+  if (/police|verification|character|clearance/.test(hay)) return 'shield';
+  if (/warning|notice|legal|demand|complaint/.test(hay)) return 'alert';
+  if (/tax|gst|tds|pf |provident|esi |bank|account/.test(hay)) return 'landmark';
+  if (/payment|salary|reimburse|claim|insurance/.test(hay)) return 'receipt';
+  if (/circular|memo|letter|mail|notice of meeting/.test(hay)) return 'mail';
+  if (/minutes|report|inspection|checklist|audit/.test(hay)) return 'clipboard';
+  if (/policy|handbook|guide|procedure|sop/.test(hay)) return 'layers';
+  if (/id card|identity|badge|access/.test(hay)) return 'passport';
+  if (/rent|lease|tenancy|property/.test(hay)) return 'fileSignature';
+  if (def.group === 'academics') return 'cap';
+  if (def.group === 'invoicing') return 'invoice';
+  if (def.group === 'letters') return 'mail';
+  return 'fileText';
 }
 
 function typeIcon(type, cls = '') {
-  return icon(TYPE_ICONS[type] || 'doc', cls);
+  return icon(iconKeyForType(type), cls);
 }
 
 /* ---------------- mascot (Pip) ---------------- */
