@@ -23,18 +23,11 @@
   let reduced = false;
 
   const palette = [
-    [0, 40, 192],    // logo royal cobalt blue
-    [131, 176, 244], // luminous slate-sky blue accent
-    [28, 124, 82],   // sage green
-    [40, 52, 72],    // deep charcoal slate
-    [148, 163, 184], // cool slate mist
+    [245, 244, 237], // #F5F4ED warm cream highlight
+    [168, 167, 152], // muted cream/olive blend
+    [94, 94, 68],    // deep olive midtone
+    [46, 46, 20],    // dark olive shadow
   ];
-  const isDarkTheme = () => {
-    const scheme = document.querySelector('meta[name="color-scheme"]')?.getAttribute('content') || '';
-    if (scheme === 'dark') return true;
-    if (scheme === 'light') return false;
-    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  };
 
   function mixColor(pos) {
     const wrapped = ((pos % palette.length) + palette.length) % palette.length;
@@ -97,21 +90,20 @@
         ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
 
         if (level > 0.72 || ripple > 0.35) {
-          ctx.fillStyle = `rgba(255,255,255,${(0.12 + ripple * 0.18).toFixed(3)})`;
+          ctx.fillStyle = `rgba(245,244,237,${(0.10 + ripple * 0.16).toFixed(3)})`;
           ctx.fillRect(x + 1, y + 1, tile - 2, 1);
         }
       }
     }
 
-    const dark = isDarkTheme();
-    const bgRgb = dark ? '30,36,48' : '246,248,252';
+    const bgRgb = '22,22,5';
     const vignette = ctx.createRadialGradient(
       width * 0.5, height * 0.38, Math.min(width, height) * 0.16,
       width * 0.5, height * 0.48, Math.max(width, height) * 0.76,
     );
-    vignette.addColorStop(0, `rgba(${bgRgb},${dark ? '.28' : '.18'})`);
-    vignette.addColorStop(0.55, `rgba(${bgRgb},${dark ? '.18' : '.08'})`);
-    vignette.addColorStop(1, `rgba(${bgRgb},${dark ? '.68' : '.52'})`);
+    vignette.addColorStop(0, `rgba(${bgRgb},.24)`);
+    vignette.addColorStop(0.55, `rgba(${bgRgb},.36)`);
+    vignette.addColorStop(1, `rgba(${bgRgb},.82)`);
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, width, height);
   }

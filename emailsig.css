@@ -18,8 +18,10 @@
 .es-upload-copy small{font-size:10px;color:var(--ax-muted);line-height:1.4}
 .es-upload-copy .row-btns{margin-top:6px}
 
-.es-side{min-width:0;position:sticky;top:70px}
+.es-side{min-width:0;position:sticky;top:70px;display:flex;flex-direction:column;gap:12px}
 .es-preview-card{margin:0;padding:14px;display:flex;flex-direction:column;gap:10px}
+.es-designs-card{margin:0;padding:14px 14px 8px}
+.es-designs-card .es-layouts-wrap{gap:6px}
 .es-tabs{display:inline-flex;align-self:flex-start;padding:2px;border:1px solid var(--ax-line);border-radius:999px;background:var(--ax-surface-2)}
 .es-tab{padding:5px 14px;border:0;border-radius:999px;background:transparent;color:var(--ax-muted);font:600 11px/1.2 inherit;cursor:pointer;transition:background var(--ax-fast),color var(--ax-fast)}
 .es-tab.on{background:var(--ax-surface);color:var(--ax-ink);box-shadow:0 1px 4px rgba(30,20,10,.12)}

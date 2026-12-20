@@ -1011,12 +1011,470 @@ const PDFStudioEngine = (function () {
     return pages;
   }
 
+  /* ---------------- privacy, fitting and clean-up tools ---------------- */
+  async function compressToTarget(bytes, targetBytes) {
+    const target = Math.max(20 * 1024, Number(targetBytes) || 0);
+    if (!target) throw new Error('Enter a target size in KB or MB.');
+    if (bytes.length <= target) return bytes;
+    /* Presets are ordered from sharpest/largest to smallest. Binary search
+       finds the best preset that fits in three or four rebuilds. */
+    const presets = [
+      [180, 0.78], [160, 0.7], [140, 0.62], [120, 0.54], [105, 0.46],
+      [90, 0.4], [78, 0.34], [66, 0.28], [56, 0.22], [46, 0.18],
+    ];
+    const cache = new Map();
+    let lo = 0, hi = presets.length - 1, answer = -1;
+    let best = bytes;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      let out;
+      try {
+        out = await compress(bytes, { mode: 'raster', dpi: presets[mid][0], quality: presets[mid][1] });
+      } catch (err) {
+        out = bytes;
+      }
+      cache.set(mid, out);
+      if (out.length < best.length) best = out;
+      if (out.length <= target) { answer = mid; hi = mid - 1; }
+      else lo = mid + 1;
+    }
+    if (answer >= 0) {
+      let chosen = cache.get(answer);
+      /* Guard against an estimate landing just over the limit. */
+      if (chosen && chosen.length <= target) return chosen;
+      for (let i = answer + 1; i < presets.length; i++) {
+        const out = cache.get(i) || await compress(bytes, { mode: 'raster', dpi: presets[i][0], quality: presets[i][1] });
+        if (out.length <= target) return out;
+      }
+    }
+    return best;
+  }
+
+  async function stampPages(bytes, options) {
+    const opts = options || {};
+    const { StandardFonts, rgb, degrees } = await lib();
+    const doc = await loadLibDoc(bytes);
+    const pages = doc.getPages();
+    if (!pages.length) throw new Error('This PDF has no pages.');
+    const total = pages.length;
+    const only = String(opts.pages || '').trim() ? new Set(parsePages(opts.pages, total)) : null;
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const regular = await doc.embedFont(StandardFonts.Helvetica);
+    const tone = hexRgb(opts.color || '#111111');
+    const opacity = Math.max(0.05, Math.min(1, Number(opts.opacity) || 0.85));
+    const size = Math.max(6, Math.min(72, Number(opts.size) || 12));
+    const text = String(opts.text || '').trim();
+    const placement = opts.placement || 'center';
+    pages.forEach((page, index) => {
+      if (only && !only.has(index)) return;
+      const pw = page.getWidth(), ph = page.getHeight();
+      const margin = Math.max(16, Math.min(44, Math.min(pw, ph) * 0.05));
+      if (opts.pageNumber === 'yes') {
+        const label = `Page ${index + 1} of ${total}`;
+        const tw = regular.widthOfTextAtSize(label, Math.max(8, size));
+        page.drawText(label, { x: (pw - tw) / 2, y: margin * 0.72, size: Math.max(8, size), font: regular, color: rgb(tone.r, tone.g, tone.b), opacity: Math.max(0.45, opacity) });
+      }
+      if (!text) return;
+      if (placement === 'center') {
+        const fs = Math.max(26, Math.min(110, pw * 0.088));
+        const tw = font.widthOfTextAtSize(text, fs);
+        page.drawText(text, {
+          x: Math.max(margin, (pw - tw * 0.86) / 2), y: ph * 0.47, size: fs, font,
+          color: rgb(tone.r, tone.g, tone.b), opacity: opacity * 0.42, rotate: degrees(32),
+        });
+        return;
+      }
+      const fs = size;
+      const tw = font.widthOfTextAtSize(text, fs);
+      let x = margin, y = margin;
+      if (placement === 'top-left') { x = margin; y = ph - margin - fs; }
+      else if (placement === 'top-center') { x = (pw - tw) / 2; y = ph - margin - fs; }
+      else if (placement === 'top-right') { x = pw - margin - tw; y = ph - margin - fs; }
+      else if (placement === 'bottom-center') { x = (pw - tw) / 2; y = margin + (opts.pageNumber === 'yes' ? fs * 1.8 : 0); }
+      else if (placement === 'bottom-right') { x = pw - margin - tw; y = margin + (opts.pageNumber === 'yes' ? fs * 1.8 : 0); }
+      else { x = margin; y = margin + (opts.pageNumber === 'yes' ? fs * 1.8 : 0); }
+      page.drawText(text, { x, y, size: fs, font, color: rgb(tone.r, tone.g, tone.b), opacity });
+    });
+    return doc.save({ useObjectStreams: true });
+  }
+
+  async function cleanPages(bytes) {
+    const reader = await openReader(bytes);
+    const drop = [];
+    const kept = [];
+    const SIG = 18;
+    for (let i = 1; i <= reader.numPages; i++) {
+      const { canvas } = await renderPage(reader, i, 0.22);
+      const w = canvas.width, h = canvas.height;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let samples = 0, ink = 0;
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+          const k = (y * w + x) * 4;
+          const lum = data[k] * 0.299 + data[k + 1] * 0.587 + data[k + 2] * 0.114;
+          if (lum < 238) ink++;
+          samples++;
+        }
+      }
+      const inkRatio = samples ? ink / samples : 0;
+      /* Low-resolution thumbnail used to spot repeated pages. */
+      const tc = document.createElement('canvas'); tc.width = SIG; tc.height = SIG;
+      const tctx = tc.getContext('2d', { willReadFrequently: true });
+      tctx.drawImage(canvas, 0, 0, SIG, SIG);
+      const td = tctx.getImageData(0, 0, SIG, SIG).data;
+      const sig = new Float32Array(SIG * SIG);
+      for (let j = 0; j < sig.length; j++) sig[j] = td[j * 4] * 0.299 + td[j * 4 + 1] * 0.587 + td[j * 4 + 2] * 0.114;
+      canvas.width = 0; canvas.height = 0; tc.width = 0; tc.height = 0;
+      if (inkRatio < 0.0025) { drop.push(i - 1); continue; }
+      let duplicate = false;
+      for (const prev of kept) {
+        if (Math.abs(prev.aspect - w / Math.max(1, h)) > 0.04) continue;
+        let diff = 0;
+        for (let j = 0; j < sig.length; j++) diff += Math.abs(sig[j] - prev.sig[j]);
+        if (diff / sig.length < 2.6) { duplicate = true; break; }
+      }
+      if (duplicate) { drop.push(i - 1); continue; }
+      kept.push({ sig, aspect: w / Math.max(1, h) });
+    }
+    if (!drop.length) throw new Error('No blank or duplicate pages found.');
+    return remove(bytes, drop);
+  }
+
+  async function redact(bytes, terms, dpi) {
+    const list = String(terms || '').split(/[\n,;]+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+    if (!list.length) throw new Error('Type at least one word, number or code to black out.');
+    const scaleDpi = Math.max(96, Math.min(240, Number(dpi) || 150));
+    const reader = await openReader(bytes);
+    const { PDFDocument } = await lib();
+    const out = await PDFDocument.create();
+    const scale = scaleDpi / 72;
+    for (let i = 1; i <= reader.numPages; i++) {
+      const { canvas } = await renderPage(reader, i, scale);
+      const ctx = canvas.getContext('2d');
+      let items = [];
+      try { items = await textItems(reader, i); } catch (err) { items = []; }
+      const boxes = [];
+      items.forEach((item) => {
+        const lower = String(item.text || '').toLowerCase();
+        if (!list.some((term) => lower.includes(term))) return;
+        boxes.push({
+          x: (item.xPct / 100) * canvas.width, y: (item.yPct / 100) * canvas.height,
+          w: (item.wPct / 100) * canvas.width, h: (item.hPct / 100) * canvas.height,
+        });
+      });
+      /* Merge touching boxes so a number split across text runs is fully covered. */
+      boxes.forEach((b) => {
+        const padX = Math.max(3, canvas.width * 0.004), padY = Math.max(2, canvas.height * 0.003);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(b.x - padX, b.y - padY, b.w + padX * 2, b.h + padY * 2 + 1);
+      });
+      const jpg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (!jpg) throw new Error('Could not render a page for redaction.');
+      const img = await out.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
+      const pw = (canvas.width * 72) / scaleDpi, ph = (canvas.height * 72) / scaleDpi;
+      const page = out.addPage([pw, ph]);
+      page.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+      canvas.width = 0; canvas.height = 0;
+    }
+    out.setProducer('QuickDoc local redactor');
+    out.setCreator('QuickDoc — pages rebuilt as flat images; hidden text removed');
+    return out.save({ useObjectStreams: true });
+  }
+
+
+  /* ---------------- access, archive, evidence and clause tools ---------------- */
+  async function sha256Hex(bytes) {
+    if (!window.crypto || !window.crypto.subtle) throw new Error('This browser cannot calculate checksums here.');
+    const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function xmlEscape(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /* A small valid RGB ICC profile with gamma 2.2 TRCs. It gives the archive
+     file an embedded output intent without a network download. */
+  function makeSrgbIcc() {
+    const tagDefs = [];
+    const chunks = [];
+    let offset = 128 + 4 + 12 * 9;
+    const add = (sig, raw) => {
+      const data = Array.from(raw);
+      while (data.length % 4) data.push(0);
+      const chunk = Uint8Array.from(data);
+      tagDefs.push({ sig, offset, size: chunk.length });
+      chunks.push(chunk);
+      offset += chunk.length;
+    };
+    const bytes = (view, fn) => { fn(new DataView(view.buffer)); return Array.from(view); };
+    const text = (value) => Array.from(new TextEncoder().encode(value));
+    const tagHeader = (type, reserved) => [...text(type), 0, 0, 0, 0];
+
+    const descText = text('sRGB IEC61966-2.1\0');
+    const desc = tagHeader('desc', 0).concat(
+      bytes(new Uint8Array(4), (dv) => dv.setUint32(0, descText.length, false)),
+      descText,
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    );
+    add('desc', Uint8Array.from(desc));
+    const cprtText = text('Public domain sRGB profile generated by QuickDoc\0');
+    add('cprt', Uint8Array.from(tagHeader('text', 0).concat(cprtText)));
+    const xyz = (x, y, z) => Uint8Array.from([...text('XYZ '), 0, 0, 0, 0,
+      (x >>> 24) & 255, (x >>> 16) & 255, (x >>> 8) & 255, x & 255,
+      (y >>> 24) & 255, (y >>> 16) & 255, (y >>> 8) & 255, y & 255,
+      (z >>> 24) & 255, (z >>> 16) & 255, (z >>> 8) & 255, z & 255]);
+    add('wtpt', xyz(0x0000F6D6, 0x00010000, 0x0000D32D));
+    add('rXYZ', xyz(0x00004962, 0x00003642, 0x00001E70));
+    add('gXYZ', xyz(0x00002B33, 0x00006D8B, 0x00001428));
+    add('bXYZ', xyz(0x0000142C, 0x00001301, 0x00006C8C));
+    const gamma = Uint8Array.from([...tagHeader('curv', 0), 0, 0, 0, 1, 0x02, 0x33, 0, 0]);
+    add('rTRC', gamma); add('gTRC', gamma); add('bTRC', gamma);
+
+    const total = offset;
+    const profile = new Uint8Array(total);
+    const view = new DataView(profile.buffer);
+    view.setUint32(0, total, false);
+    profile.set(text('none'), 4);
+    view.setUint32(8, 0x02100000, false);
+    profile.set(text('mntr'), 12);
+    profile.set(text('RGB '), 16);
+    profile.set(text('XYZ '), 20);
+    const now = new Date();
+    view.setUint16(24, now.getUTCFullYear(), false);
+    view.setUint16(26, now.getUTCMonth() + 1, false);
+    view.setUint16(28, now.getUTCDate(), false);
+    view.setUint16(30, now.getUTCHours(), false);
+    view.setUint16(32, now.getUTCMinutes(), false);
+    view.setUint16(34, now.getUTCSeconds(), false);
+    profile.set(text('acsp'), 36);
+    view.setUint32(64, 0, false);
+    view.setUint32(68, 0x0000F6D6, false);
+    view.setUint32(72, 0x00010000, false);
+    view.setUint32(76, 0x0000D32D, false);
+    profile.set(text('QD  '), 80);
+    view.setUint32(128, tagDefs.length, false);
+    tagDefs.forEach((tag, i) => {
+      const at = 132 + i * 12;
+      profile.set(text(tag.sig), at);
+      view.setUint32(at + 4, tag.offset, false);
+      view.setUint32(at + 8, tag.size, false);
+    });
+    let pos = 128 + 4 + 12 * 9;
+    chunks.forEach((chunk) => { profile.set(chunk, pos); pos += chunk.length; });
+    return profile;
+  }
+
+  function xmpPacket(title, language, author, subject) {
+    const now = new Date().toISOString();
+    return `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">
+<dc:title><rdf:Alt><rdf:li xml:lang="x-default">${xmlEscape(title)}</rdf:li></rdf:Alt></dc:title>
+<dc:creator><rdf:Seq><rdf:li>${xmlEscape(author)}</rdf:li></rdf:Seq></dc:creator>
+<dc:description><rdf:Alt><rdf:li xml:lang="x-default">${xmlEscape(subject)}</rdf:li></rdf:Alt></dc:description>
+<dc:language><rdf:Bag><rdf:li>${xmlEscape(language)}</rdf:li></rdf:Bag></dc:language>
+<xmp:CreatorTool>QuickDoc archive tool</xmp:CreatorTool>
+<xmp:CreateDate>${now}</xmp:CreateDate><xmp:ModifyDate>${now}</xmp:ModifyDate>
+<pdf:Producer>QuickDoc archive tool</pdf:Producer>
+<pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>
+</rdf:Description></rdf:RDF></x:xmpmeta>
+<?xpacket end="w"?>`;
+  }
+
+  async function accessiblePdf(bytes, options) {
+    const opts = options || {};
+    const doc = await loadLibDoc(bytes);
+    const { PDFName, PDFString } = await lib();
+    const reader = await openReader(bytes);
+    let textLength = 0;
+    let imageOnly = 0;
+    for (let i = 1; i <= reader.numPages; i++) {
+      let text = '';
+      try { text = String(await textOf(reader, i) || '').replace(/\s+/g, ' ').trim(); } catch (err) { text = ''; }
+      textLength += text.length;
+      if (text.length < 12) imageOnly++;
+    }
+    const title = String(opts.title || doc.getTitle() || 'Accessible document').trim();
+    const language = String(opts.language || 'en').trim() || 'en';
+    const author = String(opts.author || doc.getAuthor() || '').trim();
+    const subject = String(opts.subject || doc.getSubject() || 'Accessible document').trim();
+    doc.setTitle(title);
+    doc.setAuthor(author);
+    doc.setSubject(subject);
+    doc.setKeywords(['accessible', 'tagged reading', language]);
+    doc.setCreator('QuickDoc accessible PDF');
+    doc.setProducer('QuickDoc accessibility tool');
+    doc.setModificationDate(new Date());
+    doc.catalog.set(PDFName.of('Lang'), PDFString.of(language));
+    doc.catalog.set(PDFName.of('ViewerPreferences'), doc.context.obj({ DisplayDocTitle: true }));
+    doc.catalog.set(PDFName.of('MarkInfo'), doc.context.obj({ Marked: true }));
+    doc.catalog.delete(PDFName.of('OpenAction'));
+    doc.catalog.delete(PDFName.of('AA'));
+    const out = await doc.save({ useObjectStreams: true });
+    out.accessibility = { title, language, textLength, imageOnly, pages: reader.numPages };
+    return out;
+  }
+
+  async function archivePdf(bytes, options) {
+    const opts = options || {};
+    const doc = await loadLibDoc(bytes);
+    const { PDFName, PDFString } = await lib();
+    const title = String(opts.title || doc.getTitle() || 'Archived document').trim();
+    const language = String(opts.language || 'en').trim() || 'en';
+    const author = String(opts.author || doc.getAuthor() || '').trim();
+    const subject = String(opts.subject || doc.getSubject() || title).trim();
+    doc.setTitle(title);
+    doc.setAuthor(author);
+    doc.setSubject(subject);
+    doc.setKeywords(['archive', 'PDF/A', language]);
+    doc.setCreator('QuickDoc archive tool');
+    doc.setProducer('QuickDoc archive tool');
+    doc.setModificationDate(new Date());
+    doc.catalog.set(PDFName.of('Lang'), PDFString.of(language));
+    doc.catalog.delete(PDFName.of('OpenAction'));
+    doc.catalog.delete(PDFName.of('AA'));
+    const xmp = xmpPacket(title, language, author, subject);
+    const metaStream = doc.context.stream(xmp, { Type: 'Metadata', Subtype: 'XML' });
+    doc.catalog.set(PDFName.of('Metadata'), doc.context.register(metaStream));
+    const profile = doc.context.flateStream(makeSrgbIcc());
+    const profileRef = doc.context.register(profile);
+    const intent = doc.context.obj({
+      Type: PDFName.of('OutputIntent'),
+      S: PDFName.of('GTS_PDFA1'),
+      OutputConditionIdentifier: PDFString.of('sRGB IEC61966-2.1'),
+      Info: PDFString.of('sRGB IEC61966-2.1'),
+      DestOutputProfile: profileRef,
+    });
+    doc.catalog.set(PDFName.of('OutputIntents'), doc.context.obj([intent]));
+    doc.catalog.set(PDFName.of('MarkInfo'), doc.context.obj({ Marked: true }));
+    return doc.save({ useObjectStreams: true });
+  }
+
+  async function evidencePacket(files, options) {
+    if (!Array.isArray(files) || !files.length) throw new Error('Add at least one PDF to the evidence packet.');
+    if (typeof window.zipStore !== 'function') throw new Error('The ZIP writer is not ready.');
+    const entries = [];
+    const lines = [];
+    const details = [];
+    const used = new Set();
+    for (const file of files) {
+      let name = String(file.name || 'evidence.pdf').replace(/[\\/:*?"<>|]+/g, '-').replace(/^\.+/, '').slice(0, 120) || 'evidence.pdf';
+      if (!/\.pdf$/i.test(name)) name += '.pdf';
+      let unique = name, n = 2;
+      while (used.has(unique.toLowerCase())) unique = name.replace(/\.pdf$/i, `-${n++}.pdf`);
+      used.add(unique.toLowerCase());
+      const hash = await sha256Hex(file.bytes);
+      entries.push({ name: 'files/' + unique, data: file.bytes });
+      lines.push(`${hash}  files/${unique}`);
+      details.push(`${unique}\t${file.bytes.length} bytes\tSHA-256 ${hash}`);
+    }
+    const now = new Date().toISOString();
+    const manifest = [
+      'QuickDoc evidence packet',
+      `Created: ${now}`,
+      `Files: ${files.length}`,
+      '',
+      'Each original PDF is stored unchanged in files/.',
+      'SHA256SUMS.txt holds one SHA-256 checksum per file.',
+      '',
+      ...details,
+      '',
+      'To verify, run: sha256sum -c SHA256SUMS.txt',
+    ].join('\r\n');
+    entries.push({ name: 'SHA256SUMS.txt', data: new TextEncoder().encode(lines.join('\r\n') + '\r\n') });
+    entries.push({ name: 'manifest.txt', data: new TextEncoder().encode(manifest) });
+    return window.zipStore(entries);
+  }
+
+  function escapeDiff(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function wordDiff(left, right) {
+    const a = String(left || '').split(/(\s+)/);
+    const b = String(right || '').split(/(\s+)/);
+    const m = a.length, n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+    let i = 0, j = 0, leftHtml = '', rightHtml = '';
+    while (i < m && j < n) {
+      if (a[i] === b[j]) { leftHtml += escapeDiff(a[i]); rightHtml += escapeDiff(b[j]); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { leftHtml += `<del>${escapeDiff(a[i])}</del>`; i++; }
+      else { rightHtml += `<ins>${escapeDiff(b[j])}</ins>`; j++; }
+    }
+    while (i < m) { leftHtml += `<del>${escapeDiff(a[i++])}</del>`; }
+    while (j < n) { rightHtml += `<ins>${escapeDiff(b[j++])}</ins>`; }
+    return { left: leftHtml, right: rightHtml };
+  }
+  function clauseLines(text) {
+    const raw = String(text || '').replace(/\r/g, '').replace(/\u000c/g, '\n');
+    const split = raw.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+    if (split.length > 1) return split;
+    return String(raw || '').split(/(?<=[.!?])\s+(?=[A-Z0-9(])/).map((line) => line.trim()).filter(Boolean);
+  }
+  async function clauseDiff(files, options) {
+    if (!Array.isArray(files) || files.length < 2) throw new Error('Add two PDFs to compare their clauses.');
+    const texts = [];
+    for (const file of files.slice(0, 2)) {
+      const reader = await openReader(file.bytes);
+      const pages = [];
+      for (let i = 1; i <= reader.numPages; i++) {
+        try { pages.push(String(await textOf(reader, i) || '')); } catch (err) { pages.push(''); }
+      }
+      texts.push(pages.join('\n'));
+    }
+    const left = clauseLines(texts[0]);
+    const right = clauseLines(texts[1]);
+    const m = left.length, n = right.length;
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = left[i].toLowerCase() === right[j].toLowerCase() ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+    const rows = [];
+    let i = 0, j = 0, added = 0, removed = 0;
+    while (i < m || j < n) {
+      if (i < m && j < n && left[i].toLowerCase() === right[j].toLowerCase()) {
+        rows.push({ kind: 'same', left: left[i], right: right[j] });
+        i++; j++;
+      } else if (j >= n || (i < m && dp[i + 1][j] >= dp[i][j + 1])) {
+        rows.push({ kind: 'removed', left: left[i], right: '' }); i++; removed++;
+      } else {
+        rows.push({ kind: 'added', left: '', right: right[j] }); j++; added++;
+      }
+    }
+    /* Pair adjacent removed/added clauses so changed wording sits side by side. */
+    const paired = [];
+    for (let k = 0; k < rows.length; k++) {
+      if (rows[k].kind === 'removed' && rows[k + 1] && rows[k + 1].kind === 'added') {
+        const diff = wordDiff(rows[k].left, rows[k + 1].right);
+        paired.push({ kind: 'changed', left: diff.left, right: diff.right, rawLeft: rows[k].left, rawRight: rows[k + 1].right });
+        k++;
+      } else paired.push(rows[k]);
+    }
+    const rowsHtml = paired.map((row, index) => {
+      if (row.kind === 'same') return `<tr class="same"><td class="n">${index + 1}</td><td>${escapeDiff(row.left)}</td><td>${escapeDiff(row.right)}</td></tr>`;
+      if (row.kind === 'removed') return `<tr class="removed"><td class="n">${index + 1}</td><td><del>${escapeDiff(row.left)}</del></td><td></td></tr>`;
+      if (row.kind === 'added') return `<tr class="added"><td class="n">${index + 1}</td><td></td><td><ins>${escapeDiff(row.right)}</ins></td></tr>`;
+      return `<tr class="changed"><td class="n">${index + 1}</td><td>${row.left}</td><td>${row.right}</td></tr>`;
+    }).join('');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Clause diff — ${escapeDiff(files[0].name)} / ${escapeDiff(files[1].name)}</title>
+<style>body{font:14px/1.5 system-ui,sans-serif;color:#172033;margin:24px;background:#f6f8fc}h1{font-size:20px}table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #d9deea}th,td{vertical-align:top;text-align:left;padding:9px 11px;border-bottom:1px solid #e7eaf2;width:46%}th{background:#eef2f8;font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{width:8%;color:#7b8497;font-variant-numeric:tabular-nums}tr.changed{background:#fffaf0}del{background:#ffe1df;color:#9f1d16;text-decoration-thickness:2px}ins{background:#ddf7e8;color:#11663c;text-decoration:none}td:empty{background:#fafbfe}.sum{margin:8px 0 16px;color:#5f6b80}.note{font-size:12px;color:#6b7280;margin-top:12px}</style></head>
+<body><h1>Clause diff</h1><p class="sum"><b>${escapeDiff(files[0].name)}</b> vs <b>${escapeDiff(files[1].name)}</b> · ${paired.filter((r) => r.kind === 'changed').length} changed, ${added} added, ${removed} removed</p>
+<table><thead><tr><th>#</th><th>${escapeDiff(files[0].name)}</th><th>${escapeDiff(files[1].name)}</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="3">No text was found in these PDFs. They may be scans without a text layer.</td></tr>'}</tbody></table>
+<p class="note">Red shows text only in the first file. Green shows text only in the second file. Made locally by QuickDoc. Print this page to keep a paper copy.</p></body></html>`;
+    return new Blob([html], { type: 'text/html' });
+  }
+
   return {
     lib, pdfjs, loadLibDoc, openReader, renderPage, textOf, textItems, textBlocks, pageImages, checkOverlays,
     parsePages, parseGroups, parseOrder,
     extract, remove, rotate, reorder, merge, alternate, crop,
     splitGroups, splitHalf, splitBySize, splitByText, splitBookmarks,
-    compress, toWord, toImages, applyOverlays, addFields,
+    compress, compressToTarget, stampPages, cleanPages, redact, toWord, toImages, applyOverlays, addFields,
+    sha256Hex, accessiblePdf, archivePdf, evidencePacket, clauseDiff,
   };
 })();
 

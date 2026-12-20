@@ -691,7 +691,6 @@ const EmailSigUI = (function () {
 
           <section class="card es-card">
             <h2>Design</h2>
-            ${layoutCarousel()}
             <div class="grid2 es-style-grid">
               ${field('Font', 'font', { type: 'select', options: FONTS })}
               ${field('Text size', 'size', { type: 'number' })}
@@ -717,6 +716,9 @@ const EmailSigUI = (function () {
         </div>
 
         <aside class="es-side">
+          <div class="card es-designs-card">
+            ${layoutCarousel()}
+          </div>
           <div class="card es-preview-card">
             <div class="es-tabs" role="tablist" aria-label="Signature output">
               <button type="button" class="es-tab on" data-es-tab="preview" role="tab" aria-selected="true">Preview</button>

@@ -24,6 +24,22 @@ const PDFStudioUI = (function () {
       label: 'Compress', icon: 'layers', groups: ['most'],
       copy: 'Shrink a PDF for email or the web, without sending it anywhere.',
     },
+    targetcompress: {
+      label: 'Fit To Size', icon: 'download', groups: ['most', 'organise'],
+      copy: 'Enter an exact limit such as 2 MB or 500 KB. Pages shrink until the PDF fits.',
+    },
+    redact: {
+      label: 'Real Redactor', icon: 'shield', groups: ['most', 'edit'],
+      copy: 'Permanently black out numbers or words. Pages become flat images, so hidden text cannot be copied.',
+    },
+    cleanpages: {
+      label: 'Blank & Duplicate', icon: 'filter', groups: ['most', 'organise'],
+      copy: 'Find blank backsides and repeated pages, then remove them in one pass.',
+    },
+    stamp: {
+      label: 'Page Stamp', icon: 'stamp', groups: ['edit', 'organise'],
+      copy: 'Add Page X of Y footers, headers or a CONFIDENTIAL watermark to every page.',
+    },
     delete: {
       label: 'Delete Pages', icon: 'trash', groups: ['most'],
       copy: 'Remove the pages you do not need and keep the rest.',
@@ -92,6 +108,22 @@ const PDFStudioUI = (function () {
       label: 'Rotate', icon: 'swap', groups: ['organise'],
       copy: 'Turn pages or the whole document upright.',
     },
+    a11y: {
+      label: 'Accessible PDF', icon: 'shield', groups: ['secure', 'edit'],
+      copy: 'Add a clear title, document language, author and display settings for screen readers.',
+    },
+    pdfa: {
+      label: 'Archive PDF', icon: 'award', groups: ['secure'],
+      copy: 'Add archive metadata, an embedded colour profile and PDF/A-style XMP without a server.',
+    },
+    evidence: {
+      label: 'Evidence Packet', icon: 'fingerprint', groups: ['secure'], multi: true,
+      copy: 'Bundle PDFs with a SHA-256 checksum file and a manifest that proves what was collected.',
+    },
+    clausediff: {
+      label: 'Clause Diff', icon: 'search', groups: ['secure'], multi: true,
+      copy: 'Compare two PDFs clause by clause and download a colour-marked visual difference report.',
+    },
   };
 
   const GROUPS = [
@@ -101,6 +133,7 @@ const PDFStudioUI = (function () {
     ['edit', 'Edit & sign'],
     ['convert', 'Convert'],
     ['organise', 'Organise'],
+    ['secure', 'Access & archive'],
   ];
 
   const ui = {
@@ -221,6 +254,13 @@ const PDFStudioUI = (function () {
     if (tool === 'split-size') return { mb: '5' };
     if (tool === 'split-text') return { marker: '', mode: 'marker' };
     if (tool === 'toimages') return { format: 'jpeg', scale: '1.6' };
+    if (tool === 'targetcompress') return { kb: '2048' };
+    if (tool === 'redact') return { terms: '', dpi: '150' };
+    if (tool === 'stamp') return { text: 'CONFIDENTIAL', placement: 'center', pageNumber: 'yes', pages: '', size: '12', color: '#111111', opacity: '0.85' };
+    if (tool === 'cleanpages') return {};
+    if (tool === 'a11y') return { title: '', language: 'en', author: '', subject: '' };
+    if (tool === 'pdfa') return { title: '', language: 'en', author: '', subject: '' };
+    if (tool === 'evidence' || tool === 'clausediff') return {};
     return { pages: '', groups: '' };
   }
 
@@ -373,6 +413,43 @@ const PDFStudioUI = (function () {
             ${optField('Image quality', optSelect('quality', [['0.55', 'Lower'], ['0.72', 'Balanced'], ['0.85', 'High']]))}
           </div>
           <p class="hint">Strong mode rasterises the page, so text is no longer selectable. Light mode keeps text and only rebuilds the file structure.</p>`;
+      case 'targetcompress':
+        return optField('Target file size (KB)', optNum('kb', 20, 204800, 10), 'e.g. 2048 = 2 MB, 500 = 500 KB')
+          + '<p class="hint">Each try lowers image resolution and quality until the rebuilt PDF fits under your limit. Text becomes part of the page image, so it is no longer selectable.</p>';
+      case 'redact':
+        return optField('Words, numbers or codes to black out', `<textarea data-pd-opt="terms" rows="4" placeholder="e.g. 123456789012\nAccount 987654\n12-34-56">${esc(ui.options.terms || '')}</textarea>`, 'one per line or comma separated')
+          + optField('Image quality', optSelect('dpi', [['110', 'Smaller file'], ['150', 'Balanced'], ['200', 'Sharper print']]))
+          + '<p class="hint">Every page is rebuilt as a flat image with solid black boxes. Nothing under a box can be selected, copied or searched. Use the download as the final file.</p>';
+      case 'stamp':
+        return optField('Stamp text', optText('text', 'e.g. CONFIDENTIAL / SELF-ATTESTED'), 'leave blank for page numbers only')
+          + optField('Placement', optSelect('placement', [['center', 'Centre watermark (diagonal)'], ['bottom-left', 'Footer left'], ['bottom-center', 'Footer centre'], ['bottom-right', 'Footer right'], ['top-left', 'Header left'], ['top-center', 'Header centre'], ['top-right', 'Header right']]))
+          + `<div class="pd-opt-grid">
+              ${optField('Page numbers', optSelect('pageNumber', [['yes', 'Add “Page X of Y”'], ['no', 'No page numbers']]))}
+              ${optField('Pages', optText('pages', 'blank for every page'))}
+            </div>
+            <div class="pd-opt-grid">
+              ${optField('Text size (pt)', optNum('size', 6, 72, 1))}
+              ${optField('Colour', `<input type="color" data-pd-opt="color" value="${esc(ui.options.color || '#111111')}" />`)}
+              ${optField('Opacity', optSelect('opacity', [['0.4', 'Light'], ['0.65', 'Medium'], ['0.85', 'Strong']]))}
+            </div>`;
+      case 'cleanpages':
+        return '<p class="hint">The tool renders each page at low resolution and removes near-white pages and pages that repeat an earlier page. It stops with a message if nothing can be removed.</p>';
+      case 'a11y':
+        return optField('Document title', optText('title', 'e.g. Employment agreement — Asha Rao'))
+          + optField('Main language', optSelect('language', [['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['ar', 'Arabic'], ['zh', 'Chinese'], ['pt', 'Portuguese'], ['ja', 'Japanese']]))
+          + optField('Author', optText('author', 'e.g. your organisation or the person named'))
+          + optField('Short description', optText('subject', 'e.g. Signed copy for the visa file'))
+          + '<p class="hint">The file keeps its pages and text. The tool sets the title, language, author, subject, display-title preference and a marked-content flag. Scans without a text layer still need OCR in Scan & OCR for screen readers.</p>';
+      case 'pdfa':
+        return optField('Archive title', optText('title', 'e.g. Agreement archive copy'))
+          + optField('Main language', optSelect('language', [['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['ar', 'Arabic'], ['zh', 'Chinese']]))
+          + optField('Author', optText('author', 'e.g. your organisation'))
+          + optField('Description', optText('subject', 'e.g. Final copy, kept for the record'))
+          + '<p class="hint">The tool writes XMP metadata with PDF/A-2B identification and embeds a small RGB output intent. It also removes automatic open actions. Check unusual fonts or transparent artwork in a PDF/A validator before long-term storage.</p>';
+      case 'evidence':
+        return '<p class="hint">Add every PDF that belongs in the packet. The tool keeps each original unchanged, writes a SHA-256 checksum for each file and builds a manifest in one ZIP. Check the packet with <b>sha256sum -c SHA256SUMS.txt</b>.</p>';
+      case 'clausediff':
+        return '<p class="hint">Add the old PDF first and the new PDF second. The report puts clauses side by side, marks removed text in red and added text in green, then downloads as a printable HTML file.</p>';
       case 'toimages':
         return `<div class="pd-opt-grid">
           ${optField('Format', optSelect('format', [['jpeg', 'JPG'], ['png', 'PNG']]))}
@@ -391,7 +468,7 @@ const PDFStudioUI = (function () {
       <div class="pd-result-list">
         ${ui.results.map((result, index) => `
           <div class="pd-result-row">
-            <span class="pd-file-ico">${ic(result.ext === 'doc' ? 'doc' : result.ext === 'pdf' ? 'pdf' : 'image')}</span>
+            <span class="pd-file-ico">${ic(result.ext === 'pdf' ? 'pdf' : ['doc', 'html', 'txt', 'zip'].includes(result.ext) ? 'docs' : 'image')}</span>
             <span class="pd-file-copy"><b>${esc(result.name)}</b><small>${fmtBytes(result.blob.size)}</small></span>
             <button class="btn mini" type="button" data-pd-action="download" data-index="${index}">${ic('download')} Download</button>
           </div>`).join('')}
@@ -2159,10 +2236,26 @@ const PDFStudioUI = (function () {
           dpi: Number(options.dpi),
           quality: Number(options.quality),
         });
+      case 'targetcompress':
+        return E.compressToTarget(first.bytes, Number(options.kb) * 1024);
+      case 'redact':
+        return E.redact(first.bytes, options.terms, Number(options.dpi));
+      case 'stamp':
+        return E.stampPages(first.bytes, options);
+      case 'cleanpages':
+        return E.cleanPages(first.bytes);
       case 'toword':
         return E.toWord(first.bytes, baseName(first.name));
       case 'toimages':
         return E.toImages(first.bytes, { format: options.format, scale: Number(options.scale) });
+      case 'a11y':
+        return E.accessiblePdf(first.bytes, options);
+      case 'pdfa':
+        return E.archivePdf(first.bytes, options);
+      case 'evidence':
+        return E.evidencePacket(files, options);
+      case 'clausediff':
+        return E.clauseDiff(files, options);
       default:
         throw new Error('That tool is not available.');
     }
@@ -2173,14 +2266,18 @@ const PDFStudioUI = (function () {
     split: 'part', 'split-pages': 'part', 'split-half': 'halves', 'split-size': 'part',
     'split-text': 'section', 'split-bookmarks': 'chapter', toimages: 'image',
     crop: 'cropped', rotate: 'rotated', organize: 'organised', compress: 'compressed',
+    targetcompress: 'fitted', redact: 'redacted', stamp: 'stamped', cleanpages: 'cleaned',
+    a11y: 'accessible', pdfa: 'archive', evidence: 'evidence-packet', clausediff: 'clause-diff',
   };
 
   function toResults(output, first, toolId) {
     const base = baseName(first.name);
     const suffix = OUTPUT_SUFFIX[toolId] || 'processed';
     if (output instanceof Blob) {
-      const ext = output.type === 'application/msword' ? 'doc' : 'pdf';
-      return [{ name: `${base}.${ext}`, blob: output, ext }];
+      const type = String(output.type || '');
+      const ext = /zip/.test(type) ? 'zip' : /html/.test(type) ? 'html' : /text\/plain/.test(type) ? 'txt' : type === 'application/msword' ? 'doc' : 'pdf';
+      const name = ext === 'pdf' && ['evidence', 'clausediff'].includes(toolId) ? `${base}-${suffix}.pdf` : `${base}-${suffix}.${ext}`;
+      return [{ name, blob: output, ext }];
     }
     if (output instanceof Uint8Array) {
       return [{ name: `${base}-${suffix}.pdf`, blob: new Blob([output], { type: 'application/pdf' }), ext: 'pdf' }];

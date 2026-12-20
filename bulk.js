@@ -453,6 +453,13 @@
           if (!doc) return;
         }
         doc.type = type;
+        if (type === 'payslip' || (typeof typeInfo(type).layout === 'string' && typeInfo(type).layout === 'payslip')) {
+          doc.period = doc.period || (typeof currentKey === 'function' ? currentKey() : recordDate.slice(0, 7));
+          const dim = typeof daysInMonth === 'function' ? daysInMonth(doc.period) : 30;
+          doc.days = { inMonth: dim, paid: dim, worked: dim, lop: 0, ...(doc.days || {}) };
+          if (!Array.isArray(doc.earnings)) doc.earnings = typeof DEFAULT_EARNINGS === 'function' ? DEFAULT_EARNINGS() : [];
+          if (!Array.isArray(doc.deductions)) doc.deductions = typeof DEFAULT_DEDUCTIONS === 'function' ? DEFAULT_DEDUCTIONS() : [];
+        }
         doc.employeeId = '';
         doc.employeeData = { ...(doc.employeeData || {}), ...person };
         if (person.doj) doc.employeeData.doj = parseDateValue(person.doj) || person.doj;
@@ -737,6 +744,669 @@
     return next;
   }
 
+  /* ---------------- Bulk Studio v2 engine (Files -> CSV, Transforms, Sequences, Drift, Print Sheets) ---------------- */
+
+  const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+
+  const STUDIO_SYNONYMS = {
+    'p:name': ['name', 'full name', 'fullname', 'candidate', 'candidate name', 'student', 'student name', 'employee', 'employee name', 'recipient', 'recipient name', 'person', 'staff name', 'participant'],
+    'p:code': ['code', 'id', 'emp id', 'employee id', 'cert no', 'certificate no', 'certificate number', 'serial', 'serial no', 'roll no', 'roll number', 'reg no', 'registration no', 'badge id', 'member id'],
+    'p:email': ['email', 'e mail', 'email address', 'mail', 'work email', 'personal email'],
+    'p:phone': ['phone', 'mobile', 'tel', 'telephone', 'contact', 'contact number', 'phone number'],
+    'p:department': ['department', 'dept', 'team', 'division', 'unit', 'course', 'program', 'branch', 'stream'],
+    'p:designation': ['designation', 'role', 'title', 'job title', 'position', 'grade', 'rank', 'award', 'achievement'],
+    'p:doj': ['doj', 'joining date', 'join date', 'start date', 'date of joining', 'hired on', 'effective date'],
+    'r:date': ['date', 'issue date', 'issued on', 'completion date', 'completed on', 'certificate date', 'doc date'],
+    'r:refNo': ['ref', 'ref no', 'reference', 'reference no', 'document no', 'slip no', 'serial', 'certificate no'],
+    'r:place': ['place', 'city', 'location', 'branch', 'campus', 'office'],
+    'r:subject': ['subject', 'title', 'heading', 'memo title'],
+    'f:amount': ['amount', 'amt', 'total', 'salary', 'ctc', 'stipend', 'fee', 'fees', 'gross', 'pay', 'invoice total', 'grand total'],
+  };
+
+  function normHeader(raw) {
+    return String(raw || '')
+      .replace(/^\{\{|\}\}$/g, '')
+      .replace(/^\{|\}$/g, '')
+      .replace(/^[pfr]:/i, '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
+  function decodeBytesAuto(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (u8.length >= 3 && u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) {
+      return { text: new TextDecoder('utf-8').decode(u8.subarray(3)), encoding: 'utf-8-bom' };
+    }
+    if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) {
+      return { text: new TextDecoder('utf-16le').decode(u8.subarray(2)), encoding: 'utf-16le' };
+    }
+    if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) {
+      return { text: new TextDecoder('utf-16be').decode(u8.subarray(2)), encoding: 'utf-16be' };
+    }
+    try {
+      return { text: new TextDecoder('utf-8', { fatal: true }).decode(u8), encoding: 'utf-8' };
+    } catch (err) {
+      return { text: new TextDecoder('windows-1252').decode(u8), encoding: 'windows-1252' };
+    }
+  }
+
+  function countSep(line, sep) {
+    let inQuotes = false;
+    let count = 0;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') i++;
+        else inQuotes = !inQuotes;
+      } else if (!inQuotes && ch === sep) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  function detectDelimiter(sample) {
+    const lines = String(sample || '').replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim()).slice(0, 12);
+    if (!lines.length) return ',';
+    const seps = [',', ';', '\t', '|'];
+    let best = ',';
+    let bestScore = -1;
+    seps.forEach((sep) => {
+      const counts = lines.map((l) => countSep(l, sep));
+      if (!counts.some((c) => c > 0)) return;
+      const avg = counts.reduce((a, b) => a + b, 0) / counts.length;
+      const variance = counts.reduce((a, b) => a + Math.abs(b - avg), 0);
+      const score = avg * 10 - variance;
+      if (score > bestScore) { bestScore = score; best = sep; }
+    });
+    return best;
+  }
+
+  function parseDelimitedAuto(text, forcedDelim) {
+    const delimiter = forcedDelim || detectDelimiter(text);
+    const src = String(text || '').replace(/\uFEFF/g, '');
+    const matrix = [];
+    let row = [];
+    let cell = '';
+    let inQuotes = false;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (src[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else cell += ch;
+        continue;
+      }
+      if (ch === '"') inQuotes = true;
+      else if (ch === delimiter) { row.push(cell); cell = ''; }
+      else if (ch === '\r') { if (src[i + 1] === '\n') i++; row.push(cell); matrix.push(row); row = []; cell = ''; }
+      else if (ch === '\n') { row.push(cell); matrix.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    if (cell.length || row.length) { row.push(cell); matrix.push(row); }
+    const nonEmpty = matrix.filter((r) => r.some((v) => String(v || '').trim() !== ''));
+    if (!nonEmpty.length) return { headers: [], rows: [], delimiter, raggedRowIndices: [] };
+    const headers = nonEmpty[0].map((h, i) => String(h || '').trim() || ('Column ' + (i + 1)));
+    const raggedRowIndices = [];
+    const rows = nonEmpty.slice(1).map((r, idx) => {
+      if (r.length !== headers.length) raggedRowIndices.push(idx);
+      const out = headers.map((_, c) => (r[c] == null ? '' : String(r[c]).trim()));
+      for (let extra = headers.length; extra < r.length; extra++) out.push(String(r[extra] || '').trim());
+      return out;
+    });
+    return { headers, rows, delimiter, raggedRowIndices };
+  }
+
+  function parseJsonRecords(text) {
+    const data = JSON.parse(text);
+    const list = Array.isArray(data) ? data : (Array.isArray(data && data.records) ? data.records : []);
+    if (!list.length) return { headers: [], rows: [], delimiter: 'json', encoding: 'utf-8', raggedRowIndices: [] };
+    const hSet = new Set();
+    list.forEach((item) => {
+      if (item && typeof item === 'object') Object.keys(item).forEach((k) => hSet.add(k));
+    });
+    const headers = Array.from(hSet);
+    const rows = list.map((item) => headers.map((h) => (item && item[h] != null ? String(item[h]) : '')));
+    return { headers, rows, delimiter: 'json', encoding: 'utf-8', raggedRowIndices: [] };
+  }
+
+  async function parseRecordsInput(fileOrText, nameHint) {
+    if (typeof fileOrText === 'string') {
+      const trimmed = fileOrText.trim();
+      if (!trimmed) return { name: nameHint || 'pasted.csv', headers: [], rows: [], delimiter: ',', encoding: 'utf-8', raggedRowIndices: [] };
+      if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+        const res = parseJsonRecords(trimmed);
+        return { name: nameHint || 'pasted.json', ...res };
+      }
+      const res = parseDelimitedAuto(trimmed);
+      return { name: nameHint || 'pasted.csv', encoding: 'utf-8', ...res };
+    }
+    const file = fileOrText;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (ext === 'xlsx' || ext === 'xls' || ext === 'ods') {
+      const tbl = await readFile(file);
+      return { name: tbl.name, headers: tbl.headers, rows: tbl.rows, delimiter: ',', encoding: 'utf-8', raggedRowIndices: [] };
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const decoded = decodeBytesAuto(bytes);
+    if (ext === 'json' || decoded.text.trim().startsWith('[')) {
+      const res = parseJsonRecords(decoded.text);
+      return { name: file.name, ...res, encoding: decoded.encoding };
+    }
+    const res = parseDelimitedAuto(decoded.text);
+    return { name: file.name, encoding: decoded.encoding, ...res };
+  }
+
+  function escapeCsvCell(val, delimiter, neutralizeFormulas) {
+    let s = String(val == null ? '' : val);
+    if (neutralizeFormulas && /^[=+\-@]/.test(s)) s = "'" + s;
+    if (s.includes('"') || s.includes('\n') || s.includes('\r') || s.includes(delimiter)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  function buildCsv(headers, rows, opts) {
+    const o = { delimiter: ',', includeBom: true, neutralizeFormulas: true, ...(opts || {}) };
+    const head = headers.map((h) => escapeCsvCell(h, o.delimiter, false)).join(o.delimiter);
+    const body = rows.map((r) => headers.map((_, idx) => escapeCsvCell(r[idx] == null ? '' : r[idx], o.delimiter, o.neutralizeFormulas)).join(o.delimiter));
+    const joined = [head, ...body].join('\r\n');
+    return (o.includeBom ? '\uFEFF' : '') + joined;
+  }
+
+  function applyTransform(raw, rule) {
+    let val = String(raw == null ? '' : raw);
+    if (!rule || rule.kind === 'none') return val;
+    if (!val.trim() && rule.fallbackValue) return rule.fallbackValue;
+    switch (rule.kind) {
+      case 'trim': val = val.replace(/\s+/g, ' ').trim(); break;
+      case 'uppercase': val = val.trim().toUpperCase(); break;
+      case 'lowercase': val = val.trim().toLowerCase(); break;
+      case 'titlecase': val = val.trim().replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()); break;
+      case 'date_iso': val = parseDateValue(val) || val.trim(); break;
+      case 'currency': {
+        const cleaned = val.replace(/[^0-9.-]/g, '');
+        const num = Number(cleaned);
+        val = cleaned !== '' && Number.isFinite(num) ? num.toFixed(2) : val.trim();
+        break;
+      }
+      case 'regex':
+        if (rule.pattern) {
+          try {
+            const m = val.match(new RegExp(rule.pattern));
+            if (m) val = m[1] != null ? m[1] : m[0];
+          } catch (err) { /* keep original on invalid regex */ }
+        }
+        break;
+      case 'fallback':
+        if (!val.trim() && rule.fallbackValue) val = rule.fallbackValue;
+        break;
+    }
+    if (!val.trim() && rule.fallbackValue) return rule.fallbackValue;
+    return val;
+  }
+
+  function autoMapWithConfidence(headers, targets, existingOverrides) {
+    const overrides = existingOverrides || {};
+    const used = new Set(Object.values(overrides).filter((h) => h && headers.includes(h)));
+    return targets.map((t) => {
+      const targetId = t.id || t.key;
+      if (overrides[targetId] && headers.includes(overrides[targetId])) {
+        return { targetId, label: t.label, required: !!t.required, sourceColumn: overrides[targetId], confidence: 'High', score: 1, reason: 'Manual override', transform: { kind: 'trim' } };
+      }
+      const nKey = normHeader(targetId);
+      const nLabel = normHeader(t.label);
+      const syns = STUDIO_SYNONYMS[targetId] || STUDIO_SYNONYMS['p:' + nKey] || STUDIO_SYNONYMS['f:' + nKey] || STUDIO_SYNONYMS['r:' + nKey] || [];
+      let bestH = '';
+      let bestScore = 0;
+      let reason = 'Unmapped';
+      headers.forEach((h) => {
+        if (used.has(h)) return;
+        const nH = normHeader(h);
+        if (!nH) return;
+        let score = 0;
+        let r = '';
+        if (nH === nKey || nH === nLabel) { score = 1; r = 'Exact match'; }
+        else if (syns.includes(nH)) { score = 0.92; r = 'Synonym match'; }
+        else if (syns.some((s) => nH.includes(s) || s.includes(nH))) { score = 0.72; r = 'Partial synonym'; }
+        else {
+          const kToks = nKey.split(' ').filter(Boolean);
+          const hToks = nH.split(' ').filter(Boolean);
+          const overlap = hToks.filter((x) => kToks.includes(x) || nLabel.includes(x)).length;
+          if (overlap) { score = Math.min(0.8, 0.48 + (overlap / Math.max(hToks.length, 1)) * 0.3); r = 'Token overlap'; }
+        }
+        if (score > bestScore) { bestScore = score; bestH = h; reason = r; }
+      });
+      if (bestScore >= 0.45 && bestH) {
+        used.add(bestH);
+        return {
+          targetId,
+          label: t.label,
+          required: !!t.required,
+          sourceColumn: bestH,
+          confidence: bestScore >= 0.85 ? 'High' : 'Review',
+          score: bestScore,
+          reason,
+          transform: { kind: nKey.includes('date') || nKey === 'doj' ? 'date_iso' : (nKey.includes('amount') || nKey === 'amt' || nKey === 'total' ? 'currency' : 'trim') },
+        };
+      }
+      return { targetId, label: t.label, required: !!t.required, sourceColumn: '', confidence: 'Unmapped', score: 0, reason: 'Unmapped', transform: { kind: 'trim' } };
+    });
+  }
+
+  function generateSequenceIds(rows, headers, rule) {
+    if (!rule || !rule.enabled) {
+      return { ids: rows.map(() => ''), dryRun: { enabled: false, firstId: '', lastId: '', totalGenerated: 0, nextResumeNumber: (rule && rule.startNumber) || 1, collisions: [], overflowError: '' } };
+    }
+    const startBase = rule.resumeFrom != null && Number.isFinite(Number(rule.resumeFrom))
+      ? Math.max(0, Math.floor(Number(rule.resumeFrom)))
+      : Math.max(0, Math.floor(Number(rule.startNumber) || 1));
+    const step = Math.max(1, Math.floor(Number(rule.step) || 1));
+    const pad = Math.max(0, Math.min(12, Math.floor(Number(rule.zeroPad) || 0)));
+    const groupIdx = rule.groupByHeader ? headers.indexOf(rule.groupByHeader) : -1;
+    const existingSet = new Set((rule.existingIds || []).map((x) => String(x || '').trim()).filter(Boolean));
+    const seen = new Set();
+    const collisions = [];
+    const groupCounters = new Map();
+    let globalCounter = startBase;
+    let overflowError = '';
+
+    const ids = rows.map((row, rowIndex) => {
+      const hasContent = row.some((c) => String(c || '').trim() !== '');
+      if (rule.scope === 'skip_blank' && !hasContent) return '';
+      let num;
+      if (rule.scope === 'group_by' && groupIdx >= 0) {
+        const gKey = String(row[groupIdx] || 'DEFAULT').trim() || 'DEFAULT';
+        num = groupCounters.has(gKey) ? groupCounters.get(gKey) : startBase;
+        if (num + step > Number.MAX_SAFE_INTEGER) { overflowError = 'Counter overflow at row ' + (rowIndex + 1); return ''; }
+        groupCounters.set(gKey, num + step);
+      } else {
+        num = globalCounter;
+        if (num + step > Number.MAX_SAFE_INTEGER) { overflowError = 'Counter overflow at row ' + (rowIndex + 1); return ''; }
+        globalCounter += step;
+      }
+      const digits = pad > 0 ? String(num).padStart(pad, '0') : String(num);
+      const id = String(rule.prefix || '') + digits + String(rule.suffix || '');
+      if (existingSet.has(id) || seen.has(id)) {
+        collisions.push({ rowIndex, id, reason: existingSet.has(id) ? 'Matches existing record ID' : 'Duplicate ID in batch' });
+      }
+      seen.add(id);
+      return id;
+    });
+    const nonEmpty = ids.filter(Boolean);
+    return {
+      ids,
+      dryRun: {
+        enabled: true,
+        firstId: nonEmpty[0] || '',
+        lastId: nonEmpty[nonEmpty.length - 1] || '',
+        totalGenerated: nonEmpty.length,
+        nextResumeNumber: globalCounter,
+        collisions,
+        overflowError,
+      },
+    };
+  }
+
+  function extractTokens(templateText) {
+    const out = new Set();
+    const re = /\{\{?\s*([a-zA-Z0-9_.:-]+)\s*\}\}?/g;
+    let m;
+    while ((m = re.exec(String(templateText || '')))) out.add(m[1]);
+    return Array.from(out);
+  }
+
+  function inspectBatchQuality(rows, headers, mappingList, templateTokens, raggedRowIndices, sequenceRule) {
+    const issues = [];
+    const usedCols = new Set(mappingList.filter((m) => m.sourceColumn).map((m) => m.sourceColumn));
+    const mappedKeys = new Set(mappingList.filter((m) => m.sourceColumn).map((m) => m.targetId.replace(/^[pfr]:/, '')));
+    if (sequenceRule && sequenceRule.enabled && sequenceRule.targetField) {
+      mappedKeys.add(sequenceRule.targetField.replace(/^[pfr]:/, ''));
+    }
+    const unusedTokens = (templateTokens || []).filter((tok) => !mappedKeys.has(tok) && !mappedKeys.has(tok.replace(/^[pfr]:/, '')));
+    const unmappedColumns = (headers || []).filter((h) => !usedCols.has(h));
+
+    (raggedRowIndices || []).forEach((idx) => {
+      issues.push({ rowIndex: idx, severity: 'warning', code: 'RAGGED_ROW', message: 'Row ' + (idx + 1) + ' column count differs from header.' });
+    });
+    if (unusedTokens.length || unmappedColumns.length) {
+      issues.push({
+        rowIndex: -1,
+        severity: 'warning',
+        code: 'TEMPLATE_DRIFT',
+        message: 'Template drift: ' + unusedTokens.length + ' unused token(s), ' + unmappedColumns.length + ' unmapped column(s).',
+      });
+    }
+
+    const seq = generateSequenceIds(rows, headers, sequenceRule);
+    if (seq.dryRun.overflowError) issues.push({ rowIndex: -1, severity: 'error', code: 'SEQUENCE_OVERFLOW', message: seq.dryRun.overflowError });
+    seq.dryRun.collisions.forEach((c) => {
+      issues.push({ rowIndex: c.rowIndex, severity: 'error', code: 'SEQUENCE_COLLISION', message: 'Row ' + (c.rowIndex + 1) + ': colliding ID "' + c.id + '" (' + c.reason + ').' });
+    });
+
+    const seenKeys = new Map();
+    const nonLatinScript = /[\u0900-\u097F\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0600-\u06FF]/;
+    let hasNonLatin = false;
+
+    rows.forEach((r, rowIndex) => {
+      mappingList.forEach((m) => {
+        if (!m.sourceColumn) return;
+        const cIdx = headers.indexOf(m.sourceColumn);
+        const val = applyTransform(cIdx >= 0 ? r[cIdx] : '', m.transform);
+        if (nonLatinScript.test(val)) hasNonLatin = true;
+        if (m.required && !val.trim()) {
+          issues.push({ rowIndex, severity: 'error', code: 'MISSING_REQUIRED', message: 'Row ' + (rowIndex + 1) + ': missing "' + m.label + '".' });
+        }
+        const limit = /name/i.test(m.targetId) ? 44 : 110;
+        if (val.length > limit) {
+          issues.push({ rowIndex, severity: 'warning', code: 'TEXT_OVERFLOW', message: 'Row ' + (rowIndex + 1) + ': "' + m.label + '" (' + val.length + ' chars) may wrap/clip.' });
+        }
+        if (/email|code|ref/i.test(m.targetId) && val.trim()) {
+          const sig = m.targetId + ':' + val.trim().toLowerCase();
+          if (seenKeys.has(sig)) {
+            issues.push({ rowIndex, severity: 'warning', code: 'DUPLICATE_KEY', message: 'Row ' + (rowIndex + 1) + ': duplicate ' + m.label + ' "' + val + '".' });
+          } else seenKeys.set(sig, rowIndex);
+        }
+      });
+    });
+
+    return {
+      issues,
+      drift: { unusedTokens, unmappedColumns },
+      dryRun: seq.dryRun,
+      ids: seq.ids,
+      hasNonLatin,
+    };
+  }
+
+  function computeLayoutFingerprint(rawText) {
+    const skel = String(rawText || '')
+      .split(/\r?\n/)
+      .slice(0, 18)
+      .map((l) => l.replace(/[0-9]+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 32))
+      .filter(Boolean)
+      .join('|');
+    let hash = 2166136261;
+    for (let i = 0; i < skel.length; i++) {
+      hash ^= skel.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return 'TPL-' + (hash >>> 0).toString(16).toUpperCase().padStart(6, '0');
+  }
+
+  function extractStructuredFields(rawText, fileName) {
+    const text = String(rawText || '').replace(/\r\n?/g, '\n');
+    const fields = { file_name: fileName || '' };
+    text.split('\n').forEach((line) => {
+      const m = line.match(/^\s*([A-Za-z][A-Za-z0-9\s/._-]{1,36}?)\s*[:\-–]\s+(.+?)\s*$/);
+      if (!m) return;
+      const k = normHeader(m[1]).replace(/\s+/g, '_');
+      const v = m[2].trim();
+      if (k && v && !fields[k]) fields[k] = v;
+    });
+    if (!fields.email) {
+      const em = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+      if (em) fields.email = em[0];
+    }
+    if (!fields.phone) {
+      const ph = text.match(/(?:\+?\d{1,3}[\s.-]?)?\(?\d{3,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}/);
+      if (ph && ph[0].replace(/\D/g, '').length >= 9) fields.phone = ph[0].trim();
+    }
+    if (!fields.date) {
+      const dt = text.match(/\b(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/);
+      if (dt) fields.date = parseDateValue(dt[1]) || dt[1];
+    }
+    if (!fields.amount) {
+      const amt = text.match(/(?:total|amount|salary|net\s*pay|grand\s*total|₹|\$|€|£)\s*[:\-]?\s*([₹$€£]?\s*[\d,]+(?:\.\d{1,2})?)/i);
+      if (amt) fields.amount = amt[1].trim();
+    }
+    if (!fields.id && !fields.certificate_no) {
+      const cid = text.match(/(?:cert(?:ificate)?\s*(?:no|number|#)|id|roll\s*no|ref(?:erence)?)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\/\-_]{2,24})/i);
+      if (cid) fields.id = cid[1].trim();
+    }
+    return { fingerprint: computeLayoutFingerprint(text), fields };
+  }
+
+  /** Mine recurring labels & pattern columns across all added files and normalize values. */
+  function discoverBatchSchema(fileItems) {
+    const done = (fileItems || []).filter((f) => f && f.status === 'done');
+    const freq = new Map();
+    const skip = new Set(['file_name', 'layout_group']);
+
+    done.forEach((f) => {
+      // Also mine loose "Label Value" lines where OCR dropped the colon if that label exists in another file
+      Object.keys(f.fields || {}).forEach((k) => {
+        if (!skip.has(k) && String(f.fields[k] || '').trim()) {
+          freq.set(k, (freq.get(k) || 0) + 1);
+        }
+      });
+    });
+
+    // If a label was found in >=1 files, try fuzzy-line fallback in remaining files missing that field
+    const discoveredCols = Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([k]) => k)
+      .slice(0, 14);
+
+    discoveredCols.forEach((col) => {
+      const labelWords = col.replace(/_/g, '\\s+');
+      const re = new RegExp('^\\s*' + labelWords + '\\s*(?:[:\\-–#]|\\s{2,})\\s*(.+?)\\s*$', 'im');
+      done.forEach((f) => {
+        if (f.fields[col]) return;
+        const m = String(f.rawText || '').match(re);
+        if (m && m[1]) f.fields[col] = m[1].trim();
+      });
+    });
+
+    return {
+      columns: ['file_name', 'layout_group'].concat(discoveredCols),
+      patternColumns: discoveredCols,
+    };
+  }
+
+  async function extractDocxText(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const view = new DataView(buffer);
+    let eocd = -1;
+    for (let i = Math.max(0, bytes.length - 65557); i <= bytes.length - 22; i++) {
+      if (view.getUint32(i, true) === 0x06054b50) eocd = i;
+    }
+    if (eocd < 0) throw new Error('Invalid DOCX container.');
+    const cdOffset = view.getUint32(eocd + 16, true);
+    const total = view.getUint16(eocd + 10, true);
+    let cursor = cdOffset;
+    const dec = new TextDecoder();
+    for (let n = 0; n < total && cursor + 46 <= bytes.length; n++) {
+      if (view.getUint32(cursor, true) !== 0x02014b50) break;
+      const compMethod = view.getUint16(cursor + 10, true);
+      const compSize = view.getUint32(cursor + 20, true);
+      const nameLen = view.getUint16(cursor + 28, true);
+      const extraLen = view.getUint16(cursor + 30, true);
+      const commentLen = view.getUint16(cursor + 32, true);
+      const localOffset = view.getUint32(cursor + 42, true);
+      const fname = dec.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
+      cursor += 46 + nameLen + extraLen + commentLen;
+      if (fname !== 'word/document.xml') continue;
+      const lName = view.getUint16(localOffset + 26, true);
+      const lExtra = view.getUint16(localOffset + 28, true);
+      const start = localOffset + 30 + lName + lExtra;
+      const compressed = bytes.subarray(start, start + compSize);
+      let xmlBytes;
+      if (compMethod === 0) xmlBytes = compressed;
+      else if (compMethod === 8 && typeof DecompressionStream !== 'undefined') {
+        const ds = new DecompressionStream('deflate-raw');
+        const writer = ds.writable.getWriter();
+        writer.write(compressed);
+        writer.close();
+        xmlBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+      } else throw new Error('Unsupported DOCX compression.');
+      return dec.decode(xmlBytes).replace(/<w:p\b[^>]*>/g, '\n').replace(/<w:tab\/>/g, '\t').replace(/<[^>]+>/g, '').replace(/\n{2,}/g, '\n').trim();
+    }
+    return '';
+  }
+
+  async function ensureTesseract() {
+    if (window.Tesseract) return window.Tesseract;
+    await loadScriptOnce(TESSERACT_URL);
+    if (!window.Tesseract) throw new Error('OCR engine could not start.');
+    return window.Tesseract;
+  }
+
+  async function ocrImageOrCanvas(source, lang) {
+    const T = await ensureTesseract();
+    const worker = await T.createWorker(lang || 'eng', 1);
+    try {
+      const res = await worker.recognize(source);
+      return ((res && res.data && res.data.text) || '').replace(/\u000c/g, '').trim();
+    } finally {
+      try { await worker.terminate(); } catch (err) { /* ignore */ }
+    }
+  }
+
+  async function extractFileToRecord(file, opts) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const password = opts && opts.password;
+    const lang = (opts && opts.ocrLang) || 'eng';
+    let rawText = '';
+    let ocrUsed = false;
+    let pageCount = 1;
+
+    if (ext === 'docx') {
+      rawText = await extractDocxText(await file.arrayBuffer());
+    } else if (ext === 'pdf') {
+      const engine = window.PDFStudioEngine;
+      if (!engine) throw new Error('PDF engine unavailable.');
+      const pdfjs = await engine.pdfjs();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let reader;
+      try {
+        reader = await pdfjs.getDocument({ data: bytes, password: password || undefined }).promise;
+      } catch (err) {
+        if (err && (err.name === 'PasswordException' || err.code === 1 || err.code === 2)) {
+          const pwErr = new Error('Password required for ' + file.name);
+          pwErr.code = 'PASSWORD_REQUIRED';
+          throw pwErr;
+        }
+        throw err;
+      }
+      pageCount = reader.numPages || 1;
+      const chunks = [];
+      for (let p = 1; p <= Math.min(pageCount, 8); p++) {
+        let txt = '';
+        try { txt = String(await engine.textOf(reader, p) || '').trim(); } catch (err) { txt = ''; }
+        if (!txt && opts && opts.allowOcr !== false) {
+          try {
+            const { canvas } = await engine.renderPage(reader, p, 1.5);
+            txt = await ocrImageOrCanvas(canvas, lang);
+            ocrUsed = true;
+            canvas.width = 0; canvas.height = 0;
+          } catch (err) { /* page unreadable */ }
+        }
+        if (txt) chunks.push(txt);
+      }
+      rawText = chunks.join('\n\n');
+    } else if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+      const url = URL.createObjectURL(file);
+      try {
+        rawText = await ocrImageOrCanvas(url, lang);
+        ocrUsed = true;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } else {
+      const decoded = decodeBytesAuto(new Uint8Array(await file.arrayBuffer()));
+      rawText = decoded.text;
+    }
+
+    const { fingerprint, fields } = extractStructuredFields(rawText, file.name);
+    return { rawText, ocrUsed, pageCount, fingerprint, fields };
+  }
+
+  function escapeHtmlText(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  async function renderCustomTemplateToCanvas(htmlTemplate, values, scale) {
+    const filled = String(htmlTemplate || '').replace(/\{\{?\s*([a-zA-Z0-9_.:-]+)\s*\}\}?/g, (_, k) => {
+      const v = values[k] != null ? values[k] : (values[k.replace(/^[pfr]:/, '')] || '');
+      return escapeHtmlText(v);
+    });
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;min-height:1123px;padding:42px;background:#ffffff;color:#111827;font-family:"Noto Sans","Noto Sans Devanagari","Noto Sans CJK SC","Noto Sans Arabic",system-ui,sans-serif;box-sizing:border-box;overflow-wrap:anywhere;';
+    host.innerHTML = filled;
+    document.body.appendChild(host);
+    try {
+      await ensurePdfLibs();
+      return await window.html2canvas(host, { scale: scale || 1.6, backgroundColor: '#ffffff', useCORS: true });
+    } finally {
+      host.remove();
+    }
+  }
+
+  async function printSheetsPdf(items, options, onProgress) {
+    await ensurePdfLibs();
+    const { jsPDF } = window.jspdf;
+    const opts = options || {};
+    const layout = opts.layout === '4up' ? 4 : opts.layout === '2up' ? 2 : 1;
+    const cols = layout === 4 ? 2 : 1;
+    const rowsPerPage = layout === 1 ? 1 : 2;
+    const sheet = PAPERS.a4;
+    const pdf = new jsPDF({ unit: 'mm', format: sheet.mm, orientation: 'p', compress: true });
+    const margin = layout === 1 ? 0 : 8;
+    const gap = layout === 1 ? 0 : 5;
+    const cellW = (sheet.mm[0] - margin * 2 - gap * (cols - 1)) / cols;
+    const cellH = (sheet.mm[1] - margin * 2 - gap * (rowsPerPage - 1)) / rowsPerPage;
+
+    for (let i = 0; i < items.length; i++) {
+      if (opts.shouldCancel && opts.shouldCancel()) throw new Error('CANCELLED');
+      while (opts.shouldPause && opts.shouldPause()) {
+        if (opts.shouldCancel && opts.shouldCancel()) throw new Error('CANCELLED');
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      if (i > 0 && i % layout === 0) pdf.addPage(sheet.mm, 'p');
+      const slot = i % layout;
+      const col = slot % cols;
+      const row = Math.floor(slot / cols);
+      const x = margin + col * (cellW + gap);
+      const y = margin + row * (cellH + gap);
+
+      const item = items[i];
+      let canvas;
+      if (item.customHtml) {
+        canvas = await renderCustomTemplateToCanvas(item.customHtml, item.flatValues || {}, 1.6);
+      } else {
+        const res = await rasterisePages(item.doc, 'a4', layout === 1 ? 2 : 1.35);
+        canvas = res.canvases[0];
+      }
+      if (canvas) {
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', x, y, cellW, cellH, undefined, 'FAST');
+        canvas.width = 0; canvas.height = 0;
+      }
+      if (layout > 1) {
+        pdf.setDrawColor(200, 205, 215);
+        pdf.setLineDashPattern([1, 1], 0);
+        pdf.rect(x, y, cellW, cellH);
+        pdf.setLineDashPattern([], 0);
+      }
+      if (onProgress) onProgress(i + 1, items.length, item.filename);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    return pdf.output('blob');
+  }
+
+  function buildManifestCsv(entries) {
+    const headers = ['index', 'record_key', 'output_name', 'sequence_id', 'status', 'message'];
+    const rows = (entries || []).map((e) => [String((e.index || 0) + 1), e.recordKey || '', e.outputName || '', e.sequenceId || '', e.status || 'ok', e.message || '']);
+    return buildCsv(headers, rows, { delimiter: ',', includeBom: true, neutralizeFormulas: true });
+  }
+
+  function buildErrorsJson(errors) {
+    return JSON.stringify({ generatedAt: new Date().toISOString(), errorCount: (errors || []).length, errors: errors || [] }, null, 2);
+  }
+
   window.QDBulk = {
     XLSX_URL,
     MAX_SAVE,
@@ -767,5 +1437,26 @@
     removeHistory,
     fileToken,
     norm,
+    /* Bulk Studio v2 extensions */
+    decodeBytesAuto,
+    detectDelimiter,
+    parseDelimitedAuto,
+    parseJsonRecords,
+    parseRecordsInput,
+    buildCsv,
+    applyTransform,
+    autoMapWithConfidence,
+    generateSequenceIds,
+    extractTokens,
+    inspectBatchQuality,
+    extractStructuredFields,
+    discoverBatchSchema,
+    computeLayoutFingerprint,
+    extractDocxText,
+    extractFileToRecord,
+    renderCustomTemplateToCanvas,
+    printSheetsPdf,
+    buildManifestCsv,
+    buildErrorsJson,
   };
 })();

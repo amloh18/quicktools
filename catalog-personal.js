@@ -608,6 +608,42 @@ I am available from {{availability}} and would welcome the chance to discuss how
   },
 
   {
+    id: 'resume', label: 'Resume / CV', group: 'personal', layout: 'memo', icon: 'briefcase', prefix: 'RES',
+    desc: 'A structured professional resume with summary, work history, education and key skills.',
+    subject: 'Curriculum Vitae',
+    fieldsTable: true,
+    fields: [
+      ['headline', 'Target role / headline', 'text', 'Senior Product Designer'],
+      ['email', 'Email address', 'text', ''],
+      ['phone', 'Phone number', 'text', ''],
+      ['location', 'City & country', 'text', ''],
+      ['portfolioLink', 'Portfolio / LinkedIn', 'text', ''],
+      ['experienceYears', 'Years of experience', 'number', 5],
+      ['skills', 'Core skills', 'text', 'Product Strategy, Design Systems, Prototyping, User Research'],
+      ['education', 'Highest qualification', 'text', 'B.Des in Communication Design'],
+    ],
+    body: `{{name}} — {{headline}}
+{{location}} | {{email}} | {{phone}} | {{portfolioLink}}
+
+PROFESSIONAL SUMMARY
+Results-driven {{headline}} with {{experienceYears}} years of experience delivering high-impact work across cross-functional teams. Core strengths include {{skills}}.
+
+EXPERIENCE
+• Current / Most Recent Role — Organisation (Dates)
+  - Led end-to-end delivery of key initiatives, improving operational efficiency and stakeholder outcomes.
+  - Collaborated across engineering, operations, and leadership to ship measurable milestones on schedule.
+
+• Previous Role — Organisation (Dates)
+  - Streamlined recurring workflows, documented standards, and mentored junior contributors.
+
+EDUCATION
+• {{education}}
+
+SKILLS & TOOLS
+{{skills}}`,
+  },
+
+  {
     id: 'recommendationLetter', label: 'Recommendation Letter', group: 'personal', layout: 'letter', icon: 'star', prefix: 'RCL',
     desc: 'Recommend a colleague with specific, credible detail.',
     subject: 'Letter of Recommendation',

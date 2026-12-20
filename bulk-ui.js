@@ -1,759 +1,1479 @@
-/* ============================================================
-   QuickDoc tools — Create in bulk
-   One document, one spreadsheet: choose the template, bring the
-   rows, pick the fields, map the columns, import and preview.
-   ============================================================ */
-'use strict';
-
 (function () {
+  const esc = (s) => (typeof escapeHtml === 'function'
+    ? escapeHtml(s)
+    : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
+  const pipHero = (say) => (typeof window.mascotSvg === 'function' ? window.mascotSvg('', say || '') : '<span class="bulk-pip-fallback">Pip</span>');
+  const pipMini = () => (typeof window.mascotSvg === 'function' ? window.mascotSvg('bulk-pip-mini', '') : '<span class="bulk-pip-fallback">Pip</span>');
+  const ico = (name) => (typeof window.icon === 'function' ? window.icon(name) : '');
+
   const ui = {
-    type: 'courseCompletion',
-    fieldKeys: null,
-    fileName: '',
-    headers: [],
-    rows: [],
-    mapping: {},
-    records: [],
-    sampleRow: 0,
+    mode: null, // null | 'files_to_csv' | 'records_to_docs' | 'template_sequence'
+    /* Mode 1: Files -> CSV */
+    files: [],
+    selectedFileId: null,
+    extractPreviewTab: 'grid', // 'grid' | 'file'
+    extraCsvColumns: [],
+    removedCsvColumns: [],
+    aiPatternCols: [],
+    ocrLang: 'eng',
+    csvOpts: { delimiter: ',', includeBom: true, neutralizeFormulas: true },
+    fileBusy: false,
+    pendingPwFileId: null,
+    /* Mode 2 & 3: Records -> Docs / Template + Sequence */
+    templateMode: 'catalog', // 'catalog' | 'custom'
+    types: ['completionCertificate'],
     template: '',
-    date: '',
-    refStart: 1,
+    customHtml: `<div style="border:2px solid #0f172a;padding:28px;border-radius:12px;">
+  <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#1d4ed8;font-weight:700;">Certificate of Achievement</div>
+  <h1 style="margin:14px 0 6px;font-size:28px;">{{name}}</h1>
+  <p style="margin:0 0 18px;color:#475569;font-size:14px;">{{designation}} · {{department}}</p>
+  <div style="display:flex;justify-content:space-between;font-size:12px;color:#334155;border-top:1px solid #e2e8f0;padding-top:12px;">
+    <span>Certificate No: <strong>{{code}}</strong></span>
+    <span>Issued On: <strong>{{date}}</strong></span>
+  </div>
+</div>`,
+    dataset: null,
+    mappingModalOpen: false,
+    pasteOpen: false,
+    pasteText: '',
+    mappings: [],
+    mappingOverrides: {},
+    transformOverrides: {},
+    sequenceRule: {
+      enabled: false,
+      targetField: 'r:refNo',
+      prefix: 'CERT-2026-',
+      suffix: '',
+      startNumber: 1,
+      zeroPad: 4,
+      step: 1,
+      scope: 'per_row',
+      groupByHeader: '',
+      resumeFrom: null,
+      existingIds: [],
+    },
+    date: new Date().toISOString().slice(0, 10),
     filenamePattern: '{name}_{doctype}',
-    saveLibrary: true,
-    busy: '',
-    progress: 0,
-    progressNote: '',
-    error: '',
+    printLayout: '1up', // '1up' | '2up' | '4up'
+    previewIndex: 0,
+    aiState: 'idle', // 'idle' | 'thinking' | 'writing'
+    run: {
+      active: false,
+      paused: false,
+      cancelled: false,
+      label: '',
+      done: 0,
+      total: 0,
+      lastSequenceNumber: null,
+    },
     result: null,
-    typeSearch: '',
   };
-  let controller = null;
-  let mounted = false;
 
-  const esc = (value) => String(value == null ? '' : value)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  let rootEl = null;
 
-  const hasData = () => ui.headers.length > 0;
-  const typeInfo = () => QDBulk.catalog().find((t) => t.id === ui.type) || { id: ui.type, label: ui.type, group: '', groupLabel: '' };
-  const selectedTypes = () => (QDBulk.catalog().some((t) => t.id === ui.type) ? [ui.type] : []);
-  const allFields = () => QDBulk.docFields(ui.type);
-  const today = () => new Date().toISOString().slice(0, 10);
-
-  function chosenFieldKeys() {
-    if (!Array.isArray(ui.fieldKeys)) return allFields().map((f) => f.k);
-    const known = new Set(allFields().map((f) => f.k));
-    return ui.fieldKeys.filter((k) => known.has(k));
+  function defaultTargets() {
+    if (ui.templateMode === 'custom') {
+      return QDBulk.extractTokens(ui.customHtml).map((k) => ({
+        id: k,
+        key: k,
+        label: k.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        required: /^name$/i.test(k),
+      }));
+    }
+    return QDBulk.targetsFor(ui.types, 'sheet');
   }
 
-  function ensureDefaults() {
-    if (!ui.date) ui.date = today();
-  }
-
-  function catalogGroups() {
-    const groups = [];
-    QDBulk.catalog().forEach((t) => {
-      let group = groups.find((g) => g.id === t.group);
-      if (!group) { group = { id: t.group, label: t.groupLabel || t.group, types: [] }; groups.push(group); }
-      group.types.push(t);
+  function refreshMappings() {
+    if (!ui.dataset || !ui.dataset.headers.length) { ui.mappings = []; return; }
+    const mapped = QDBulk.autoMapWithConfidence(ui.dataset.headers, defaultTargets(), ui.mappingOverrides);
+    mapped.forEach((m) => {
+      if (ui.transformOverrides[m.targetId]) m.transform = { ...m.transform, ...ui.transformOverrides[m.targetId] };
     });
-    return groups.filter((g) => g.types.length);
+    ui.mappings = mapped;
   }
 
-  function filteredTypes(groups) {
-    const q = ui.typeSearch.trim().toLowerCase();
-    if (!q) return groups;
-    return groups.map((g) => ({ ...g, types: g.types.filter((t) => (t.label + ' ' + t.id).toLowerCase().includes(q)) })).filter((g) => g.types.length);
+  function buildTargetMappingDict() {
+    const dict = {};
+    ui.mappings.forEach((m) => { if (m.sourceColumn) dict[m.targetId] = m.sourceColumn; });
+    return dict;
   }
 
-  function mappingTargets() {
-    return QDBulk.targetsFor(selectedTypes(), 'sheet', chosenFieldKeys());
+  function transformedDatasetRows() {
+    if (!ui.dataset) return [];
+    const colIndexByTarget = new Map();
+    ui.mappings.forEach((m) => {
+      if (!m.sourceColumn) return;
+      const idx = ui.dataset.headers.indexOf(m.sourceColumn);
+      if (idx >= 0) colIndexByTarget.set(idx, m.transform);
+    });
+    return ui.dataset.rows.map((row) =>
+      row.map((cell, cIdx) => (colIndexByTarget.has(cIdx) ? QDBulk.applyTransform(cell, colIndexByTarget.get(cIdx)) : cell)),
+    );
   }
 
-  function revalidate() {
-    ui.records = hasData()
-      ? QDBulk.validate(ui.rows, ui.headers, ui.mapping, selectedTypes(), chosenFieldKeys())
-      : [];
-    const firstValid = ui.records.find((r) => r.selected);
-    ui.sampleRow = firstValid ? firstValid.index : 0;
-    return ui.records;
+  function computeQuality() {
+    if (!ui.dataset) return null;
+    const tokens = ui.templateMode === 'custom'
+      ? QDBulk.extractTokens(ui.customHtml)
+      : defaultTargets().map((t) => (t.id || '').replace(/^[pfr]:/, ''));
+    const existingIds = [];
+    const seqCol = ui.mappings.find((m) => m.targetId === ui.sequenceRule.targetField);
+    if (seqCol && seqCol.sourceColumn) {
+      const idx = ui.dataset.headers.indexOf(seqCol.sourceColumn);
+      if (idx >= 0) ui.dataset.rows.forEach((r) => { if (r[idx]) existingIds.push(r[idx]); });
+    }
+    return QDBulk.inspectBatchQuality(
+      ui.dataset.rows,
+      ui.dataset.headers,
+      ui.mappings,
+      tokens,
+      ui.dataset.raggedRowIndices,
+      { ...ui.sequenceRule, existingIds },
+    );
   }
 
-  function remap() {
-    if (!hasData()) return;
-    const saved = QDBulk.findSavedMapping(ui.headers, selectedTypes(), 'sheet');
-    ui.mapping = saved && Object.keys(saved).length
-      ? saved
-      : QDBulk.guessMapping(ui.headers, selectedTypes(), 'sheet', chosenFieldKeys());
-    revalidate();
+  function resolvedRecordObjects(quality) {
+    if (!ui.dataset) return [];
+    return ui.dataset.rows.map((row, rIdx) => {
+      const flat = {};
+      const values = {};
+      ui.mappings.forEach((m) => {
+        if (!m.sourceColumn) return;
+        const cIdx = ui.dataset.headers.indexOf(m.sourceColumn);
+        const val = QDBulk.applyTransform(cIdx >= 0 ? row[cIdx] : '', m.transform);
+        values[m.targetId] = val;
+        flat[m.targetId] = val;
+        flat[m.targetId.replace(/^[pfr]:/, '')] = val;
+      });
+      if (ui.sequenceRule.enabled && quality && quality.ids && quality.ids[rIdx]) {
+        const tf = ui.sequenceRule.targetField;
+        values[tf] = quality.ids[rIdx];
+        flat[tf] = quality.ids[rIdx];
+        flat[tf.replace(/^[pfr]:/, '')] = quality.ids[rIdx];
+      }
+      return { index: rIdx, row, values, flat, name: flat.name || flat.recipient || ('Record ' + (rIdx + 1)), selected: true };
+    });
   }
 
-  /* ---------------- painting ---------------- */
+  /* ---------------- Top-Level Render ---------------- */
 
-  function paint(preserveScroll) {
-    const y = preserveScroll ? window.scrollY : 0;
-    const app = document.getElementById('app');
-    if (!app) return;
-    app.innerHTML = view();
-    if (preserveScroll) window.scrollTo(0, y);
-    bindOnce(app);
+  function activeModeTitle() {
+    if (ui.mode === 'files_to_csv') return 'Files → CSV';
+    if (ui.mode === 'records_to_docs' || ui.mode === 'template_sequence') return 'Generate Documents';
+    return 'Create in bulk';
   }
 
-  function view() {
-    const info = typeInfo();
-    return `<div class="page bulk-page">
+  function render() {
+    if (!rootEl) return;
+    let body = '';
+    if (!ui.mode) body = renderModeHub();
+    else if (ui.mode === 'files_to_csv') body = renderFilesToCsvView();
+    else body = renderRecordsToDocsView();
+
+    const crumbHead = ui.mode ? renderBreadcrumbHead(activeModeTitle()) : '';
+    rootEl.innerHTML = `<div class="page bulk-page">${crumbHead}${body}${renderMappingModal()}${renderPasswordModal()}</div>`;
+    if (window.QDShell && typeof QDShell.enhanceAll === 'function') QDShell.enhanceAll();
+    if (window.QDAds && typeof QDAds.refresh === 'function') QDAds.refresh();
+    bind();
+  }
+
+  function renderBreadcrumbHead(title) {
+    return `
       <header class="page-head bulk-head">
-        <div>
-          <p class="kicker">Create in bulk</p>
-          <h1>One spreadsheet. ${hasData() ? 'Every row becomes a document.' : 'Every row, one document.'}</h1>
-          <p class="lede">Choose the document you need, upload a CSV or Excel file, pick the fields and map the columns. Every row becomes its own PDF — nothing is sent anywhere; the file stays in this browser.</p>
-        </div>
-        <div class="page-actions">
-          <a class="btn" href="#/documents">${icon('docs')} Library</a>
-          <a class="btn ghost" href="#/guide">Guided setup</a>
+        <h1>${esc(title)}</h1>
+        <div class="page-actions bulk-crumb-actions">
+          <div class="bulk-mode-pills" role="tablist" aria-label="Switch bulk mode">
+            <button type="button" class="bulk-pill-tab ${ui.mode === 'files_to_csv' ? 'on' : ''}" data-pick-mode="files_to_csv">${ico('layers')}<span>Files → CSV</span></button>
+            <button type="button" class="bulk-pill-tab ${ui.mode !== 'files_to_csv' ? 'on' : ''}" data-pick-mode="records_to_docs">${ico('file')}<span>Generate Docs</span></button>
+          </div>
+          ${ui.mode !== 'files_to_csv' && ui.dataset ? `
+            <button class="btn mini ghost" type="button" data-ai-map-cols>
+              ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Auto-Map' : 'Pip ' + ui.aiState + '…'}</span>
+            </button>
+          ` : ''}
+          ${ui.mode === 'files_to_csv' && ui.files.length ? `
+            <button class="btn mini ghost" type="button" data-ai-clean-files>
+              ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Clean Rows' : 'Pip ' + ui.aiState + '…'}</span>
+            </button>
+          ` : ''}
+          <button class="btn mini ghost" type="button" data-back-hub>Hub</button>
         </div>
       </header>
-
-      ${ui.busy ? busyBanner() : ''}
-      ${ui.error ? `<div class="bulk-alert bad">${esc(ui.error)}</div>` : ''}
-
-      <div class="bulk-steps">
-        ${typeStep()}
-        ${uploadStep()}
-        ${hasData() ? fieldsStep() : ''}
-        ${hasData() ? previewStep() : ''}
-        ${ui.result ? resultStep() : ''}
-      </div>
-
-      ${historyStep()}
-      <p class="bulk-footnote">${icon('shield')} ${esc(info.label)} is rendered with the same template and validation as a single document.</p>
-    </div>`;
+    `;
   }
 
-  function busyBanner() {
-    return `<div class="bulk-progress" role="status">
-      <div class="bulk-progress-head"><b>${esc(ui.busy)}</b><span>${Math.round(ui.progress * 100)}%</span></div>
-      <div class="bulk-bar"><i style="width:${Math.max(2, Math.round(ui.progress * 100))}%"></i></div>
-      <p id="bulkProgressNote">${esc(ui.progressNote || 'Keep this tab open while the batch is prepared.')}</p>
-    </div>`;
-  }
+  /* ---------------- Screen 0: Mascot + Option Tiles Hub ---------------- */
 
-  function typeStep() {
-    const groups = catalogGroups();
-    return `<section class="bulk-step">
-      <div class="bulk-step-head">
-        <span class="bulk-step-no">1</span>
-        <div><h2>Choose the document</h2><p>One template per batch. Every row produces that document for one person.</p></div>
-        ${ui.type ? `<span class="bulk-count-pill">${esc(typeInfo().label)}</span>` : ''}
-      </div>
-      <label class="bulk-type-search">${icon('search')}
-        <input type="search" id="bulkTypeSearch" data-bulk-input="type-search" value="${esc(ui.typeSearch)}" placeholder="Search documents — certificate, offer letter, receipt…" autocomplete="off" />
-      </label>
-      <div class="bulk-type-list" id="bulkTypeList">
-        ${filteredTypes(groups).map((g) => `<div class="bulk-type-group">
-          <span class="bulk-type-group-label">${esc(g.label)}</span>
-          <div class="bulk-type-options">
-            ${g.types.map((t) => `<label class="bulk-type ${ui.type === t.id ? 'on' : ''}">
-              <input type="radio" name="bulkType" data-bulk-type="${t.id}" ${ui.type === t.id ? 'checked' : ''} />
-              <span>${esc(t.label)}</span>
-            </label>`).join('')}
-          </div>
-        </div>`).join('') || `<p class="hint">No template matches that search.</p>`}
-      </div>
-    </section>`;
-  }
+  function renderModeHub() {
+    const teamCount = window.ws && Array.isArray(ws.team) ? ws.team.length : 0;
+    const hist = QDBulk.history();
+    return `
+      <section class="bulk-hub-shell" aria-label="Bulk Studio">
+        <div class="bulk-hub-hero">
+          <div class="bulk-hero-pet">${pipHero("Drop files or a CSV — I'll map and build the batch.")}</div>
+          <p class="kicker">Create in bulk</p>
+          <h1>What would you like to batch today?</h1>
+          <p class="lede">Turn folders of documents into clean CSV tables, or generate personalized certificates, letters, slips, and badges in one local pass.</p>
+        </div>
 
-  function uploadStep() {
-    return `<section class="bulk-step">
-      <div class="bulk-step-head">
-        <span class="bulk-step-no">2</span>
-        <div><h2>Bring the data</h2><p>CSV, XLSX or XLS. Column names are detected automatically.</p></div>
-        ${hasData() ? `<span class="bulk-count-pill">${ui.rows.length} row${ui.rows.length === 1 ? '' : 's'}</span>` : ''}
-      </div>
-      <label class="bulk-drop" id="bulkDrop">
-        ${icon('upload')}
-        <b>${hasData() ? esc(ui.fileName || 'Spreadsheet loaded') : 'Choose a spreadsheet or drop it here'}</b>
-        <span>${hasData() ? `${ui.headers.length} columns · ${ui.rows.length} records` : 'First row should be the column names — Name, Course, Date, Grade…'}</span>
-        <input type="file" id="bulkFile" accept=".csv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden />
-      </label>
-      <div class="bulk-upload-foot">
-        <a class="btn mini ghost" href="${sampleCsvUrl()}" download="quickdoc-sample-row.csv">${icon('download')} Sample CSV</a>
-        ${hasData() ? `<button class="btn mini ghost" type="button" data-bulk-action="clear-file">Clear file</button>` : ''}
-        <span class="hint">Your file is read in this tab and never uploaded.</span>
-      </div>
-    </section>`;
-  }
+        <div class="bulk-workflow-tiles" aria-label="Bulk workflows">
+          <button class="bulk-workflow-tile" type="button" data-pick-mode="files_to_csv">
+            <div class="bulk-tile-top">
+              <span class="bulk-tile-ico">${ico('layers')}</span>
+              <span class="bulk-tile-tag">Extractor</span>
+            </div>
+            <strong>Files → CSV</strong>
+            <p>Drop multiple PDFs, scanned images (OCR), DOCX, or TXT files. Discover patterns with AI, edit CSV cells, and export.</p>
+            <div class="bulk-tile-foot">
+              <span>PDF · OCR · DOCX → CSV</span>
+              <span class="bulk-tile-go">Open →</span>
+            </div>
+          </button>
 
-  function sampleCsvUrl() {
-    const csv = 'Name,Course,Date,Grade\nAarav Patel,Data Science,2026-11-08,A\nMira Shah,Python,2026-11-08,A+\nRohan Mehta,Web Design,2026-11-08,B\n';
-    return 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-  }
+          <button class="bulk-workflow-tile" type="button" data-pick-mode="records_to_docs">
+            <div class="bulk-tile-top">
+              <span class="bulk-tile-ico">${ico('file')}</span>
+              <span class="bulk-tile-tag">Generator + Sequence</span>
+            </div>
+            <strong>Records &amp; People → Documents</strong>
+            <p>Upload CSV/TSV/XLSX/JSON, paste rows, or pick QuickDoc People (${teamCount} ready). Auto-map fields, generate serials, or use custom <code>{{tokens}}</code>.</p>
+            <div class="bulk-tile-foot">
+              <span>CSV · People · 0001 → PDF / ZIP</span>
+              <span class="bulk-tile-go">Open →</span>
+            </div>
+          </button>
+        </div>
 
-  function fieldsStep() {
-    const targets = mappingTargets();
-    const person = targets.filter((t) => t.id.startsWith('p:'));
-    const fields = targets.filter((t) => t.id.startsWith('f:'));
-    const records = targets.filter((t) => t.id.startsWith('r:'));
-    const columns = ['', ...ui.headers];
-    const chosen = new Set(chosenFieldKeys());
-    const all = allFields();
-    const row = (t) => `<label class="bulk-map-row">
-      <span class="bulk-map-label">${esc(t.label)}${t.type === 'date' ? ' <small>date</small>' : ''}</span>
-      <select data-bulk-map="${t.id}">
-        ${columns.map((h) => `<option value="${esc(h)}" ${(ui.mapping[t.id] || '') === h ? 'selected' : ''}>${h ? esc(h) : '— not mapped —'}</option>`).join('')}
-      </select>
-    </label>`;
-    const mappedCount = Object.values(ui.mapping).filter(Boolean).length;
-    return `<section class="bulk-step">
-      <div class="bulk-step-head">
-        <span class="bulk-step-no">3</span>
-        <div><h2>Choose the fields, then map the columns</h2><p>Tick only what this document should print. Name is required; a date and the rest are optional.</p></div>
-        <span class="bulk-count-pill">${mappedCount} mapped</span>
-      </div>
-
-      <div class="bulk-fieldpick">
-        <div class="bulk-fieldpick-head">
-          <h3>Fields in this document <span>${chosen.size} of ${all.length}</span></h3>
-          <div class="bulk-fieldpick-actions">
-            <button class="btn mini ghost" type="button" data-bulk-action="fields-all">All</button>
-            <button class="btn mini ghost" type="button" data-bulk-action="fields-none">None</button>
+        <div class="bulk-presets-wrap">
+          <span class="bulk-presets-label">Quick start options</span>
+          <div class="bulk-preset-tiles" aria-label="Quick start presets">
+            <button type="button" class="bulk-preset-tile" data-preset="certificates">
+              <span class="bpt-ico">${ico('award') || ico('spark')}</span>
+              <b>Batch Certificates</b>
+              <small>Auto serial CERT-2026-0001 + completion date</small>
+            </button>
+            <button type="button" class="bulk-preset-tile" data-preset="offers">
+              <span class="bpt-ico">${ico('briefcase') || ico('file')}</span>
+              <b>Offer / Joining Pack</b>
+              <small>CSV or roster → named letters &amp; slips</small>
+            </button>
+            <button type="button" class="bulk-preset-tile" data-preset="ocr_csv">
+              <span class="bpt-ico">${ico('scan') || ico('layers')}</span>
+              <b>Scans &amp; PDFs → CSV</b>
+              <small>OCR invoices, forms &amp; letters into one sheet</small>
+            </button>
+            <button type="button" class="bulk-preset-tile" data-preset="print_4up">
+              <span class="bpt-ico">${ico('grid') || ico('copy')}</span>
+              <b>4-up Badges &amp; Cards</b>
+              <small>Print-ready 4-up sheet with cut guides</small>
+            </button>
           </div>
         </div>
-        <div class="bulk-fieldpick-list">
-          ${all.length ? all.map((f) => `<label class="bulk-fieldcheck ${chosen.has(f.k) ? 'on' : ''}">
-            <input type="checkbox" data-bulk-field="${esc(f.k)}" ${chosen.has(f.k) ? 'checked' : ''} />
-            <span>${esc(f.label || f.k)}${f.type === 'date' ? ' <small>date</small>' : ''}</span>
-          </label>`).join('') : '<p class="hint">This document has no extra fields.</p>'}
-        </div>
-      </div>
 
-      <div class="bulk-map-grid">
-        ${person.length ? `<div class="bulk-map-col"><h3>Person</h3>${person.map(row).join('')}</div>` : ''}
-        ${records.length ? `<div class="bulk-map-col"><h3>Document</h3>${records.map(row).join('')}</div>` : ''}
-        ${fields.length ? `<div class="bulk-map-col"><h3>Chosen fields</h3>${fields.map(row).join('')}</div>` : ''}
-      </div>
-    </section>`;
+        <p class="bulk-inline-meta">
+          <span>🔒 100% local · Zero uploads · Works offline</span>
+          <span>•</span>
+          <span>Unicode Indic / CJK fonts &amp; CSV formula guard built in</span>
+        </p>
+
+        <div class="ad-slot bulk-ad-slot" data-ad-slot="page" aria-label="Advertisement"></div>
+      </section>
+
+      ${hist.length ? `
+        <section class="bulk-step bulk-history">
+          <div class="bulk-card-head"><h3>Recent batches</h3><span class="hint">${hist.length} saved run(s)</span></div>
+          ${hist.slice(0, 5).map((h) => `
+            <div class="bulk-hist-row">
+              <div><strong>${esc(h.title || 'Batch')}</strong><div class="hint">${esc(h.count)} items · ${esc((h.at || '').slice(0, 10))}</div></div>
+              <button class="btn mini ghost" type="button" data-del-hist="${esc(h.id)}">Remove</button>
+            </div>
+          `).join('')}
+        </section>
+      ` : ''}
+    `;
   }
 
-  function previewStep() {
-    const selected = ui.records.filter((r) => r.selected);
-    const errors = ui.records.filter((r) => r.errors.length);
-    const dups = ui.records.filter((r) => r.duplicate);
-    const shown = ui.records.slice(0, 12);
-    const count = selected.length;
-    return `<section class="bulk-step">
-      <div class="bulk-step-head">
-        <span class="bulk-step-no">4</span>
-        <div><h2>Review, then import</h2><p>Uncheck anything you do not want. Invalid rows never block the rest of the batch.</p></div>
-        <span class="bulk-count-pill">${count} of ${ui.records.length} ready</span>
-      </div>
-      <div class="bulk-checks">
-        <button class="btn mini ghost" type="button" data-bulk-action="select-valid">Select all valid</button>
-        <button class="btn mini ghost" type="button" data-bulk-action="select-none">Select none</button>
-        ${errors.length ? `<span class="bulk-chip bad">${errors.length} with errors</span>` : ''}
-        ${dups.length ? `<span class="bulk-chip warn">${dups.length} duplicate${dups.length === 1 ? '' : 's'}</span>` : ''}
-      </div>
-      <div class="bulk-table">
-        <div class="bulk-trow bulk-thead"><span></span><span>Row</span><span>${esc(typeInfo().label)} for</span><span>Status</span></div>
-        ${shown.map((r) => `<div class="bulk-trow ${r.selected ? 'on' : ''}">
-          <span><input type="checkbox" data-bulk-row="${r.index}" ${r.selected ? 'checked' : ''} aria-label="Use row ${r.index + 1}" /></span>
-          <span>Row ${r.index + 1}</span>
-          <span class="bulk-primary">${esc(r.name || r.values['p:name'] || firstValue(r) || '—')}</span>
-          <span>${r.errors.length ? `<b class="bulk-bad">${esc(r.errors[0])}</b>` : r.duplicate ? '<b class="bulk-warn">Duplicate row</b>' : (r.warnings || []).length ? `<b class="bulk-warn">${esc(r.warnings[0])}</b>` : '<b class="bulk-good">Ready</b>'}</span>
-        </div>`).join('')}
-      </div>
-      ${ui.records.length > shown.length ? `<p class="hint">Showing the first ${shown.length} of ${ui.records.length} records. All checked rows are included.</p>` : ''}
-      ${ui.type === 'marksheet' ? '<p class="hint"><b>Marksheet:</b> subject rows are not built from a spreadsheet. Generate the batch, then add subjects in each document.</p>' : ''}
+  /* ---------------- View 1: Files -> CSV ---------------- */
 
-      <div class="bulk-sample-wrap">
-        <div class="bulk-sample-side">
-          <h3>Sample page</h3>
-          <p class="hint">Check one record before the whole batch is rendered.</p>
-          <label class="field bulk-field"><span>Preview row</span>
-            <select data-bulk-input="sample-row">
-              ${ui.records.filter((r) => !r.errors.length).slice(0, 30).map((r) => `<option value="${r.index}" ${ui.sampleRow === r.index ? 'selected' : ''}>Row ${r.index + 1}${r.name ? ' — ' + esc(r.name) : ''}</option>`).join('')}
-            </select>
-          </label>
-          <button class="btn mini" type="button" data-bulk-action="sample-pdf" ${selected.length ? '' : 'disabled'}>${icon('download')} Download sample PDF</button>
-        </div>
-        <div class="bulk-sample">${sampleHtml()}</div>
-      </div>
-
-      <div class="bulk-settings">
-        ${docSettings()}
-      </div>
-      <div class="bulk-generate">
-        <button class="btn primary" type="button" data-bulk-action="generate" ${count ? '' : 'disabled'}>
-          ${icon('bolt')} Import ${count} row${count === 1 ? '' : 's'} → ${count} ${esc(typeInfo().label)}
-        </button>
-        <span class="hint">PDFs are rendered in this tab, one page at a time.</span>
-      </div>
-    </section>`;
-  }
-
-  function firstValue(record) {
-    return Object.values(record.values).find((v) => v);
-  }
-
-  function docSettings() {
-    return `<div class="bulk-setting-grid">
-      <label class="field bulk-field"><span>Document date</span>
-        <input type="date" data-bulk-input="date" value="${esc(ui.date)}" />
-      </label>
-      <label class="field bulk-field"><span>Starting reference no.</span>
-        <input type="number" min="1" max="9999" data-bulk-input="ref-start" value="${Number(ui.refStart) || 1}" />
-      </label>
-      <label class="field bulk-field"><span>Filename pattern</span>
-        <input type="text" data-bulk-input="filename" value="${esc(ui.filenamePattern)}" placeholder="{name}_{doctype}" />
-      </label>
-      <label class="field bulk-field"><span>Design</span>
-        <select data-bulk-input="template">
-          <option value="">Template default</option>
-          ${templateOptions()}
-        </select>
-      </label>
-      <label class="check bulk-save-check"><input type="checkbox" data-bulk-input="save-library" ${ui.saveLibrary ? 'checked' : ''} /> <span>Save generated documents to the library</span></label>
-    </div>
-    <p class="hint">Tokens: {name} {code} {doctype} {date} {ref} {index} — any mapped header also works.</p>`;
-  }
-
-  function templateOptions() {
-    if (!ui.type || typeof templatesFor !== 'function') return '';
-    const set = templatesFor(ui.type) || {};
-    return Object.entries(set).map(([key, tpl]) => `<option value="${esc(key)}" ${ui.template === key ? 'selected' : ''}>${esc(tpl.label || key)}</option>`).join('');
-  }
-
-  function sampleHtml() {
-    if (!hasData()) return '<p class="hint">Load a spreadsheet to see a sample.</p>';
-    const record = ui.records.find((r) => r.index === ui.sampleRow && !r.errors.length) || ui.records.find((r) => !r.errors.length);
-    if (!record) return '<p class="hint">No usable row yet — map a name column.</p>';
-    let items = [];
-    try {
-      items = QDBulk.buildDocs({
-        types: selectedTypes(), headers: ui.headers, mapping: ui.mapping, records: [{ ...record, selected: true }],
-        date: ui.date, template: ui.template, refStart: ui.refStart, filenamePattern: ui.filenamePattern,
-      });
-    } catch (err) {
-      return '<p class="hint">The sample could not be rendered.</p>';
+  function excelColLetter(n) {
+    let s = '';
+    let idx = n;
+    while (idx >= 0) {
+      s = String.fromCharCode(65 + (idx % 26)) + s;
+      idx = Math.floor(idx / 26) - 1;
     }
-    if (!items.length) return '<p class="hint">The sample could not be rendered.</p>';
-    return sheetFrame(items[0].doc, 420);
+    return s;
   }
 
-  /* render one document as a scaled sheet */
-  function sheetFrame(doc, width) {
-    let html = '';
-    try { html = QDWorkspace.render(doc); } catch (err) { return '<p class="hint">The sample could not be rendered.</p>'; }
-    const paper = typeof docPaper === 'function' ? docPaper(doc) : 'a4';
-    const mm = (PAPERS[paper] || PAPERS.a4).mm;
-    const widthPx = Math.round((mm[0] / 210) * 794);
-    const heightPx = Math.round(widthPx * (mm[1] / mm[0]));
-    const scale = width / widthPx;
-    return `<div class="bulk-sample-frame" style="height:${Math.min(560, Math.round(heightPx * scale))}px">
-      <div class="bulk-sample-sheet" style="width:${widthPx}px;height:${heightPx}px;transform:scale(${scale})">${html}</div>
-    </div>`;
+  function activeCsvHeaders(doneFiles) {
+    const schema = typeof QDBulk.discoverBatchSchema === 'function'
+      ? QDBulk.discoverBatchSchema(doneFiles)
+      : { columns: ['file_name', 'layout_group'] };
+    const colSet = new Set(schema.columns);
+    (ui.aiPatternCols || []).forEach((k) => colSet.add(k));
+    (ui.extraCsvColumns || []).forEach((k) => colSet.add(k));
+    (doneFiles || []).forEach((f) => Object.keys(f.fields || {}).forEach((k) => colSet.add(k)));
+    const removed = new Set(ui.removedCsvColumns || []);
+    return Array.from(colSet).filter((c) => !removed.has(c));
   }
 
-  function resultStep() {
-    const r = ui.result;
-    if (!r) return '';
-    const firstId = r.items[0] && r.items[0].doc.id;
-    return `<section class="bulk-step bulk-result">
-      <div class="bulk-result-head"><span class="bulk-result-check">✓</span><div><h2>${r.items.length} ${esc(typeInfo().label)}${r.items.length === 1 ? '' : 's'} ready</h2><p>${r.saved ? 'Saved to the library and ready to download.' : 'Generated in this tab. Save the ZIP to keep copies.'}</p></div></div>
-
-      <div class="bulk-preview-gallery">
-        ${r.items.slice(0, 8).map((item) => `<div class="bulk-preview-card">
-          ${sheetFrame(item.doc, 190)}
-          <div class="bulk-preview-meta">
-            <b>${esc((item.doc.employeeData && item.doc.employeeData.name) || item.filename)}</b>
-            <small>${esc(item.filename)}${item.doc.refNo ? ' · ' + esc(item.doc.refNo) : ''}</small>
-          </div>
-          ${r.saved ? `<a class="btn mini ghost" href="#/doc/${item.doc.id}">Open</a>` : ''}
-        </div>`).join('')}
-      </div>
-      ${r.items.length > 8 ? `<p class="hint">Previewing the first 8 files. All ${r.items.length} are included in the downloads.</p>` : ''}
-
-      <div class="bulk-result-actions">
-        <button class="btn primary" type="button" data-bulk-action="zip">${icon('download')} Download ZIP</button>
-        <button class="btn" type="button" data-bulk-action="combined">Combined PDF</button>
-        <button class="btn ghost" type="button" data-bulk-action="sample-pdf">Sample PDF</button>
-        ${r.saved && firstId ? `<a class="btn ghost" href="#/doc/${firstId}">Open first document →</a>` : ''}
-        ${r.saved ? '<a class="btn ghost" href="#/documents">Open library →</a>' : ''}
-      </div>
-      <p class="hint">Filenames follow <code>${esc(ui.filenamePattern)}</code>. The ZIP also includes a <code>manifest.csv</code> with every record.</p>
-    </section>`;
-  }
-
-  function historyStep() {
-    const list = QDBulk.history();
-    if (!list.length) return '';
-    return `<section class="bulk-history">
-      <div class="bulk-step-head"><span class="bulk-step-no">${icon('clock')}</span><div><h2>Recent batches</h2><p>Reopen a batch or clear its saved copies.</p></div></div>
-      <div class="bulk-history-list">
-        ${list.map((h) => `<div class="bulk-history-row">
-          <div><b>${esc(h.name)}</b><small>${new Date(h.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${h.records} record${h.records === 1 ? '' : 's'} · ${h.docs} document${h.docs === 1 ? '' : 's'}</small></div>
-          <span class="bulk-history-types">${(h.types || []).slice(0, 3).map((t) => esc((QDBulk.catalog().find((x) => x.id === t) || {}).label || t)).join(' · ')}${(h.types || []).length > 3 ? ' …' : ''}</span>
-          <div class="bulk-history-actions">
-            ${h.firstId ? `<a class="btn mini ghost" href="#/doc/${h.firstId}">Open</a>` : ''}
-            ${h.docIds && h.docIds.length ? `<button class="btn mini ghost" type="button" data-bulk-action="history-delete" data-batch="${esc(h.id)}">Remove copies</button>` : ''}
-          </div>
-        </div>`).join('')}
-      </div>
-    </section>`;
-  }
-
-  /* ---------------- events ---------------- */
-
-  function bindOnce(app) {
-    if (controller) controller.abort();
-    controller = new AbortController();
-    const { signal } = controller;
-    app.addEventListener('click', onClick, { signal });
-    app.addEventListener('change', handleChange, { signal });
-    app.addEventListener('input', onInput, { signal });
-    app.addEventListener('dragover', (e) => {
-      const drop = e.target.closest('#bulkDrop');
-      if (!drop) return;
-      e.preventDefault();
-      drop.classList.add('over');
-    }, { signal });
-    app.addEventListener('dragleave', (e) => {
-      const drop = e.target.closest('#bulkDrop');
-      if (drop) drop.classList.remove('over');
-    }, { signal });
-    app.addEventListener('drop', (e) => {
-      const drop = e.target.closest('#bulkDrop');
-      if (!drop) return;
-      e.preventDefault();
-      drop.classList.remove('over');
-      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (file) loadFile(file);
-    }, { signal });
-    mounted = true;
-  }
-
-  function onClick(e) {
-    const el = e.target.closest('[data-bulk-action]');
-    if (!el) return;
-    e.preventDefault();
-    const action = el.dataset.bulkAction;
-    if (action === 'clear-file') {
-      ui.fileName = ''; ui.headers = []; ui.rows = []; ui.records = []; ui.mapping = {}; ui.result = null; ui.error = '';
-      paint();
-      return;
-    }
-    if (action === 'fields-all' || action === 'fields-none') {
-      ui.fieldKeys = action === 'fields-all' ? allFields().map((f) => f.k) : [];
-      Object.keys(ui.mapping).forEach((key) => {
-        if (key.startsWith('f:') && !ui.fieldKeys.includes(key.slice(2))) delete ui.mapping[key];
-      });
-      revalidate();
-      paint(true);
-      return;
-    }
-    if (action === 'select-valid') {
-      ui.records.forEach((r) => { r.selected = !r.errors.length && !r.duplicate; });
-      paint(true);
-      return;
-    }
-    if (action === 'select-none') {
-      ui.records.forEach((r) => { r.selected = false; });
-      paint(true);
-      return;
-    }
-    if (action === 'generate') { generateDocs(); return; }
-    if (action === 'zip') exportZip();
-    if (action === 'combined') exportCombined();
-    if (action === 'sample-pdf') exportSample();
-    if (action === 'history-delete') {
-      const entry = QDBulk.history().find((h) => h.id === el.dataset.batch);
-      if (!entry) return;
-      if (!window.confirm(`Remove ${entry.docIds.length} saved document${entry.docIds.length === 1 ? '' : 's'} from this batch? This cannot be undone.`)) return;
-      if (QDWorkspace) QDWorkspace.removeDocs(entry.docIds);
-      QDBulk.removeHistory(entry.id);
-      paint(true);
-      if (typeof toast === 'function') toast('Batch copies removed.');
-    }
-  }
-
-  function onChange(e) {
-    if (e.target.matches('select[data-bulk-input], input[type="checkbox"][data-bulk-input]')) return onSelectChange(e);
-
-    const typeBox = e.target.closest('[data-bulk-type]');
-    if (typeBox) {
-      if (!typeBox.checked) return;
-      ui.type = typeBox.dataset.bulkType;
-      ui.fieldKeys = null;
-      ui.template = '';
-      ui.result = null;
-      if (hasData()) remap(); else revalidate();
-      paint(true);
-      return;
-    }
-
-    const fieldBox = e.target.closest('[data-bulk-field]');
-    if (fieldBox) {
-      const key = fieldBox.dataset.bulkField;
-      const keys = new Set(chosenFieldKeys());
-      if (fieldBox.checked) keys.add(key); else keys.delete(key);
-      ui.fieldKeys = allFields().map((f) => f.k).filter((k) => keys.has(k));
-      if (!fieldBox.checked) Object.keys(ui.mapping).forEach((id) => {
-        if (id === 'f:' + key) delete ui.mapping[id];
-      });
-      revalidate();
-      paint(true);
-      return;
-    }
-
-    const mapSelect = e.target.closest('[data-bulk-map]');
-    if (mapSelect) {
-      ui.mapping[mapSelect.dataset.bulkMap] = mapSelect.value;
-      revalidate();
-      paint(true);
-      return;
-    }
-
-    const rowBox = e.target.closest('[data-bulk-row]');
-    if (rowBox) {
-      const index = Number(rowBox.dataset.bulkRow);
-      const record = ui.records.find((r) => r.index === index);
-      if (record) record.selected = rowBox.checked;
-      paint(true);
-      return;
-    }
-
-    const fileInput = e.target.closest('#bulkFile');
-    if (fileInput && fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
-  }
-
-  function onInput(e) {
-    const el = e.target;
-    if (el.dataset.bulkInput === 'type-search') {
-      ui.typeSearch = el.value;
-      const list = document.getElementById('bulkTypeList');
-      if (list) list.innerHTML = filteredTypes(catalogGroups()).map((g) => `<div class="bulk-type-group">
-        <span class="bulk-type-group-label">${esc(g.label)}</span>
-        <div class="bulk-type-options">${g.types.map((t) => `<label class="bulk-type ${ui.type === t.id ? 'on' : ''}">
-          <input type="radio" name="bulkType" data-bulk-type="${t.id}" ${ui.type === t.id ? 'checked' : ''} />
-          <span>${esc(t.label)}</span></label>`).join('')}</div>
-      </div>`).join('') || `<p class="hint">No template matches that search.</p>`;
-      return;
-    }
-    if (el.dataset.bulkInput === 'date') { ui.date = el.value; return; }
-    if (el.dataset.bulkInput === 'ref-start') { ui.refStart = Number(el.value) || 1; return; }
-    if (el.dataset.bulkInput === 'filename') { ui.filenamePattern = el.value; return; }
-  }
-
-  function onSelectChange(e) {
-    const el = e.target;
-    if (el.dataset.bulkInput === 'template') {
-      ui.template = el.value;
-      paint(true);
-    }
-    if (el.dataset.bulkInput === 'sample-row') {
-      ui.sampleRow = Number(el.value);
-      paint(true);
-    }
-    if (el.dataset.bulkInput === 'save-library') {
-      ui.saveLibrary = el.checked;
-    }
-  }
-
-  async function loadFile(file) {
-    ui.error = '';
-    ui.result = null;
-    ui.busy = 'Reading the spreadsheet…';
-    ui.progress = .15;
-    paint();
-    try {
-      const table = await QDBulk.readFile(file);
-      if (!table.headers.length) throw new Error('No columns found in that file.');
-      if (!table.rows.length) throw new Error('No data rows found below the header.');
-      ui.fileName = file.name;
-      ui.headers = table.headers;
-      ui.rows = table.rows;
-      remap();
-      if (!ui.records.some((r) => !r.errors.length)) {
-        ui.error = 'Rows were read, but nothing could be mapped. Choose a column for Full name below.';
-      }
-    } catch (err) {
-      ui.error = err && err.message ? err.message : 'That file could not be read.';
-    }
-    ui.busy = '';
-    paint();
-  }
-
-  function progressUpdate(note, ratio) {
-    ui.progressNote = note;
-    ui.progress = Math.max(0, Math.min(1, ratio));
-    const text = document.getElementById('bulkProgressNote');
-    if (text) text.textContent = note;
-    const bar = document.querySelector('.bulk-bar i');
-    if (bar) bar.style.width = Math.round(ui.progress * 100) + '%';
-    const pct = document.querySelector('.bulk-progress-head span');
-    if (pct) pct.textContent = Math.round(ui.progress * 100) + '%';
-  }
-
-  function generationItems() {
-    const types = selectedTypes();
-    if (!types.length) { if (typeof toast === 'function') toast('Choose the document first.', 'bad'); return null; }
-    const selected = ui.records.filter((r) => r.selected);
-    if (!selected.length) { if (typeof toast === 'function') toast('Select at least one valid row.', 'bad'); return null; }
-    const batchId = 'batch_' + Date.now().toString(36);
-    const items = QDBulk.buildDocs({
-      types,
-      headers: ui.headers,
-      mapping: ui.mapping,
-      records: selected,
-      date: ui.date || today(),
-      template: ui.template,
-      refStart: ui.refStart,
-      filenamePattern: ui.filenamePattern || '{name}_{doctype}',
-      batchId,
+  function renderFilesToCsvView() {
+    const groups = new Map();
+    ui.files.forEach((f) => {
+      const k = f.status === 'done' ? f.fingerprint : f.status.toUpperCase();
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(f);
     });
-    return { items, types, selected, batchId };
+    const doneFiles = ui.files.filter((f) => f.status === 'done');
+    const headers = activeCsvHeaders(doneFiles);
+    const activeFile = ui.files.find((f) => f.id === ui.selectedFileId) || doneFiles[0] || ui.files[0] || null;
+
+    return `
+      <div class="bulk-workspace">
+        <!-- Top Full-Width Files View (1-Row Horizontal Carousel) -->
+        <section class="bulk-step bulk-top-files">
+          ${ui.files.length === 0 ? `
+            <div class="bulk-drop-grid">
+              <label class="bulk-drop" for="bulkMultiFiles" data-file-drop>
+                ${ico('upload') || ico('layers')}
+                <b>Drop PDFs, scanned images, DOCX, or TXT files</b>
+                <span>Multiple layouts supported — files become cards in a 1-row carousel</span>
+                <input id="bulkMultiFiles" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" hidden />
+              </label>
+
+              <div class="bulk-side-tiles">
+                <div class="bulk-mini-tile">
+                  <b>OCR Language</b>
+                  <select id="bulkOcrLang" aria-label="OCR language">
+                    <option value="eng" ${ui.ocrLang === 'eng' ? 'selected' : ''}>English</option>
+                    <option value="hin" ${ui.ocrLang === 'hin' ? 'selected' : ''}>Hindi (Devanagari)</option>
+                    <option value="spa" ${ui.ocrLang === 'spa' ? 'selected' : ''}>Spanish</option>
+                    <option value="fra" ${ui.ocrLang === 'fra' ? 'selected' : ''}>French</option>
+                    <option value="deu" ${ui.ocrLang === 'deu' ? 'selected' : ''}>German</option>
+                    <option value="chi_sim" ${ui.ocrLang === 'chi_sim' ? 'selected' : ''}>Chinese Simplified</option>
+                  </select>
+                </div>
+                <div class="bulk-mini-tile">
+                  <b>Batch status</b>
+                  <small>0 files loaded</small>
+                </div>
+              </div>
+            </div>
+          ` : `
+            <div class="bulk-card-head">
+              <div class="bulk-group-pills">
+                ${Array.from(groups.entries()).map(([g, list]) => `
+                  <span class="bulk-badge">${esc(g)} · ${list.length}</span>
+                `).join('')}
+              </div>
+              <div class="bulk-row-btns">
+                <label class="bulk-ocr-compact">
+                  <span>OCR:</span>
+                  <select id="bulkOcrLang" aria-label="OCR language">
+                    <option value="eng" ${ui.ocrLang === 'eng' ? 'selected' : ''}>English</option>
+                    <option value="hin" ${ui.ocrLang === 'hin' ? 'selected' : ''}>Hindi</option>
+                    <option value="spa" ${ui.ocrLang === 'spa' ? 'selected' : ''}>Spanish</option>
+                    <option value="fra" ${ui.ocrLang === 'fra' ? 'selected' : ''}>French</option>
+                    <option value="deu" ${ui.ocrLang === 'deu' ? 'selected' : ''}>German</option>
+                    <option value="chi_sim" ${ui.ocrLang === 'chi_sim' ? 'selected' : ''}>Chinese</option>
+                  </select>
+                </label>
+                <button class="btn mini ghost" type="button" data-carousel-prev aria-label="Scroll files left">‹</button>
+                <span class="hint">${ui.files.length} file(s)</span>
+                <button class="btn mini ghost" type="button" data-carousel-next aria-label="Scroll files right">›</button>
+              </div>
+            </div>
+
+            <div class="bulk-files-carousel" id="bulkFilesCarousel" role="list" aria-label="Uploaded files carousel">
+              <label class="bulk-carousel-card bulk-carousel-drop" for="bulkMultiFiles" data-file-drop role="listitem">
+                <div class="bulk-cc-drop-ico">${ico('plus') || ico('upload') || ico('layers')}</div>
+                <strong class="bulk-cc-name">+ Drop PDF / Files</strong>
+                <small class="hint">Add PDF, image, DOCX or TXT</small>
+                <input id="bulkMultiFiles" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" hidden />
+              </label>
+
+              ${ui.files.map((f) => {
+                const isActive = activeFile && activeFile.id === f.id;
+                const badgeCls = f.status === 'done' ? 'ok' : f.status === 'error' ? 'bad' : 'warn';
+                return `
+                  <article class="bulk-carousel-card ${isActive ? 'is-active' : ''}" role="listitem" data-select-file="${esc(f.id)}">
+                    <div class="bulk-cc-head">
+                      <span class="bulk-pill ${badgeCls}">${esc(f.status === 'done' ? (f.ocrUsed ? 'OCR' : 'Text') : f.status)}</span>
+                      <span class="bulk-badge">${esc(f.status === 'done' ? f.fingerprint : '—')}</span>
+                    </div>
+                    <strong class="bulk-cc-name" title="${esc(f.fileName)}">${esc(f.fileName)}</strong>
+                    <small class="hint">${esc(f.status === 'done' ? `${f.pageCount || 1}p · ${Object.keys(f.fields || {}).length} fields` : (f.errorMessage || 'Waiting'))}</small>
+                    <div class="bulk-row-btns bulk-cc-actions">
+                      ${f.status === 'needs_password' ? `<button class="btn mini primary" type="button" data-unlock-file="${esc(f.id)}">Unlock</button>` : ''}
+                      ${f.status === 'error' ? `<button class="btn mini ghost" type="button" data-retry-file="${esc(f.id)}">Retry</button>` : ''}
+                      <button class="btn mini ghost" type="button" data-remove-file="${esc(f.id)}">Remove</button>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </section>
+
+        <!-- Bottom Full-Width Preview & Proper CSV Cells -->
+        ${doneFiles.length || activeFile ? `
+          <section class="bulk-step bulk-bottom-preview">
+            <div class="bulk-card-head">
+              <div>
+                <h3>CSV Preview (${doneFiles.length} row(s) × ${headers.length} columns)</h3>
+                <span class="hint">${ui.aiPatternCols.length ? `AI pattern matched ${ui.aiPatternCols.length} field(s)` : 'Click AI Find Pattern to auto-discover fields across all files'}</span>
+              </div>
+              <div class="bulk-row-btns">
+                <button class="btn mini primary" type="button" data-ai-clean-files ${doneFiles.length ? '' : 'disabled'}>
+                  ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Find Pattern & Fill CSV' : 'Pip ' + ui.aiState + '…'}</span>
+                </button>
+                <div class="bulk-seg">
+                  <button type="button" class="${ui.extractPreviewTab === 'grid' ? 'on' : ''}" data-ext-tab="grid">CSV Cells</button>
+                  <button type="button" class="${ui.extractPreviewTab === 'file' ? 'on' : ''}" data-ext-tab="file">Selected File Text</button>
+                </div>
+              </div>
+            </div>
+
+            ${ui.extractPreviewTab === 'file' && activeFile ? `
+              <div class="bulk-file-preview-box">
+                <div class="bulk-card-head">
+                  <strong>${esc(activeFile.fileName)}</strong>
+                  <span class="bulk-badge">${esc(activeFile.fingerprint)}</span>
+                </div>
+                <pre class="bulk-raw-preview">${esc(activeFile.rawText || activeFile.errorMessage || 'No text extracted.')}</pre>
+              </div>
+            ` : `
+              <div class="bulk-csv-toolbar">
+                <div class="bulk-add-col-wrap">
+                  <input id="bulkNewColName" type="text" placeholder="Add column (e.g. certificate_no)" />
+                  <button class="btn mini ghost" type="button" data-add-csv-col>+ Column</button>
+                </div>
+                <span class="hint">Spreadsheet cells update live for export</span>
+              </div>
+
+              <div class="bulk-table-wrap bulk-csv-wrap">
+                <table class="bulk-csv-sheet" aria-label="CSV spreadsheet preview">
+                  <thead>
+                    <tr>
+                      <th class="bulk-csv-rownum">#</th>
+                      ${headers.map((h, cIdx) => `
+                        <th>
+                          <div class="bulk-csv-th">
+                            <span class="bulk-csv-colletter">${excelColLetter(cIdx)}</span>
+                            <span class="bulk-csv-colname">${esc(h)}</span>
+                            ${h !== 'file_name' && h !== 'layout_group' ? `<button type="button" class="bulk-csv-delcol" data-del-csv-col="${esc(h)}" title="Hide column" aria-label="Remove column ${esc(h)}">×</button>` : ''}
+                          </div>
+                        </th>
+                      `).join('')}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${doneFiles.map((f, rIdx) => `
+                      <tr class="${activeFile && activeFile.id === f.id ? 'is-active-row' : ''}">
+                        <td class="bulk-csv-rownum">${rIdx + 1}</td>
+                        ${headers.map((h) => {
+                          if (h === 'layout_group') return `<td class="bulk-csv-td is-locked"><span class="bulk-csv-chip">${esc(f.fingerprint)}</span></td>`;
+                          const val = f.fields[h] || '';
+                          const aiHit = f.aiFilled && f.aiFilled[h] ? '1' : '0';
+                          return `<td class="bulk-csv-td ${val ? '' : 'is-empty'}"><input class="bulk-csv-cell" data-ai-filled="${aiHit}" data-edit-file="${esc(f.id)}" data-edit-field="${esc(h)}" value="${esc(val)}" placeholder="—" aria-label="Row ${rIdx + 1} ${esc(h)}" /></td>`;
+                        }).join('')}
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+
+            <div class="bulk-export-bar">
+              <label class="bulk-check"><input type="checkbox" id="csvBom" ${ui.csvOpts.includeBom ? 'checked' : ''} /> <span>Excel UTF-8 BOM</span></label>
+              <label class="bulk-check"><input type="checkbox" id="csvFormula" ${ui.csvOpts.neutralizeFormulas ? 'checked' : ''} /> <span>Formula guard (=, +, -, @)</span></label>
+              <label class="bulk-inline-field">
+                <span>Delimiter</span>
+                <select id="csvDelim">
+                  <option value="," ${ui.csvOpts.delimiter === ',' ? 'selected' : ''}>Comma (,)</option>
+                  <option value=";" ${ui.csvOpts.delimiter === ';' ? 'selected' : ''}>Semicolon (;)</option>
+                  <option value="	" ${ui.csvOpts.delimiter === '\t' ? 'selected' : ''}>Tab (TSV)</option>
+                </select>
+              </label>
+              <div class="bulk-row-btns ml-auto">
+                <button class="btn primary" type="button" data-export-files-csv ${doneFiles.length ? '' : 'disabled'}>Export CSV</button>
+                <button class="btn ghost" type="button" data-export-files-zip ${doneFiles.length ? '' : 'disabled'}>Export ZIP + Audit</button>
+              </div>
+            </div>
+          </section>
+        ` : ''}
+      </div>
+    `;
   }
 
-  async function generateDocs() {
-    if (ui.busy) return;
-    const built = generationItems();
-    if (!built) return;
-    const { items, types, selected, batchId } = built;
-    ui.error = '';
-    ui.result = null;
-    ui.busy = 'Preparing documents…';
-    ui.progress = .35;
-    ui.progressNote = `${items.length} document${items.length === 1 ? '' : 's'} from ${selected.length} row${selected.length === 1 ? '' : 's'}.`;
-    paint();
-    await new Promise((r) => setTimeout(r, 30));
+  /* ---------------- View 2 & 3: Records -> Docs / Template + Sequence ---------------- */
 
-    let saved = false;
-    if (ui.saveLibrary && QDWorkspace) {
-      const added = QDWorkspace.addDocs(items.map((i) => i.doc));
-      saved = added === items.length;
-      if (!saved) ui.error = 'Only part of the batch fit in the library. Keep the ZIP for a full copy.';
+  function renderRecordsToDocsView() {
+    const quality = computeQuality();
+    const records = resolvedRecordObjects(quality);
+    const catalog = QDBulk.catalog();
+    const hasErrors = quality && quality.issues.some((i) => i.severity === 'error');
+    const previewIdx = Math.min(Math.max(0, ui.previewIndex), Math.max(0, records.length - 1));
+    const currentRec = records[previewIdx] || null;
+    const isSeqMode = ui.mode === 'template_sequence';
+    const teamCount = window.ws && Array.isArray(ws.team) ? ws.team.length : 0;
+    const catIds = catalog.map((c) => c.id || c.type).filter(Boolean);
+    if (ui.templateMode === 'catalog' && catIds.length && !catIds.includes(ui.types[0])) {
+      ui.types = [catIds.includes('completionCertificate') ? 'completionCertificate' : catIds[0]];
+      refreshMappings();
     }
-    QDBulk.saveMapping(ui.headers, types, 'sheet', ui.mapping);
-    const entry = {
-      id: batchId,
-      name: ui.fileName || 'Spreadsheet batch',
-      mode: 'sheet',
-      types,
-      records: selected.length,
-      docs: items.length,
-      docIds: saved ? items.map((i) => i.doc.id) : [],
-      firstId: saved && items[0] ? items[0].doc.id : '',
-      saved,
-    };
-    QDBulk.addHistory(entry);
-    ui.result = { kind: 'docs', items, entry, saved, batchId };
-    ui.busy = '';
-    paint();
-    const node = document.querySelector('.bulk-result');
-    if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (typeof toast === 'function') toast(`${items.length} document${items.length === 1 ? '' : 's'} ready.`);
+
+    return `
+      <div class="bulk-workspace">
+        <div class="bulk-process-split">
+          <!-- Left Column: All Steps Vertical -->
+          <div class="bulk-steps-col">
+            <section class="bulk-step">
+              <div class="bulk-card-head">
+                <h3>1. Choose Data Source</h3>
+                ${ui.dataset ? `<span class="bulk-badge">${esc(ui.dataset.encoding || 'utf-8')} · ${esc(ui.dataset.delimiter === '\t' ? 'TSV' : ui.dataset.delimiter)}</span>` : ''}
+              </div>
+
+              <div class="bulk-opt-tiles">
+                <label class="bulk-opt-tile" for="bulkSheetInput">
+                  <span class="bot-ico">${ico('upload') || ico('file')}</span>
+                  <b>Upload Sheet</b>
+                  <small>CSV, TSV, XLSX, JSON</small>
+                  <input id="bulkSheetInput" type="file" accept=".csv,.tsv,.xlsx,.xls,.ods,.json,.txt" hidden />
+                </label>
+
+                <button type="button" class="bulk-opt-tile ${ui.pasteOpen ? 'on' : ''}" data-toggle-paste>
+                  <span class="bot-ico">${ico('edit') || ico('copy')}</span>
+                  <b>Paste Rows</b>
+                  <small>Spreadsheet or JSON</small>
+                </button>
+
+                <button type="button" class="bulk-opt-tile ${ui.dataset && ui.dataset.name === 'QuickDoc People Roster' ? 'on' : ''}" data-load-roster ${teamCount ? '' : 'disabled'}>
+                  <span class="bot-ico">${ico('users') || ico('user')}</span>
+                  <b>People Roster</b>
+                  <small>${teamCount ? teamCount + ' person(s)' : 'No saved people'}</small>
+                </button>
+              </div>
+
+              ${ui.pasteOpen ? `
+                <div class="bulk-paste-box">
+                  <textarea id="bulkPasteArea" rows="4" placeholder="Paste CSV, TSV, or JSON array...">${esc(ui.pasteText)}</textarea>
+                  <button class="btn mini primary" type="button" data-apply-paste>Load pasted records</button>
+                </div>
+              ` : ''}
+              ${ui.dataset ? `<p class="hint bulk-mt">${esc(ui.dataset.name)}: <strong>${ui.dataset.rows.length}</strong> rows × <strong>${ui.dataset.headers.length}</strong> columns.</p>` : ''}
+            </section>
+
+            <section class="bulk-step">
+              <div class="bulk-card-head">
+                <h3>2. Choose Template</h3>
+                <div class="bulk-seg">
+                  <button type="button" class="${ui.templateMode === 'catalog' ? 'on' : ''}" data-tpl-mode="catalog">Catalog</button>
+                  <button type="button" class="${ui.templateMode === 'custom' ? 'on' : ''}" data-tpl-mode="custom">Custom {{token}}</button>
+                </div>
+              </div>
+
+              ${ui.templateMode === 'catalog' ? `
+                <div class="bulk-opt-tiles compact">
+                  ${['completionCertificate', 'offerLetter', 'salaryRevision', 'appreciationCertificate'].map((tid) => {
+                    const info = catalog.find((c) => (c.id || c.type) === tid);
+                    if (!info) return '';
+                    const val = info.id || info.type;
+                    return `<button type="button" class="bulk-opt-tile ${ui.types[0] === val ? 'on' : ''}" data-quick-type="${esc(val)}"><b>${esc(info.label)}</b><small>${esc(info.prefix || val)}</small></button>`;
+                  }).join('')}
+                </div>
+                <label class="bulk-inline-field full bulk-mt">
+                  <span>All document templates</span>
+                  <select id="bulkCatalogType">
+                    ${catalog.map((t) => {
+                      const val = t.id || t.type;
+                      return `<option value="${esc(val)}" ${ui.types[0] === val ? 'selected' : ''}>${esc(t.label)}</option>`;
+                    }).join('')}
+                  </select>
+                </label>
+              ` : `
+                <div class="bulk-source-btns">
+                  <label class="btn mini ghost" for="bulkTplUpload">Upload .html / .txt / .docx<input id="bulkTplUpload" type="file" accept=".html,.htm,.txt,.docx" hidden /></label>
+                  <span class="hint">Tokens: ${QDBulk.extractTokens(ui.customHtml).map((t) => `<code>{{${esc(t)}}}</code>`).join(' ') || 'none'}</span>
+                </div>
+                <textarea id="bulkCustomHtml" class="bulk-code-box" rows="4">${esc(ui.customHtml)}</textarea>
+              `}
+            </section>
+
+            ${ui.dataset ? `
+              <section class="bulk-step">
+                <div class="bulk-card-head">
+                  <h3>3. Auto-Mapping Review &amp; Sequence Generator</h3>
+                  <div class="bulk-row-btns">
+                    <button class="btn mini ghost" type="button" data-open-map-modal>Popup Mapper</button>
+                    <label class="bulk-check"><input type="checkbox" id="seqEnable" ${ui.sequenceRule.enabled ? 'checked' : ''} /> <span>Auto-increment IDs</span></label>
+                  </div>
+                </div>
+
+                ${ui.sequenceRule.enabled ? `
+                  <div class="bulk-seq-grid">
+                    <label><span>Target field</span>
+                      <select id="seqTarget">
+                        <option value="r:refNo" ${ui.sequenceRule.targetField === 'r:refNo' ? 'selected' : ''}>Ref / Certificate No.</option>
+                        <option value="p:code" ${ui.sequenceRule.targetField === 'p:code' ? 'selected' : ''}>Employee / Student Code</option>
+                        ${ui.mappings.map((m) => `<option value="${esc(m.targetId)}" ${ui.sequenceRule.targetField === m.targetId ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+                      </select>
+                    </label>
+                    <label><span>Prefix</span><input id="seqPrefix" value="${esc(ui.sequenceRule.prefix)}" /></label>
+                    <label><span>Suffix</span><input id="seqSuffix" value="${esc(ui.sequenceRule.suffix)}" /></label>
+                    <label><span>Start #</span><input id="seqStart" type="number" value="${esc(ui.sequenceRule.resumeFrom != null ? ui.sequenceRule.resumeFrom : ui.sequenceRule.startNumber)}" /></label>
+                    <label><span>Zero-pad</span><input id="seqPad" type="number" min="0" max="12" value="${esc(ui.sequenceRule.zeroPad)}" /></label>
+                    <label><span>Step</span><input id="seqStep" type="number" min="1" value="${esc(ui.sequenceRule.step)}" /></label>
+                    <label><span>Scope</span>
+                      <select id="seqScope">
+                        <option value="per_row" ${ui.sequenceRule.scope === 'per_row' ? 'selected' : ''}>Every row</option>
+                        <option value="skip_blank" ${ui.sequenceRule.scope === 'skip_blank' ? 'selected' : ''}>Skip blank rows</option>
+                        <option value="group_by" ${ui.sequenceRule.scope === 'group_by' ? 'selected' : ''}>Reset per column</option>
+                      </select>
+                    </label>
+                    ${ui.sequenceRule.scope === 'group_by' ? `
+                      <label><span>Group column</span>
+                        <select id="seqGroupCol">
+                          <option value="">— Select —</option>
+                          ${ui.dataset.headers.map((h) => `<option value="${esc(h)}" ${ui.sequenceRule.groupByHeader === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                        </select>
+                      </label>
+                    ` : ''}
+                  </div>
+                  ${quality && quality.dryRun.enabled ? `
+                    <div class="bulk-dry-run">
+                      <span>Dry-run: <strong>${esc(quality.dryRun.firstId || '—')}</strong> → <strong>${esc(quality.dryRun.lastId || '—')}</strong> (${quality.dryRun.totalGenerated} IDs)</span>
+                      ${quality.dryRun.collisions.length ? `<span class="bulk-pill bad">${quality.dryRun.collisions.length} collision(s)</span>` : '<span class="bulk-pill ok">0 collisions</span>'}
+                      ${ui.sequenceRule.resumeFrom != null ? `<button class="btn mini ghost" type="button" data-reset-resume>Reset resume (${ui.sequenceRule.resumeFrom})</button>` : ''}
+                    </div>
+                  ` : ''}
+                ` : ''}
+
+                <div class="bulk-table-wrap">
+                  <table class="bulk-table">
+                    <thead><tr><th>Target</th><th>Confidence</th><th>Source Column</th><th>Transform</th><th>Sample Preview</th></tr></thead>
+                    <tbody>
+                      ${ui.mappings.map((m) => {
+                        const firstRaw = m.sourceColumn ? (ui.dataset.rows[0] && ui.dataset.rows[0][ui.dataset.headers.indexOf(m.sourceColumn)]) || '' : '';
+                        const transformed = m.sourceColumn ? QDBulk.applyTransform(firstRaw, m.transform) : '';
+                        const cls = m.confidence === 'High' ? 'ok' : m.confidence === 'Review' ? 'warn' : 'muted';
+                        return `
+                          <tr>
+                            <td><strong>${esc(m.label)}</strong>${m.required ? ' <span class="bulk-req">*</span>' : ''}</td>
+                            <td><span class="bulk-pill ${cls}" title="${esc(m.reason)}">${esc(m.confidence)}</span></td>
+                            <td>
+                              <select class="bulk-map-select" data-map-target="${esc(m.targetId)}">
+                                <option value="">— Unmapped —</option>
+                                ${ui.dataset.headers.map((h) => `<option value="${esc(h)}" ${m.sourceColumn === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                              </select>
+                            </td>
+                            <td>
+                              <select class="bulk-tr-select" data-tr-target="${esc(m.targetId)}">
+                                <option value="trim" ${m.transform.kind === 'trim' ? 'selected' : ''}>Trim</option>
+                                <option value="uppercase" ${m.transform.kind === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+                                <option value="lowercase" ${m.transform.kind === 'lowercase' ? 'selected' : ''}>lowercase</option>
+                                <option value="titlecase" ${m.transform.kind === 'titlecase' ? 'selected' : ''}>Title Case</option>
+                                <option value="date_iso" ${m.transform.kind === 'date_iso' ? 'selected' : ''}>ISO Date</option>
+                                <option value="currency" ${m.transform.kind === 'currency' ? 'selected' : ''}>Currency</option>
+                                <option value="regex" ${m.transform.kind === 'regex' ? 'selected' : ''}>Regex extract</option>
+                                <option value="fallback" ${m.transform.kind === 'fallback' ? 'selected' : ''}>Default fallback</option>
+                              </select>
+                            </td>
+                            <td class="hint">${esc(transformed || '—')}</td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="bulk-step">
+                <div class="bulk-card-head">
+                  <h3>4. Quality, Drift &amp; Overflow</h3>
+                  <span class="bulk-pill ${hasErrors ? 'bad' : quality.issues.length ? 'warn' : 'ok'}">${hasErrors ? 'Blocked (fix errors)' : quality.issues.length + ' notices'}</span>
+                </div>
+                ${quality.hasNonLatin ? '<p class="bulk-notice info">Non-Latin script detected (Indic / CJK / Arabic): Unicode font stack active.</p>' : ''}
+                ${quality.issues.length ? `
+                  <ul class="bulk-issue-list">
+                    ${quality.issues.slice(0, 8).map((iss) => `<li class="iss-${esc(iss.severity)}">${esc(iss.message)}</li>`).join('')}
+                    ${quality.issues.length > 8 ? `<li class="hint">+ ${quality.issues.length - 8} more notice(s)</li>` : ''}
+                  </ul>
+                ` : '<p class="hint">All rows, required fields, tokens, and serial numbers passed cleanly.</p>'}
+              </section>
+            ` : ''}
+          </div>
+
+          <!-- Right Column: 5. Output Sheet Layout & Export above Full-Height Internal-Scroll Preview -->
+          <div class="bulk-preview-col" aria-label="Export and live preview">
+            <section class="bulk-step bulk-export-top">
+              <div class="bulk-card-head">
+                <h3>5. Output Sheet Layout &amp; Export</h3>
+                <span class="hint">${records.length} ready record(s)</span>
+              </div>
+
+              <div class="bulk-export-controls">
+                <div class="bulk-layout-pills" role="group" aria-label="Output sheet layout">
+                  <button type="button" class="bulk-pill-tab ${ui.printLayout === '1up' ? 'on' : ''}" data-pick-layout="1up">1-up Page</button>
+                  <button type="button" class="bulk-pill-tab ${ui.printLayout === '2up' ? 'on' : ''}" data-pick-layout="2up">2-up Sheet</button>
+                  <button type="button" class="bulk-pill-tab ${ui.printLayout === '4up' ? 'on' : ''}" data-pick-layout="4up">4-up Sheet</button>
+                </div>
+
+                <div class="bulk-row-btns ml-auto">
+                  ${ui.templateMode === 'catalog' ? `<button class="btn mini ghost" type="button" data-save-docs ${!records.length || hasErrors ? 'disabled' : ''}>Save to Docs</button>` : ''}
+                  <button class="btn mini" type="button" data-export-docs="pdf" ${!records.length || hasErrors ? 'disabled' : ''}>Export PDF (${ui.printLayout})</button>
+                  <button class="btn mini primary" type="button" data-export-docs="zip" ${!records.length || hasErrors ? 'disabled' : ''}>Export ZIP + Manifest</button>
+                </div>
+              </div>
+
+              ${ui.run.active || ui.run.cancelled ? `
+                <div class="bulk-progress">
+                  <div class="bulk-card-head">
+                    <strong>${esc(ui.run.cancelled ? 'Cancelled (resume number saved)' : ui.run.paused ? 'Paused' : ui.run.label)}</strong>
+                    <span>${ui.run.done} / ${ui.run.total}</span>
+                  </div>
+                  <div class="bulk-bar"><i style="width:${ui.run.total ? Math.round((ui.run.done / ui.run.total) * 100) : 0}%"></i></div>
+                  <div class="bulk-row-btns bulk-mt">
+                    ${ui.run.active ? `
+                      <button class="btn mini" type="button" data-pause-run>${ui.run.paused ? 'Resume' : 'Pause'}</button>
+                      <button class="btn mini ghost" type="button" data-cancel-run>Cancel</button>
+                    ` : ''}
+                  </div>
+                </div>
+              ` : ''}
+
+              ${ui.result ? `
+                <div class="bulk-result">
+                  <strong>Exported ${ui.result.docsCount} document(s).</strong>
+                  <div class="bulk-row-btns">
+                    <button class="btn mini ghost" type="button" data-dl-manifest>run_manifest.csv</button>
+                    <button class="btn mini ghost" type="button" data-dl-errors>errors.json</button>
+                  </div>
+                </div>
+              ` : ''}
+            </section>
+
+            <section class="bulk-step bulk-preview-pane">
+              <div class="bulk-card-head">
+                <h3>Live Preview</h3>
+                <div class="bulk-row-btns">
+                  <button class="btn mini ghost" type="button" data-prev-rec ${previewIdx <= 0 ? 'disabled' : ''}>‹</button>
+                  <span class="hint">${records.length ? (previewIdx + 1) + ' / ' + records.length : '0 / 0'}</span>
+                  <button class="btn mini ghost" type="button" data-next-rec ${previewIdx >= records.length - 1 ? 'disabled' : ''}>›</button>
+                </div>
+              </div>
+
+              ${records.length ? `
+                <div class="bulk-files-carousel bulk-rec-strip" aria-label="Records carousel">
+                  ${records.slice(0, 60).map((r, idx) => `
+                    <button type="button" class="bulk-carousel-chip ${idx === previewIdx ? 'is-active' : ''}" data-pick-rec="${idx}">
+                      <b>${esc(r.name)}</b>
+                      <small>${esc(r.flat.refNo || r.flat.code || ('#' + (idx + 1)))}</small>
+                    </button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${currentRec
+                ? renderPreviewCard(currentRec, true)
+                : (ui.templateMode === 'custom'
+                  ? renderPreviewCard({ flat: { name: 'Asha Rao', code: 'CERT-2026-0001', designation: 'Senior Engineer', department: 'Platform', date: ui.date } }, true)
+                  : '<div class="bulk-live-preview is-pane is-empty"><p class="hint">Upload a CSV/XLSX/JSON, paste rows, or load People to preview rendered documents here.</p></div>')}
+            </section>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPreviewCard(rec, fullHeight) {
+    if (ui.templateMode === 'custom') {
+      const html = ui.customHtml.replace(/\{\{?\s*([a-zA-Z0-9_.:-]+)\s*\}\}?/g, (_, k) => esc(rec.flat[k] || rec.flat[k.replace(/^[pfr]:/, '')] || ''));
+      return `<div class="bulk-live-preview ${fullHeight ? 'is-pane' : ''}">${html}</div>`;
+    }
+    try {
+      const items = QDBulk.buildDocs({
+        types: ui.types,
+        headers: ui.dataset ? ui.dataset.headers : [],
+        mapping: buildTargetMappingDict(),
+        records: [{ ...rec, selected: true, errors: [], warnings: [] }],
+        date: ui.date,
+        template: ui.template,
+        refStart: ui.sequenceRule.startNumber,
+        filenamePattern: ui.filenamePattern,
+      });
+      if (items[0] && window.QDWorkspace && typeof QDWorkspace.render === 'function') {
+        const fake = items[0].doc;
+        if (rec.flat.refNo) fake.refNo = rec.flat.refNo;
+        if (rec.flat.code && fake.employeeData) fake.employeeData.code = rec.flat.code;
+        return `<div class="bulk-live-preview ${fullHeight ? 'is-pane' : 'bulk-scaled'}">${QDWorkspace.render(fake)}</div>`;
+      }
+      return `<div class="bulk-live-preview ${fullHeight ? 'is-pane' : ''}"><pre>${esc(JSON.stringify(rec.flat, null, 2))}</pre></div>`;
+    } catch (err) {
+      return `
+        <div class="bulk-live-preview ${fullHeight ? 'is-pane' : ''} is-empty">
+          <div class="bulk-preview-fallback">
+            <strong>Preview needs column mapping</strong>
+            <p class="hint">${esc((err && err.message) || 'Map required columns to render this template.')}</p>
+            ${ui.dataset ? '<button class="btn mini primary" type="button" data-open-map-modal>Map columns in popup</button>' : ''}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function renderMappingModal() {
+    if (!ui.mappingModalOpen || !ui.dataset) return '';
+    const unmappedCount = ui.mappings.filter((m) => m.confidence !== 'High').length;
+    return `
+      <div class="bulk-modal-backdrop" role="presentation">
+        <dialog open class="bulk-map-dialog" aria-label="Map CSV columns">
+          <div class="bulk-map-dialog-head">
+            <div>
+              <h3>Map Spreadsheet Columns</h3>
+              <p class="hint">${esc(ui.dataset.name)} · ${ui.dataset.rows.length} rows × ${ui.dataset.headers.length} columns · ${unmappedCount} column(s) need review</p>
+            </div>
+            <div class="bulk-row-btns">
+              <button class="btn mini ghost" type="button" data-ai-map-cols>${ui.aiState === 'idle' ? 'AI Auto-Map' : 'Pip ' + ui.aiState + '…'}</button>
+              <button class="btn mini ghost" type="button" data-close-map-modal aria-label="Close mapping popup">×</button>
+            </div>
+          </div>
+
+          <div class="bulk-map-dialog-body">
+            <table class="bulk-table">
+              <thead><tr><th>Target Field</th><th>Confidence</th><th>CSV Column</th><th>Transform</th><th>Row 1 Value</th></tr></thead>
+              <tbody>
+                ${ui.mappings.map((m) => {
+                  const firstRaw = m.sourceColumn ? (ui.dataset.rows[0] && ui.dataset.rows[0][ui.dataset.headers.indexOf(m.sourceColumn)]) || '' : '';
+                  const transformed = m.sourceColumn ? QDBulk.applyTransform(firstRaw, m.transform) : '';
+                  const cls = m.confidence === 'High' ? 'ok' : m.confidence === 'Review' ? 'warn' : 'muted';
+                  return `
+                    <tr>
+                      <td><strong>${esc(m.label)}</strong>${m.required ? ' <span class="bulk-req">*</span>' : ''}</td>
+                      <td><span class="bulk-pill ${cls}" title="${esc(m.reason)}">${esc(m.confidence)}</span></td>
+                      <td>
+                        <select class="bulk-map-select" data-map-target="${esc(m.targetId)}">
+                          <option value="">— Unmapped —</option>
+                          ${ui.dataset.headers.map((h) => `<option value="${esc(h)}" ${m.sourceColumn === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}
+                        </select>
+                      </td>
+                      <td>
+                        <select class="bulk-tr-select" data-tr-target="${esc(m.targetId)}">
+                          <option value="trim" ${m.transform.kind === 'trim' ? 'selected' : ''}>Trim</option>
+                          <option value="uppercase" ${m.transform.kind === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+                          <option value="lowercase" ${m.transform.kind === 'lowercase' ? 'selected' : ''}>lowercase</option>
+                          <option value="titlecase" ${m.transform.kind === 'titlecase' ? 'selected' : ''}>Title Case</option>
+                          <option value="date_iso" ${m.transform.kind === 'date_iso' ? 'selected' : ''}>ISO Date</option>
+                          <option value="currency" ${m.transform.kind === 'currency' ? 'selected' : ''}>Currency</option>
+                          <option value="regex" ${m.transform.kind === 'regex' ? 'selected' : ''}>Regex extract</option>
+                          <option value="fallback" ${m.transform.kind === 'fallback' ? 'selected' : ''}>Default fallback</option>
+                        </select>
+                      </td>
+                      <td class="hint">${esc(transformed || '—')}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bulk-map-dialog-foot">
+            <span class="hint">Changes update validation &amp; live preview immediately.</span>
+            <button class="btn primary" type="button" data-close-map-modal>Apply Mapping &amp; Preview</button>
+          </div>
+        </dialog>
+      </div>
+    `;
+  }
+
+  function renderPasswordModal() {
+    if (!ui.pendingPwFileId) return '';
+    const f = ui.files.find((x) => x.id === ui.pendingPwFileId);
+    if (!f) return '';
+    return `
+      <dialog open class="bulk-pw-dialog">
+        <form method="dialog" class="bulk-pw-form">
+          <h3>Password-Protected PDF</h3>
+          <p class="hint">Enter password once to extract <strong>${esc(f.fileName)}</strong>. Passwords are never saved.</p>
+          <input id="bulkPdfPw" type="password" autocomplete="off" placeholder="PDF password" />
+          <div class="bulk-row-btns">
+            <button class="btn primary" type="button" data-submit-pw>Unlock once</button>
+            <button class="btn ghost" type="button" data-skip-pw>Skip file</button>
+          </div>
+        </form>
+      </dialog>
+    `;
+  }
+
+  /* ---------------- Actions & Handlers ---------------- */
+
+  function applyPreset(preset) {
+    if (preset === 'certificates') {
+      ui.mode = 'template_sequence';
+      ui.templateMode = 'catalog';
+      ui.types = ['completionCertificate'];
+      ui.sequenceRule.enabled = true;
+      ui.sequenceRule.prefix = 'CERT-2026-';
+      ui.printLayout = '1up';
+      if (!ui.dataset && window.ws && Array.isArray(ws.team) && ws.team.length) loadTeamRoster();
+    } else if (preset === 'offers') {
+      ui.mode = 'records_to_docs';
+      ui.templateMode = 'catalog';
+      ui.types = ['offerLetter'];
+      ui.sequenceRule.enabled = false;
+      ui.printLayout = '1up';
+    } else if (preset === 'ocr_csv') {
+      ui.mode = 'files_to_csv';
+    } else if (preset === 'print_4up') {
+      ui.mode = 'records_to_docs';
+      ui.templateMode = 'custom';
+      ui.printLayout = '4up';
+      ui.sequenceRule.enabled = true;
+      ui.sequenceRule.prefix = 'BADGE-';
+      if (!ui.dataset && window.ws && Array.isArray(ws.team) && ws.team.length) loadTeamRoster();
+    }
+    refreshMappings();
+    render();
+  }
+
+  async function processFilesList(fileList) {
+    ui.fileBusy = true;
+    const queue = Array.from(fileList || []).map((file, idx) => ({
+      id: 'f_' + Date.now() + '_' + idx,
+      file,
+      fileName: file.name,
+      pageCount: 1,
+      ocrUsed: false,
+      fingerprint: 'PENDING',
+      status: 'processing',
+      rawText: '',
+      fields: { file_name: file.name },
+      errorMessage: '',
+    }));
+    ui.files = ui.files.concat(queue);
+    render();
+
+    let cursor = 0;
+    async function worker() {
+      while (cursor < queue.length) {
+        const entry = queue[cursor++];
+        try {
+          const out = await QDBulk.extractFileToRecord(entry.file, { ocrLang: ui.ocrLang, allowOcr: true });
+          Object.assign(entry, { status: 'done', ...out });
+        } catch (err) {
+          if (err && err.code === 'PASSWORD_REQUIRED') {
+            entry.status = 'needs_password';
+            entry.errorMessage = 'Password required';
+            if (!ui.pendingPwFileId) ui.pendingPwFileId = entry.id;
+          } else {
+            entry.status = 'error';
+            entry.errorMessage = (err && err.message) || 'Unreadable file';
+          }
+        }
+        render();
+      }
+    }
+    await Promise.all([worker(), worker()]);
+    ui.fileBusy = false;
+    if (typeof QDBulk.discoverBatchSchema === 'function') {
+      QDBulk.discoverBatchSchema(ui.files);
+    }
+    render();
+    if (window.LocalAI && LocalAI.ready && ui.files.some((f) => f.status === 'done' && f.rawText)) {
+      runAiCleanup('files');
+    }
+  }
+
+  async function retryFileWithPassword(id, password) {
+    const entry = ui.files.find((f) => f.id === id);
+    if (!entry || !entry.file) { ui.pendingPwFileId = null; render(); return; }
+    ui.pendingPwFileId = null;
+    entry.status = 'processing';
+    render();
+    try {
+      const out = await QDBulk.extractFileToRecord(entry.file, { ocrLang: ui.ocrLang, password, allowOcr: true });
+      Object.assign(entry, { status: 'done', errorMessage: '', ...out });
+    } catch (err) {
+      entry.status = err && err.code === 'PASSWORD_REQUIRED' ? 'needs_password' : 'error';
+      entry.errorMessage = (err && err.message) || 'Could not unlock PDF';
+    }
+    render();
+  }
+
+  async function runAiCleanup(kind) {
+    if (!window.LocalAI || typeof LocalAI.ask !== 'function') {
+      if (typeof toast === 'function') toast('Local AI is not ready yet.');
+      return;
+    }
+    ui.aiState = 'thinking';
+    render();
+    try {
+      if (kind === 'map' && ui.dataset) {
+        const unmapped = ui.mappings.filter((m) => m.confidence === 'Unmapped');
+        if (!unmapped.length) { ui.aiState = 'idle'; render(); return; }
+        ui.aiState = 'writing';
+        render();
+        const prompt = `Map source headers ${JSON.stringify(ui.dataset.headers)} to targets ${JSON.stringify(unmapped.map((u) => u.targetId))}. Reply ONLY JSON object {targetId: sourceHeader}.`;
+        const reply = await LocalAI.ask(prompt, { maxTokens: 240 });
+        const m = String(reply || '').match(/\{[\s\S]*\}/);
+        if (m) {
+          const obj = JSON.parse(m[0]);
+          Object.entries(obj).forEach(([k, v]) => {
+            if (ui.dataset.headers.includes(v)) ui.mappingOverrides[k] = v;
+          });
+          refreshMappings();
+        }
+      } else if (kind === 'files' && ui.files.length) {
+        const done = ui.files.filter((x) => x.status === 'done' && x.rawText);
+        if (!done.length) { ui.aiState = 'idle'; render(); return; }
+
+        // Pass 1: Discover recurring pattern columns across ALL uploaded files together
+        const samples = done.slice(0, 6).map((f, i) => `File ${i + 1} (${f.fileName}):\n${f.rawText.slice(0, 420)}`).join('\n---\n');
+        const schemaPrompt = `Analyze these extracted documents and find the common repeating CSV columns across all of them. Reply ONLY with a JSON array of 3 to 8 clean snake_case column names (e.g. ["name","id","date","department","amount"]).\n\n${samples}`;
+        const schemaReply = await LocalAI.ask(schemaPrompt, { maxTokens: 160 });
+        const arrMatch = String(schemaReply || '').match(/\[[\s\S]*?\]/);
+        let patternCols = ['name', 'id', 'date', 'email', 'amount'];
+        if (arrMatch) {
+          try {
+            const parsed = JSON.parse(arrMatch[0]);
+            const clean = parsed.map((k) => String(k || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).filter((k) => k && k !== 'file_name' && k !== 'layout_group');
+            if (clean.length) patternCols = Array.from(new Set(clean)).slice(0, 10);
+          } catch (err) { /* keep defaults */ }
+        }
+        ui.aiPatternCols = patternCols;
+        patternCols.forEach((c) => { if (!ui.extraCsvColumns.includes(c)) ui.extraCsvColumns.push(c); });
+
+        // Pass 2: Extract matching pattern fields for EVERY added file into CSV cells
+        ui.aiState = 'writing';
+        render();
+        for (const f of done) {
+          const fillPrompt = `Extract values for ONLY these JSON columns ${JSON.stringify(patternCols)} from this document text. Use "" if absent. Reply ONLY with a JSON object.\n\nFile: ${f.fileName}\n${f.rawText.slice(0, 1100)}`;
+          const reply = await LocalAI.ask(fillPrompt, { maxTokens: 240 });
+          const m = String(reply || '').match(/\{[\s\S]*\}/);
+          if (m) {
+            try {
+              const extra = JSON.parse(m[0]);
+              f.aiFilled = f.aiFilled || {};
+              patternCols.forEach((col) => {
+                const v = extra[col];
+                if (v != null && String(v).trim() !== '' && String(v).trim() !== 'null') {
+                  f.fields[col] = String(v).trim();
+                  f.aiFilled[col] = true;
+                }
+              });
+            } catch (err) { /* keep deterministic fields */ }
+          }
+          render();
+        }
+      }
+    } catch (err) { /* preserve deterministic mappings */ }
+    ui.aiState = 'idle';
+    render();
+  }
+
+  function loadTeamRoster() {
+    const list = (window.ws && Array.isArray(ws.team)) ? ws.team : [];
+    if (!list.length) return;
+    const headers = ['name', 'code', 'designation', 'department', 'email', 'phone', 'doj'];
+    const rows = list.map((p) => headers.map((h) => String(p[h] || '')));
+    ui.dataset = { name: 'QuickDoc People Roster', encoding: 'utf-8', delimiter: ',', headers, rows, raggedRowIndices: [] };
+    ui.mappingOverrides = {};
+    refreshMappings();
+    render();
+  }
+
+  async function exportDocsBatch(mode) {
+    if (!ui.dataset || ui.run.active) return;
+    const quality = computeQuality();
+    const records = resolvedRecordObjects(quality);
+    if (!records.length) return;
+
+    const total = records.length;
+    ui.run = { active: true, paused: false, cancelled: false, label: mode === 'zip' ? 'Building chunked ZIP…' : 'Rendering PDF sheets…', done: 0, total, lastSequenceNumber: null };
+    ui.result = null;
+    render();
+
+    const batchItems = [];
+    const manifest = [];
+    const errors = [];
+    const baseStart = ui.sequenceRule.resumeFrom != null ? Number(ui.sequenceRule.resumeFrom) : Number(ui.sequenceRule.startNumber);
+
+    try {
+      const transformedRows = transformedDatasetRows();
+      let catalogItems = [];
+      if (ui.templateMode === 'catalog') {
+        catalogItems = QDBulk.buildDocs({
+          types: ui.types,
+          headers: ui.dataset.headers,
+          mapping: buildTargetMappingDict(),
+          records: records.map((r, idx) => ({ ...r, row: transformedRows[idx], errors: [], warnings: [] })),
+          date: ui.date,
+          template: ui.template,
+          refStart: baseStart,
+          filenamePattern: ui.filenamePattern,
+          batchId: 'batch_' + Date.now().toString(36),
+        });
+      }
+
+      for (let i = 0; i < total; i++) {
+        const rec = records[i];
+        const cat = catalogItems[i];
+        if (cat && ui.sequenceRule.enabled && quality.ids[i] && ui.sequenceRule.targetField === 'r:refNo') {
+          cat.doc.refNo = quality.ids[i];
+        }
+        batchItems.push({
+          doc: cat ? cat.doc : null,
+          customHtml: ui.templateMode === 'custom' ? ui.customHtml : null,
+          flatValues: rec.flat,
+          filename: (cat ? cat.filename : (QDBulk.fileToken(rec.name) + '-' + (i + 1) + '.pdf')),
+          sequenceId: (quality && quality.ids[i]) || (cat && cat.doc.refNo) || '',
+          recordKey: rec.flat.code || rec.flat.email || ('row-' + (i + 1)),
+        });
+      }
+
+      if (mode === 'pdf') {
+        const blob = await QDBulk.printSheetsPdf(
+          batchItems,
+          { layout: ui.printLayout, shouldPause: () => ui.run.paused, shouldCancel: () => ui.run.cancelled },
+          (done, tot, name) => {
+            ui.run.done = done;
+            ui.run.lastSequenceNumber = baseStart + done * ui.sequenceRule.step;
+            manifest.push({ index: done - 1, recordKey: batchItems[done - 1].recordKey, outputName: name, sequenceId: batchItems[done - 1].sequenceId, status: 'ok' });
+            render();
+          },
+        );
+        downloadBlob(blob, `bulk-${ui.printLayout}.pdf`);
+      } else {
+        const entries = [];
+        const enc = new TextEncoder();
+        for (let i = 0; i < batchItems.length; i++) {
+          if (ui.run.cancelled) throw new Error('CANCELLED');
+          while (ui.run.paused) {
+            if (ui.run.cancelled) throw new Error('CANCELLED');
+            await new Promise((r) => setTimeout(r, 120));
+          }
+          const item = batchItems[i];
+          try {
+            if (item.doc) {
+              const single = await QDBulk.docPdfEntries([item]);
+              entries.push(single[0]);
+            } else {
+              const blob = await QDBulk.printSheetsPdf([item], { layout: ui.printLayout });
+              entries.push({ name: item.filename, bytes: new Uint8Array(await blob.arrayBuffer()) });
+            }
+            manifest.push({ index: i, recordKey: item.recordKey, outputName: item.filename, sequenceId: item.sequenceId, status: 'ok' });
+          } catch (rowErr) {
+            errors.push({ index: i, sourceName: item.recordKey, code: 'RENDER_ERROR', message: rowErr.message || 'Render error', recoverable: true, timestamp: new Date().toISOString() });
+            manifest.push({ index: i, recordKey: item.recordKey, outputName: item.filename, sequenceId: item.sequenceId, status: 'error', message: rowErr.message });
+          }
+          ui.run.done = i + 1;
+          ui.run.lastSequenceNumber = baseStart + (i + 1) * ui.sequenceRule.step;
+          render();
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        entries.push({ name: 'run_manifest.csv', bytes: enc.encode(QDBulk.buildManifestCsv(manifest)) });
+        entries.push({ name: 'errors.json', bytes: enc.encode(QDBulk.buildErrorsJson(errors)) });
+        downloadBlob(QDBulk.zip(entries), 'bulk-studio-batch.zip');
+      }
+
+      QDBulk.addHistory({ id: 'hist_' + Date.now(), title: ui.dataset.name, count: batchItems.length });
+      ui.result = { docsCount: batchItems.length, manifest, errors, action: mode };
+      ui.run.active = false;
+    } catch (err) {
+      if (err && err.message === 'CANCELLED') {
+        ui.run.active = false;
+        ui.run.cancelled = true;
+        if (ui.run.lastSequenceNumber != null) ui.sequenceRule.resumeFrom = ui.run.lastSequenceNumber;
+        ui.result = { docsCount: manifest.length, manifest, errors, action: 'cancelled' };
+      } else {
+        ui.run.active = false;
+        if (typeof toast === 'function') toast(err.message || 'Batch export failed.', 'bad');
+      }
+    }
+    render();
+  }
+
+  function exportFilesCsvOrZip(asZip) {
+    const done = ui.files.filter((f) => f.status === 'done');
+    if (!done.length) return;
+    const headers = activeCsvHeaders(done);
+    const rows = done.map((f) => headers.map((h) => (h === 'layout_group' ? f.fingerprint : f.fields[h] || '')));
+    const csv = QDBulk.buildCsv(headers, rows, ui.csvOpts);
+    if (!asZip) {
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'extracted-files.csv');
+      return;
+    }
+    const enc = new TextEncoder();
+    const manifest = ui.files.map((f, idx) => ({ index: idx, recordKey: f.fileName, outputName: 'extracted-files.csv', status: f.status === 'done' ? 'ok' : 'error', message: f.errorMessage || '' }));
+    const errors = ui.files.filter((f) => f.status !== 'done').map((f, idx) => ({ index: idx, sourceName: f.fileName, code: f.status.toUpperCase(), message: f.errorMessage || f.status, recoverable: true, timestamp: new Date().toISOString() }));
+    const blob = QDBulk.zip([
+      { name: 'extracted-files.csv', bytes: enc.encode(csv) },
+      { name: 'run_manifest.csv', bytes: enc.encode(QDBulk.buildManifestCsv(manifest)) },
+      { name: 'errors.json', bytes: enc.encode(QDBulk.buildErrorsJson(errors)) },
+    ]);
+    downloadBlob(blob, 'extracted-files-bundle.zip');
   }
 
   function downloadBlob(blob, name) {
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 8000);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function exportZip() {
-    if (ui.busy || !ui.result || ui.result.kind !== 'docs') return;
-    const items = ui.result.items;
-    ui.busy = 'Rendering PDFs for the ZIP…';
-    ui.progress = 0;
-    ui.progressNote = 'This runs in your browser — a long batch takes a few minutes.';
-    paint();
-    try {
-      const entries = await QDBulk.docPdfEntries(items, (done, total, name) => {
-        progressUpdate(`Rendering ${done} of ${total} — ${name}`, done / (total + 1));
+  /* ---------------- Event Binding ---------------- */
+
+  function bind() {
+    if (!rootEl) return;
+
+    rootEl.querySelectorAll('[data-pick-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.mode = btn.dataset.pickMode === 'template_sequence' ? 'records_to_docs' : btn.dataset.pickMode;
+        if (btn.dataset.pickMode === 'template_sequence') ui.sequenceRule.enabled = true;
+        render();
       });
-      const manifest = ['filename,type,name,reference,date'].concat(items.map((i, n) =>
-        [entries[n].name, i.type, (i.record && i.record.values['p:name']) || i.doc.employeeData.name || '', i.doc.refNo || '', i.doc.date || '']
-          .map((v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(','))).join('\n');
-      const base = QDBulk.fileToken((ui.fileName || 'quickdoc').replace(/\.[^.]+$/, '')) || 'quickdoc';
-      const folder = base + '-' + (ui.date || today());
-      entries.forEach((entry) => { entry.name = folder + '/' + entry.name; });
-      entries.push({ name: folder + '/manifest.csv', bytes: new TextEncoder().encode(manifest) });
-      const blob = QDBulk.zip(entries);
-      downloadBlob(blob, base + '-documents.zip');
-      if (typeof toast === 'function') toast(`${items.length} PDF${items.length === 1 ? '' : 's'} downloaded in a ZIP.`);
-    } catch (err) {
-      ui.error = 'The ZIP could not be prepared. Try a combined PDF or a smaller selection.';
-    }
-    ui.busy = '';
-    paint();
-  }
+    });
 
-  async function exportCombined() {
-    if (ui.busy || !ui.result || ui.result.kind !== 'docs') return;
-    const items = ui.result.items;
-    ui.busy = 'Building one combined PDF…';
-    ui.progress = 0;
-    paint();
-    try {
-      const blob = await QDBulk.combinedPdf(items, (done, total, name) => {
-        progressUpdate(`Page set ${done} of ${total} — ${name}`, done / (total + 1));
+    rootEl.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+    });
+
+    rootEl.querySelectorAll('[data-back-hub]').forEach((b) => b.addEventListener('click', () => { ui.mode = null; ui.result = null; render(); }));
+    rootEl.querySelectorAll('[data-del-hist]').forEach((b) => b.addEventListener('click', () => { QDBulk.removeHistory(b.dataset.delHist); render(); }));
+
+    /* Files -> CSV listeners */
+    const multiIn = rootEl.querySelector('#bulkMultiFiles');
+    if (multiIn) multiIn.addEventListener('change', (e) => { if (e.target.files.length) processFilesList(e.target.files); });
+    rootEl.querySelectorAll('[data-file-drop]').forEach((dz) => {
+      dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dz.classList.remove('over');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          processFilesList(e.dataTransfer.files);
+        }
       });
-      const base = QDBulk.fileToken((ui.fileName || 'quickdoc').replace(/\.[^.]+$/, '')) || 'quickdoc';
-      downloadBlob(blob, base + '-combined.pdf');
-      if (typeof toast === 'function') toast('Combined PDF downloaded.');
-    } catch (err) {
-      ui.error = 'The combined PDF could not be built. Try the ZIP instead.';
-    }
-    ui.busy = '';
-    paint();
-  }
+    });
+    const ocrSel = rootEl.querySelector('#bulkOcrLang');
+    if (ocrSel) ocrSel.addEventListener('change', (e) => { ui.ocrLang = e.target.value; });
+    rootEl.querySelectorAll('[data-remove-file]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); ui.files = ui.files.filter((f) => f.id !== b.dataset.removeFile); if (ui.selectedFileId === b.dataset.removeFile) ui.selectedFileId = null; render(); }));
+    rootEl.querySelectorAll('[data-retry-file]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const f = ui.files.find((x) => x.id === b.dataset.retryFile);
+      if (f && f.file) processFilesList([f.file]);
+    }));
+    rootEl.querySelectorAll('[data-unlock-file]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); ui.pendingPwFileId = b.dataset.unlockFile; render(); }));
+    rootEl.querySelectorAll('[data-select-file]').forEach((card) => card.addEventListener('click', () => {
+      ui.selectedFileId = card.dataset.selectFile;
+      render();
+    }));
+    rootEl.querySelectorAll('[data-ext-tab]').forEach((b) => b.addEventListener('click', () => {
+      ui.extractPreviewTab = b.dataset.extTab;
+      render();
+    }));
+    const carEl = rootEl.querySelector('#bulkFilesCarousel');
+    rootEl.querySelector('[data-carousel-prev]')?.addEventListener('click', () => { if (carEl) carEl.scrollBy({ left: -260, behavior: 'smooth' }); });
+    rootEl.querySelector('[data-carousel-next]')?.addEventListener('click', () => { if (carEl) carEl.scrollBy({ left: 260, behavior: 'smooth' }); });
+    rootEl.querySelectorAll('[data-pick-rec]').forEach((b) => b.addEventListener('click', () => {
+      ui.previewIndex = Number(b.dataset.pickRec) || 0;
+      render();
+    }));
+    rootEl.querySelectorAll('[data-edit-file]').forEach((inp) => inp.addEventListener('change', () => {
+      const f = ui.files.find((x) => x.id === inp.dataset.editFile);
+      if (f) f.fields[inp.dataset.editField] = inp.value;
+    }));
+    const bom = rootEl.querySelector('#csvBom');
+    if (bom) bom.addEventListener('change', (e) => { ui.csvOpts.includeBom = e.target.checked; });
+    const fg = rootEl.querySelector('#csvFormula');
+    if (fg) fg.addEventListener('change', (e) => { ui.csvOpts.neutralizeFormulas = e.target.checked; });
+    const delSel = rootEl.querySelector('#csvDelim');
+    if (delSel) delSel.addEventListener('change', (e) => { ui.csvOpts.delimiter = e.target.value; });
+    rootEl.querySelector('[data-export-files-csv]')?.addEventListener('click', () => exportFilesCsvOrZip(false));
+    rootEl.querySelector('[data-export-files-zip]')?.addEventListener('click', () => exportFilesCsvOrZip(true));
+    rootEl.querySelectorAll('[data-ai-clean-files]').forEach((b) => b.addEventListener('click', () => runAiCleanup('files')));
+    rootEl.querySelector('[data-add-csv-col]')?.addEventListener('click', () => {
+      const inp = rootEl.querySelector('#bulkNewColName');
+      const key = String((inp && inp.value) || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      if (!key) return;
+      ui.removedCsvColumns = ui.removedCsvColumns.filter((c) => c !== key);
+      if (!ui.extraCsvColumns.includes(key)) ui.extraCsvColumns.push(key);
+      render();
+    });
+    rootEl.querySelectorAll('[data-del-csv-col]').forEach((b) => b.addEventListener('click', () => {
+      const col = b.dataset.delCsvCol;
+      if (col && !ui.removedCsvColumns.includes(col)) ui.removedCsvColumns.push(col);
+      render();
+    }));
 
-  async function exportSample() {
-    if (ui.busy) return;
-    let items = null;
-    if (ui.result && ui.result.kind === 'docs') {
-      items = [ui.result.items[0]];
-    } else {
-      const record = ui.records.find((r) => r.index === ui.sampleRow && !r.errors.length);
-      if (!record) { if (typeof toast === 'function') toast('Choose a valid row first.', 'bad'); return; }
-      const built = QDBulk.buildDocs({
-        types: selectedTypes(), headers: ui.headers, mapping: ui.mapping, records: [{ ...record, selected: true }],
-        date: ui.date, template: ui.template, refStart: ui.refStart, filenamePattern: ui.filenamePattern,
+    /* Password modal */
+    rootEl.querySelector('[data-submit-pw]')?.addEventListener('click', () => {
+      const pw = (rootEl.querySelector('#bulkPdfPw') || {}).value || '';
+      retryFileWithPassword(ui.pendingPwFileId, pw);
+    });
+    rootEl.querySelector('[data-skip-pw]')?.addEventListener('click', () => {
+      const f = ui.files.find((x) => x.id === ui.pendingPwFileId);
+      if (f) f.status = 'error';
+      ui.pendingPwFileId = null;
+      render();
+    });
+
+    /* Records -> Docs listeners */
+    const sheetIn = rootEl.querySelector('#bulkSheetInput');
+    if (sheetIn) sheetIn.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        ui.dataset = await QDBulk.parseRecordsInput(file);
+        ui.mappingOverrides = {};
+        refreshMappings();
+        ui.previewIndex = 0;
+        ui.mappingModalOpen = ui.mappings.some((m) => m.confidence !== 'High');
+        render();
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Could not parse dataset.', 'bad');
+      }
+    });
+
+    rootEl.querySelector('[data-toggle-paste]')?.addEventListener('click', () => { ui.pasteOpen = !ui.pasteOpen; render(); });
+    rootEl.querySelector('[data-apply-paste]')?.addEventListener('click', async () => {
+      ui.pasteText = (rootEl.querySelector('#bulkPasteArea') || {}).value || '';
+      try {
+        ui.dataset = await QDBulk.parseRecordsInput(ui.pasteText, 'pasted-records');
+        ui.mappingOverrides = {};
+        refreshMappings();
+        ui.pasteOpen = false;
+        ui.mappingModalOpen = ui.mappings.some((m) => m.confidence !== 'High');
+        render();
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Could not parse pasted records.', 'bad');
+      }
+    });
+    rootEl.querySelectorAll('[data-open-map-modal]').forEach((b) => b.addEventListener('click', () => { ui.mappingModalOpen = true; render(); }));
+    rootEl.querySelectorAll('[data-close-map-modal]').forEach((b) => b.addEventListener('click', () => { ui.mappingModalOpen = false; render(); }));
+    rootEl.querySelector('[data-load-roster]')?.addEventListener('click', loadTeamRoster);
+
+    rootEl.querySelectorAll('[data-tpl-mode]').forEach((b) => b.addEventListener('click', () => {
+      ui.templateMode = b.dataset.tplMode;
+      ui.mappingOverrides = {};
+      refreshMappings();
+      render();
+    }));
+
+    rootEl.querySelectorAll('[data-quick-type]').forEach((b) => b.addEventListener('click', () => {
+      ui.types = [b.dataset.quickType];
+      ui.mappingOverrides = {};
+      refreshMappings();
+      render();
+    }));
+
+    const catSel = rootEl.querySelector('#bulkCatalogType');
+    if (catSel) catSel.addEventListener('change', (e) => {
+      ui.types = [e.target.value];
+      ui.mappingOverrides = {};
+      refreshMappings();
+      render();
+    });
+
+    const tplUp = rootEl.querySelector('#bulkTplUpload');
+    if (tplUp) tplUp.addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (/\.docx$/i.test(f.name)) {
+        const txt = await QDBulk.extractDocxText(await f.arrayBuffer());
+        ui.customHtml = `<div style="white-space:pre-wrap;font-size:14px;line-height:1.55;">${esc(txt)}</div>`;
+      } else {
+        ui.customHtml = QDBulk.decodeBytesAuto(new Uint8Array(await f.arrayBuffer())).text;
+      }
+      refreshMappings();
+      render();
+    });
+
+    const customArea = rootEl.querySelector('#bulkCustomHtml');
+    if (customArea) customArea.addEventListener('change', (e) => {
+      ui.customHtml = e.target.value;
+      refreshMappings();
+      render();
+    });
+
+    /* Sequence listeners */
+    const seqEnable = rootEl.querySelector('#seqEnable');
+    if (seqEnable) seqEnable.addEventListener('change', (e) => { ui.sequenceRule.enabled = e.target.checked; render(); });
+    [
+      ['#seqTarget', 'targetField', String],
+      ['#seqPrefix', 'prefix', String],
+      ['#seqSuffix', 'suffix', String],
+      ['#seqStart', 'startNumber', Number],
+      ['#seqPad', 'zeroPad', Number],
+      ['#seqStep', 'step', Number],
+      ['#seqScope', 'scope', String],
+      ['#seqGroupCol', 'groupByHeader', String],
+    ].forEach(([sel, key, conv]) => {
+      const el = rootEl.querySelector(sel);
+      if (el) el.addEventListener('change', (e) => {
+        ui.sequenceRule[key] = conv(e.target.value);
+        if (key === 'startNumber') ui.sequenceRule.resumeFrom = null;
+        render();
       });
-      if (!built.length) return;
-      items = built;
-    }
-    if (!items || !items.length) return;
-    ui.busy = 'Rendering the sample PDF…';
-    ui.progress = .2;
-    paint();
-    try {
-      const entries = await QDBulk.docPdfEntries(items, (done, total) => progressUpdate('Rendering the sample…', done / total));
-      downloadBlob(new Blob([entries[0].bytes], { type: 'application/pdf' }), entries[0].name);
-      if (typeof toast === 'function') toast('Sample PDF downloaded.');
-    } catch (err) {
-      ui.error = 'The sample PDF could not be rendered.';
-    }
-    ui.busy = '';
-    paint();
+    });
+    rootEl.querySelector('[data-reset-resume]')?.addEventListener('click', () => { ui.sequenceRule.resumeFrom = null; render(); });
+
+    /* Mapping & Transform dropdowns */
+    rootEl.querySelectorAll('.bulk-map-select').forEach((sel) => sel.addEventListener('change', () => {
+      ui.mappingOverrides[sel.dataset.mapTarget] = sel.value;
+      refreshMappings();
+      render();
+    }));
+    rootEl.querySelectorAll('.bulk-tr-select').forEach((sel) => sel.addEventListener('change', () => {
+      const t = sel.dataset.trTarget;
+      ui.transformOverrides[t] = { ...(ui.transformOverrides[t] || {}), kind: sel.value };
+      refreshMappings();
+      render();
+    }));
+
+    rootEl.querySelector('[data-ai-map-cols]')?.addEventListener('click', () => runAiCleanup('map'));
+    rootEl.querySelector('[data-prev-rec]')?.addEventListener('click', () => { ui.previewIndex = Math.max(0, ui.previewIndex - 1); render(); });
+    rootEl.querySelector('[data-next-rec]')?.addEventListener('click', () => { ui.previewIndex++; render(); });
+
+    rootEl.querySelectorAll('[data-pick-layout]').forEach((b) => b.addEventListener('click', () => {
+      ui.printLayout = b.dataset.pickLayout;
+      render();
+    }));
+
+    rootEl.querySelectorAll('[data-export-docs]').forEach((b) => b.addEventListener('click', () => exportDocsBatch(b.dataset.exportDocs)));
+    rootEl.querySelector('[data-pause-run]')?.addEventListener('click', () => { ui.run.paused = !ui.run.paused; render(); });
+    rootEl.querySelector('[data-cancel-run]')?.addEventListener('click', () => { ui.run.cancelled = true; });
+    rootEl.querySelector('[data-dl-manifest]')?.addEventListener('click', () => {
+      if (ui.result) downloadBlob(new Blob([QDBulk.buildManifestCsv(ui.result.manifest)], { type: 'text/csv;charset=utf-8' }), 'run_manifest.csv');
+    });
+    rootEl.querySelector('[data-dl-errors]')?.addEventListener('click', () => {
+      if (ui.result) downloadBlob(new Blob([QDBulk.buildErrorsJson(ui.result.errors)], { type: 'application/json;charset=utf-8' }), 'errors.json');
+    });
+    rootEl.querySelector('[data-save-docs]')?.addEventListener('click', () => {
+      if (!ui.dataset || ui.templateMode !== 'catalog' || !window.QDWorkspace) return;
+      const quality = computeQuality();
+      const records = resolvedRecordObjects(quality);
+      const items = QDBulk.buildDocs({
+        types: ui.types,
+        headers: ui.dataset.headers,
+        mapping: buildTargetMappingDict(),
+        records: records.map((r) => ({ ...r, errors: [], warnings: [] })),
+        date: ui.date,
+        template: ui.template,
+        refStart: ui.sequenceRule.startNumber,
+        filenamePattern: ui.filenamePattern,
+      });
+      QDWorkspace.addDocs(items.map((x) => x.doc));
+      if (typeof toast === 'function') toast(`Saved ${items.length} document(s) to My Documents.`);
+    });
   }
 
-  function handleChange(e) {
-    return onChange(e);
-  }
-
-  function mount(route, app) {
-    ensureDefaults();
-    const rebuild = !mounted || !document.querySelector('.bulk-page');
-    if (rebuild && app) {
-      app.innerHTML = view();
-      bindOnce(app);
-    }
+  function mount(route, container) {
+    rootEl = container;
+    render();
   }
 
   window.QDBulkUI = {
@@ -761,6 +1481,6 @@
     mount,
     onAction() { return false; },
     _state: () => ui,
-    _exportZip: exportZip,
+    _exportZip: () => exportDocsBatch('zip'),
   };
 })();

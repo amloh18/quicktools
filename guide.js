@@ -640,42 +640,335 @@
       </div>`;
   }
 
+  /* ---------------- set curator chat ---------------- */
+  const chatState = { messages: [], suggestions: [], pending: null, busy: false };
+
+  const DESTINATIONS = {
+    CN: { name: 'China', words: ['china', 'chinese', 'beijing', 'shanghai', 'shenzhen', 'guangzhou'], visa: 'https://www.visaforchina.cn/' },
+    US: { name: 'the United States', words: ['usa', 'u.s.', 'united states', 'america', 'new york', 'san francisco', 'california'], visa: 'https://ceac.state.gov/genniv/' },
+    GB: { name: 'the United Kingdom', words: ['uk', 'u.k.', 'united kingdom', 'britain', 'british', 'england', 'london', 'manchester'], visa: 'https://www.gov.uk/standard-visitor/apply-standard-visitor-visa' },
+    CA: { name: 'Canada', words: ['canada', 'canadian', 'toronto', 'vancouver', 'montreal'], visa: 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/visitor-visa.html' },
+    AU: { name: 'Australia', words: ['australia', 'australian', 'sydney', 'melbourne'], visa: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/visitor-600' },
+    JP: { name: 'Japan', words: ['japan', 'japanese', 'tokyo', 'osaka', 'kyoto'], visa: 'https://www.mofa.go.jp/j_info/visit/visa/' },
+    TH: { name: 'Thailand', words: ['thailand', 'thai', 'bangkok', 'phuket'], visa: 'https://www.thaievisa.go.th/' },
+    AE: { name: 'the UAE', words: ['uae', 'united arab emirates', 'dubai', 'abu dhabi'], visa: 'https://u.ae/en/information-and-services/visa-and-emirates-id' },
+    SG: { name: 'Singapore', words: ['singapore'], visa: 'https://www.ica.gov.sg/enter-transit-depart/entering-singapore' },
+    IN: { name: 'India', words: ['india', 'indian', 'delhi', 'mumbai', 'bengaluru', 'bangalore'], visa: 'https://indianvisaonline.gov.in/evisa/tvoa.html' },
+    DE: { name: 'Germany', words: ['germany', 'german', 'berlin', 'munich', 'frankfurt'] },
+    FR: { name: 'France', words: ['france', 'french', 'paris', 'lyon'] },
+    NL: { name: 'the Netherlands', words: ['netherlands', 'holland', 'dutch', 'amsterdam'] },
+    IE: { name: 'Ireland', words: ['ireland', 'irish', 'dublin'] },
+    NZ: { name: 'New Zealand', words: ['new zealand', 'auckland', 'wellington'] },
+    CH: { name: 'Switzerland', words: ['switzerland', 'swiss', 'zurich', 'geneva'] },
+    ES: { name: 'Spain', words: ['spain', 'spanish', 'madrid', 'barcelona'] },
+    IT: { name: 'Italy', words: ['italy', 'italian', 'rome', 'milan'] },
+    PT: { name: 'Portugal', words: ['portugal', 'portuguese', 'lisbon'] },
+    SE: { name: 'Sweden', words: ['sweden', 'swedish', 'stockholm'] },
+    SA: { name: 'Saudi Arabia', words: ['saudi', 'saudi arabia', 'riyadh', 'jeddah'] },
+    QA: { name: 'Qatar', words: ['qatar', 'doha'] },
+    MY: { name: 'Malaysia', words: ['malaysia', 'malaysian', 'kuala lumpur'] },
+    PL: { name: 'Poland', words: ['poland', 'polish', 'warsaw'] },
+    AT: { name: 'Austria', words: ['austria', 'austrian', 'vienna'] },
+    BE: { name: 'Belgium', words: ['belgium', 'belgian', 'brussels'] },
+    ZA: { name: 'South Africa', words: ['south africa', 'cape town', 'johannesburg'] },
+    KR: { name: 'South Korea', words: ['south korea', 'korea', 'korean', 'seoul'] },
+    BR: { name: 'Brazil', words: ['brazil', 'brazilian', 'sao paulo', 'rio'] },
+    MX: { name: 'Mexico', words: ['mexico', 'mexican', 'mexico city'] },
+    EU: { name: 'Europe (Schengen)', words: ['schengen', 'europe', 'european union'] },
+  };
+  function detectDestination(text) {
+    const low = String(text || '').toLowerCase();
+    for (const [code, info] of Object.entries(DESTINATIONS)) {
+      if (info.words.some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(low))) {
+        return { code, ...info };
+      }
+    }
+    const C = countryApi();
+    if (C && typeof C.targets === 'function') {
+      for (const region of C.targets()) {
+        const name = String(region.name || '').toLowerCase();
+        if (name && low.includes(name)) return { code: region.code, name: region.short || region.name };
+      }
+    }
+    return null;
+  }
+  function syncTargetFromQuery(dest) {
+    if (!dest || !dest.code) return;
+    const C = countryApi();
+    if (!C || typeof C.setTarget !== 'function') return;
+    if (C.target() !== dest.code) C.setTarget(dest.code);
+  }
+  function detectPurpose(text) {
+    const low = String(text || '').toLowerCase();
+    if (/\b(study|student|university|college|course|phd|masters?)\b/.test(low)) return { service: 'immigration', journey: 'student-visa', label: 'study' };
+    if (/\b(work visa|work permit|job|employment|employer|office)\b/.test(low)) return { service: 'immigration', journey: 'work-visa', label: 'work' };
+    if (/\b(business|conference|trade fair|meeting|client|exhibition)\b/.test(low)) return { service: 'immigration', journey: 'business-visa', label: 'business' };
+    if (/\b(relocat|moving|move abroad|first week|settle|settling)\b/.test(low)) return { service: 'travel', journey: 'relocation', label: 'relocation' };
+    if (/\b(family|parents?|spouse|wife|husband|child|children|relative|visit my)\b/.test(low)) return { service: 'travel', journey: 'family-visit', label: 'family visit' };
+    if (/\b(tax|return|refund|self.assessment|income tax)\b/.test(low)) return { service: 'tax', journey: 'tax-return', label: 'tax' };
+    if (/\b(holiday|vacation|tourist|tourism|leisure)\b/.test(low)) return { service: 'travel', journey: 'leisure', label: 'holiday' };
+    if (/\b(permanent|pr\b|residency)\b/.test(low)) return { service: 'immigration', journey: 'pr', label: 'permanent residency' };
+    return null;
+  }
+  function setById(serviceId, journeyId) {
+    const service = serviceById(serviceId);
+    const journey = journeyById(service, journeyId);
+    return service && journey ? { service, journey } : null;
+  }
+  function destinationLink(code, purpose) {
+    const dest = DESTINATIONS[code];
+    if (!dest || !dest.visa) return null;
+    const label = purpose && /business/.test(purpose.label) ? `Official business visa page for ${dest.name}` : `Official visa page for ${dest.name}`;
+    return { label, url: dest.visa, authority: 'Destination government or authorised visa centre', live: true };
+  }
+  function localCurator(text) {
+    const dest = detectDestination(text);
+    const purpose = detectPurpose(text);
+    const pendingPurpose = chatState.pending && chatState.pending.purpose ? chatState.pending.purpose : null;
+    const wanted = purpose || pendingPurpose || null;
+    if (!wanted) {
+      if (!chatState.pending && dest) chatState.pending = { dest };
+      return {
+        reply: dest
+          ? `I set your target country to ${dest.name}. Is this a holiday, a family visit, a business trip, study, work or a move?`
+          : 'Tell me where you are going and what you plan to do — a holiday, study, work, a family visit or a move.',
+        sets: [],
+        destination: dest ? dest.code : '',
+      };
+    }
+    const set = setById(wanted.service, wanted.journey);
+    if (!set) return { reply: 'I could not find a matching set in the library. You can build one from the templates below.', sets: [] };
+    const chosenDest = dest || (chatState.pending && chatState.pending.dest) || null;
+    return {
+      reply: chosenDest
+        ? `Target country set to ${chosenDest.name}. Here is a ${wanted.label} set with the templates in order and official links.`
+        : `Here is the closest ${wanted.label} set. It has the usual documents, in order, and you can change the list on the next screen.`,
+      sets: [{ serviceId: set.service.id, journeyId: set.journey.id, destination: chosenDest ? chosenDest.code : '' }],
+      destination: chosenDest ? chosenDest.code : '',
+    };
+  }
+  function curatorCatalog() {
+    const rows = [];
+    services().forEach((service) => {
+      if (service.soon) return;
+      journeysOf(service).forEach((journey) => {
+        const docs = journeyDocs(journey).slice(0, 8).map(([type]) => typeDef(type).label).join(', ');
+        rows.push(`${service.id}/${journey.id}: ${service.label} — ${journey.label} (${docs})`);
+      });
+    });
+    return rows.join('\n').slice(0, 2600);
+  }
+  async function aiCurator(text) {
+    if (!window.LocalAI || !LocalAI.ask) return null;
+    let ready = !!LocalAI.ready;
+    if (!ready) {
+      try {
+        ready = await Promise.race([
+          LocalAI.checkOfflineReady(),
+          new Promise((resolve) => setTimeout(() => resolve(false), 1200)),
+        ]);
+      } catch (err) { ready = false; }
+    }
+    if (!ready) return null;
+    const dest = detectDestination(text);
+    const catalog = curatorCatalog();
+    const prompt = `Available sets:\n${catalog}\n\nUser: ${text}\nIssued in: ${countryName()}\nDestination: ${dest ? dest.name : targetName()}\nReply in exactly two lines:\nREPLY: one short friendly question or answer\nSETS: one or two ids from the list, separated by commas, or NONE`;
+    try {
+      const raw = await LocalAI.ask(prompt, {
+        system: 'You are QuickDoc\'s careful document set assistant. Choose only set ids that are in the supplied list. If the user has not said the purpose, ask one short question and answer SETS: NONE. Keep each line short. Never invent an id, link or form.',
+        maxTokens: 120,
+        timeout: 12000,
+      });
+      const replyMatch = raw.match(/^\s*REPLY\s*:\s*(.+)$/im);
+      const setsMatch = raw.match(/^\s*SETS\s*:\s*(.+)$/im);
+      if (!setsMatch) return null;
+      const ids = String(setsMatch[1] || '').split(/[,;]+/).map((v) => v.trim()).filter((v) => v && !/^none$/i.test(v));
+      const sets = ids.map((id) => {
+        const [serviceId, journeyId] = id.split('/');
+        const hit = setById(serviceId, journeyId);
+        return hit ? { serviceId: hit.service.id, journeyId: hit.journey.id, destination: dest ? dest.code : '' } : null;
+      }).filter(Boolean).slice(0, 2);
+      if (!replyMatch && !sets.length) return null;
+      return { reply: replyMatch ? replyMatch[1].trim() : 'Here are the closest sets I found.', sets };
+    } catch (err) { return null; }
+  }
+  function chatBubbleHtml(message) {
+    const avatar = message.role === 'user'
+      ? '<span class="guide-chat-avatar is-user" aria-hidden="true">You</span>'
+      : `<span class="guide-chat-avatar is-mascot" aria-label="Assistant">${mascotSvg('guide-chat-mascot', '')}</span>`;
+    const setsHtml = message.role === 'assistant' && Array.isArray(message.sets) && message.sets.length
+      ? `<div class="guide-chat-inline-sets">${message.sets.map(chatSetHtml).join('')}</div>`
+      : '';
+    return `<div class="guide-chat-msg is-${message.role}">
+      ${avatar}
+      <div class="guide-chat-bubble">
+        <p>${esc(message.text)}</p>
+        ${setsHtml}
+      </div>
+    </div>`;
+  }
+  function chatSetHtml(item) {
+    const hit = setById(item.serviceId, item.journeyId);
+    if (!hit) return '';
+    const { service, journey } = hit;
+    const docs = journeyDocs(journey);
+    const dest = item.destination || (usesTarget(service) ? targetCode() : '');
+    const forms = journeyForms(service, journey, dest);
+    const official = destinationLink(item.destination, { label: journey.label });
+    const links = forms.slice(0, 4).map((f) => ({ label: f.label, url: f.url, authority: f.authority }));
+    if (official && !links.some((l) => l.url === official.url)) links.push(official);
+    return `<article class="guide-chat-set">
+      <div class="guide-chat-set-head">
+        <span class="guide-chat-set-icon">${icon(service.icon || 'docs')}</span>
+        <div><b>${esc(journey.label)}</b><small>${esc(service.label)} · ${docs.length} template${docs.length === 1 ? '' : 's'}${links.length ? ` · ${links.length} official link${links.length === 1 ? '' : 's'}` : ''}</small></div>
+      </div>
+      <ul>${docs.slice(0, 6).map(([type]) => `<li>${esc(typeDef(type).label)}</li>`).join('')}${docs.length > 6 ? `<li>and ${docs.length - 6} more</li>` : ''}</ul>
+      ${links.length ? `<div class="guide-chat-links">${links.map((link) => `<a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" data-chat-link>${icon('globe')} ${esc(link.label)} <small>↗</small></a>`).join('')}</div>` : '<p class="guide-chat-note">No official portal is listed for this destination yet. Open the set and add the form you need.</p>'}
+      <div class="guide-chat-set-foot">
+        <span>${docs.length ? 'Templates are ready in your library.' : 'Choose templates on the next screen.'}</span>
+        <a class="btn mini primary" href="#/guide/${esc(service.id)}/${esc(journey.id)}">Open set →</a>
+      </div>
+    </article>`;
+  }
+  function markChatLinks() {
+    if (!document.querySelector('[data-chat-link]')) return;
+    document.querySelectorAll('[data-chat-link]').forEach((link) => {
+      if (link.dataset.checked) return;
+      link.dataset.checked = '1';
+      const url = link.getAttribute('href');
+      try {
+        fetch(url, { method: 'HEAD', mode: 'no-cors', cache: 'no-store' })
+          .then(() => { link.classList.add('is-live'); })
+          .catch(() => { /* the link still opens in a new tab */ });
+      } catch (err) { /* offline: leave the link */ }
+    });
+  }
+  function renderChat() {
+    const shell = document.getElementById('guideChatShell');
+    if (!shell) return;
+    const active = chatState.messages.length > 0 || chatState.busy;
+    shell.classList.toggle('is-active', active);
+    shell.classList.toggle('is-idle', !active);
+
+    const log = document.getElementById('guideChatLog');
+    if (log) {
+      log.hidden = !active;
+      if (active) {
+        const thinkingHtml = chatState.busy
+          ? `<div class="guide-chat-msg is-assistant is-thinking">
+              <span class="guide-chat-avatar is-mascot" aria-hidden="true">${mascotSvg('guide-chat-mascot', '')}</span>
+              <div class="guide-chat-bubble"><p class="guide-chat-thinking"><span class="guide-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span> Checking templates and official links…</p></div>
+            </div>`
+          : '';
+        log.innerHTML = chatState.messages.map(chatBubbleHtml).join('') + thinkingHtml;
+        log.scrollTop = log.scrollHeight;
+        markChatLinks();
+      } else {
+        log.innerHTML = '';
+      }
+    }
+    const resetBtn = document.querySelector('[data-action="guide-chat-reset"]');
+    if (resetBtn) resetBtn.hidden = !active;
+  }
+  async function sendChatMessage(value) {
+    const text = String(value || '').trim();
+    if (!text || chatState.busy) return;
+    const dest = detectDestination(text);
+    if (dest) syncTargetFromQuery(dest);
+
+    chatState.messages.push({ role: 'user', text: text.slice(0, 500) });
+    if (/^(holiday|vacation|tourist|tourism|leisure)$/i.test(text)) {
+      chatState.pending = { ...(chatState.pending || {}), purpose: { service: 'travel', journey: 'leisure', label: 'holiday' } };
+    }
+    const local = localCurator(text);
+    chatState.busy = true; chatState.suggestions = [];
+    renderChat();
+    const input = document.querySelector('[data-guide-chat]');
+    if (input) input.value = '';
+
+    const ai = await aiCurator(text);
+    const result = ai && (ai.sets.length || !local.sets.length) ? ai : local;
+    chatState.busy = false;
+    const sets = Array.isArray(result.sets) ? result.sets : [];
+    chatState.messages.push({ role: 'assistant', text: result.reply || 'Tell me a little more.', sets });
+    chatState.suggestions = sets;
+    if (!sets.length) {
+      if (dest) chatState.pending = { ...(chatState.pending || {}), dest };
+    } else {
+      chatState.pending = null;
+    }
+    renderChat();
+  }
+
   function guideHome() {
-    const active = services().filter((s) => !s.soon && journeysOf(s).length);
-    const soon = services().filter((s) => s.soon);
     const packs = sortedPacks();
+    const isActive = chatState.messages.length > 0 || chatState.busy;
+    const tMeta = targetMeta();
     return `
     <div class="page guide-page">
-      <header class="guide-hero">
-        <div class="guide-hero-pet">${mascotSvg('', "Tell me what we're making and I'll build the set.")}</div>
-        <div class="guide-hero-copy">
+      <section class="guide-chat-shell ${isActive ? 'is-active' : 'is-idle'}" id="guideChatShell" aria-label="Set curator chat">
+        <div class="guide-chat-topbar">
+          <div class="guide-chat-brand">
+            <span class="guide-chat-brand-ico">${mascotSvg('guide-chat-mascot', '')}</span>
+            <div>
+              <strong>Guided Setup Assistant</strong>
+              <small>${tMeta.code ? `${esc(tMeta.flag)} Target: ${esc(tMeta.name)}` : '🌐 Target auto-detected from your query'}</small>
+            </div>
+          </div>
+          <button class="btn mini ghost" type="button" data-action="guide-chat-reset" ${isActive ? '' : 'hidden'}>New chat</button>
+        </div>
+
+        <div class="guide-chat-idle-head">
+          <div class="guide-hero-pet">${mascotSvg('', "Tell me what we're making.")}</div>
           <p class="kicker">Guided setup</p>
-          <h1>Start with a set,<br />not the template.</h1>
-          <p class="lede">Pick what you are doing — a student visa, a first week abroad, a tax return. Pip lists the documents that set usually needs, you tick what applies, and every item opens in the editor in order.</p>
-          <div class="guide-hero-points">
-            <span><i>1</i> Choose a service</span>
-            <span><i>2</i> Choose the set</span>
-            <span><i>3</i> Tick the documents</span>
-            <span><i>4</i> Edit them one by one</span>
+          <h1>What document set are you planning?</h1>
+          <p class="lede">Describe your trip, visa, relocation, or tax filing. Your target country sets automatically from your message.</p>
+        </div>
+
+        <div class="guide-chat-log" id="guideChatLog" aria-live="polite" ${isActive ? '' : 'hidden'}></div>
+
+        <div class="guide-chat-compose-wrap">
+          <div class="guide-chat-compose">
+            <textarea rows="1" data-guide-chat placeholder="Message QuickDoc — e.g. I am travelling to China for a holiday…" aria-label="Describe the document set you need" autocomplete="off" maxlength="500"></textarea>
+            <button class="btn primary guide-chat-send-btn" type="button" data-action="guide-chat-send" aria-label="Send message">
+              <span>Ask</span>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+            </button>
+          </div>
+
+          <div class="guide-chat-tiles" aria-label="Starter suggestions">
+            <button type="button" class="guide-chat-tile" data-action="guide-chat-fill" data-chat-text="I am travelling to China for a holiday">
+              <span class="gct-ico">${icon('plane')}</span>
+              <b>Holiday in China</b>
+              <small>Tourist visa letters, itinerary &amp; funds</small>
+            </button>
+            <button type="button" class="guide-chat-tile" data-action="guide-chat-fill" data-chat-text="I am moving to Singapore for a new job">
+              <span class="gct-ico">${icon('briefcase')}</span>
+              <b>Work move to Singapore</b>
+              <small>Employment pass &amp; first-week pack</small>
+            </button>
+            <button type="button" class="guide-chat-tile" data-action="guide-chat-fill" data-chat-text="My daughter is starting university in the UK">
+              <span class="gct-ico">${icon('cap')}</span>
+              <b>Student visa in the UK</b>
+              <small>Admission, sponsor &amp; financial proof</small>
+            </button>
+            <button type="button" class="guide-chat-tile" data-action="guide-chat-fill" data-chat-text="I need a set for my income tax return">
+              <span class="gct-ico">${icon('receipt')}</span>
+              <b>Income tax return</b>
+              <small>Slips, certificates &amp; filing checklist</small>
+            </button>
           </div>
         </div>
-      </header>
+
+        <p class="guide-chat-foot">Uses templates in this library and official links. Nothing you type is uploaded.</p>
+      </section>
 
       ${regionContext(null)}
-
-      <a class="guide-custom-banner" href="#/guide/custom">
-        <span class="gcb-icon">${icon('sparkle')}</span>
-        <span class="gcb-copy">
-          <b>Build your own set</b>
-          <small>Pick any documents from the library, in any mix, and name the set yourself.</small>
-        </span>
-        <span class="guide-banner-cta">Start building →</span>
-      </a>
 
       ${packs.length ? `
       <section class="guide-block">
         <div class="guide-block-head">
-          <div><h2>Continue a set</h2><p>Pip keeps your place, so you can stop and come back.</p></div>
+          <div><h2>Continue a set</h2><p>Your progress autosaves locally so you can stop and come back.</p></div>
           <span class="guide-count">${packs.length} set${packs.length === 1 ? '' : 's'}</span>
         </div>
         <div class="guide-pack-list">
@@ -683,31 +976,41 @@
         </div>
       </section>` : ''}
 
-      <section class="guide-block">
-        <div class="guide-block-head">
-          <div><h2>What are you making?</h2><p>Sets follow your region and destination. Change both in the sidebar — the list and the official links update.</p></div>
-        </div>
-        <div class="guide-svc-grid">
-          ${active.map((s) => guideServiceCard(s)).join('')}
-          ${soon.map((s) => `
-            <article class="guide-svc is-soon">
-              <span class="guide-svc-icon">${icon(s.icon || 'grid')}</span>
-              <div class="guide-svc-copy">
-                <h3>${esc(s.label)}</h3>
-                <p>${esc(s.note || 'A guided set for this service is coming next.')}</p>
-                <span class="guide-soon-pill">Coming next</span>
-              </div>
-            </article>`).join('')}
-        </div>
-      </section>
+      <p class="guide-self-pick">
+        Prefer to pick a set yourself?
+        <a href="#/guide/browse">Browse guided sets →</a>
+        <span aria-hidden="true">·</span>
+        <a href="#/guide/custom">Build a custom set →</a>
+      </p>
+    </div>`;
+  }
 
-      ${!packs.length ? `<section class="guide-block guide-empty">${mascotScene({
-        compact: true,
-        center: true,
-        title: 'No sets yet',
-        copy: 'Choose a service above and Pip will put the checklist together, or build a set from the library yourself. Your edits autosave as you go.',
-        actions: '<a class="btn mini" href="#/services">Browse every template</a>',
-      })}</section>` : ''}
+  function browseServicesView() {
+    const active = services().filter((s) => !s.soon && journeysOf(s).length);
+    return `
+    <div class="page guide-page">
+      ${guideCrumbs([['#/guide', 'Guided setup'], [null, 'Pick a set yourself']])}
+      <header class="guide-head">
+        <span class="guide-head-icon">${icon('docs')}</span>
+        <div>
+          <p class="kicker">Guided setup</p>
+          <h1>Pick a set yourself</h1>
+          <p class="lede">Choose a category below, or <a href="#/guide/custom">build a custom set</a> from any templates in the library.</p>
+        </div>
+      </header>
+      ${regionContext(null)}
+      <div class="guide-svc-grid">
+        ${active.map((s) => guideServiceCard(s)).join('')}
+        <a class="guide-svc is-custom-set" href="#/guide/custom">
+          <span class="guide-svc-icon">${icon('sparkle')}</span>
+          <div class="guide-svc-copy">
+            <h3>Build your own set</h3>
+            <p>Pick any templates from the library, in any mix, and name the set yourself.</p>
+            <span class="guide-svc-meta">Manual create · no chat needed</span>
+          </div>
+          <span class="guide-svc-arrow">→</span>
+        </a>
+      </div>
     </div>`;
   }
 
@@ -1292,10 +1595,15 @@
   }
 
   function mount(route, app) {
+    document.removeEventListener('keydown', onGuideKey);
+    document.addEventListener('keydown', onGuideKey);
     if (route.view === 'pack') {
       app.innerHTML = packView(route.id);
     } else if (!route.service) {
       app.innerHTML = guideHome();
+      renderChat();
+    } else if (route.service === 'browse') {
+      app.innerHTML = browseServicesView();
     } else if (route.service === 'custom' || route.journey === 'custom') {
       app.innerHTML = customSetView();
     } else {
@@ -1311,6 +1619,26 @@
   }
 
   function onAction(action, el) {
+    if (action === 'guide-chat-send') {
+      const input = document.querySelector('[data-guide-chat]');
+      sendChatMessage(input ? input.value : '');
+      return true;
+    }
+    if (action === 'guide-chat-fill') {
+      const text = el.dataset.chatText || '';
+      if (text) sendChatMessage(text);
+      return true;
+    }
+    if (action === 'guide-chat-reset') {
+      chatState.messages = [];
+      chatState.suggestions = [];
+      chatState.pending = null;
+      chatState.busy = false;
+      renderChat();
+      const input = document.querySelector('[data-guide-chat]');
+      if (input) input.focus();
+      return true;
+    }
     if (action === 'guide-toggle-all') { toggleAll(el); return true; }
     if (action === 'guide-create') { createPack(el); return true; }
     if (action === 'pack-toggle') { togglePackDoc(el.dataset.id); return true; }
@@ -1328,6 +1656,13 @@
     }
     if (action === 'pack-delete') { deletePack(el.dataset.id); return true; }
     return false;
+  }
+
+  function onGuideKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches('[data-guide-chat]')) {
+      e.preventDefault();
+      sendChatMessage(e.target.value);
+    }
   }
 
   function onInput(target) {

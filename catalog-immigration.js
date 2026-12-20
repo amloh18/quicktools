@@ -14,7 +14,11 @@
   const DESTINATION = (def = 'Singapore') => F('destination', 'Destination country', 'text', def);
   /* destinations supported by the immigration sets; the region list itself
      lives in the regions table on the VPS */
-  const MAJOR_TARGETS = ['US', 'GB', 'CA', 'AU', 'NZ', 'IE', 'DE', 'NL', 'FR', 'EU'];
+  const MAJOR_TARGETS = [
+    'US', 'GB', 'CA', 'AU', 'NZ', 'IE', 'DE', 'NL', 'FR', 'EU',
+    'SG', 'AE', 'JP', 'CH', 'ES', 'IT', 'PT', 'SE', 'SA', 'QA',
+    'MY', 'TH', 'CN', 'PL', 'AT', 'BE', 'ZA', 'KR', 'BR', 'MX',
+  ];
 
   QDCatalog.register([
 

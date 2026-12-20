@@ -35,6 +35,7 @@
     { code: 'QA', name: 'Qatar', short: 'Qatar', flag: '🇶🇦', user: true, target: true, sort: 210 },
     { code: 'MY', name: 'Malaysia', short: 'Malaysia', flag: '🇲🇾', user: true, target: true, sort: 220 },
     { code: 'TH', name: 'Thailand', short: 'Thailand', flag: '🇹🇭', user: false, target: true, sort: 230 },
+    { code: 'CN', name: 'China', short: 'China', flag: '🇨🇳', user: false, target: true, sort: 235 },
     { code: 'PL', name: 'Poland', short: 'Poland', flag: '🇵🇱', user: false, target: true, sort: 240 },
     { code: 'AT', name: 'Austria', short: 'Austria', flag: '🇦🇹', user: false, target: true, sort: 250 },
     { code: 'BE', name: 'Belgium', short: 'Belgium', flag: '🇧🇪', user: false, target: true, sort: 260 },

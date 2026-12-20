@@ -14,9 +14,11 @@
     scan: ['Scan & OCR', '#/scan'],
     filetools: ['File tools', '#/filetools'],
     pdftools: ['PDF studio', '#/pdftools'],
+    imagestudio: ['Image studio', '#/imagestudio'],
     bulk: ['Create in bulk', '#/bulk'],
     guide: ['Guided setup', '#/guide'],
     emailsig: ['Email signature', '#/emailsig'],
+    writing: ['Writing tools', '#/writing'],
     invoices: ['Invoices', '#/invoices'],
     bills: ['Purchase bills', '#/bills'],
     statement: ['Statement of account', '#/statement'],
@@ -30,12 +32,13 @@
     home: ['Home', '#/'],
   };
 
-  const RAIL_VIEWS = ['scan', 'filetools', 'emailsig', 'documents', 'guide'];
+  const RAIL_VIEWS = ['scan', 'filetools', 'emailsig', 'documents'];
   const LIST_MARKERS = [
     '.lib-table', '.svc-layout', '.people-table', '.team-grid-people', '.person-card',
     '.cards', '.pd-tool-grid', '.pd-workbench', '.pd-start', '.inv-layout',
     '.guide-steps', '.guide-grid', '.pack-docs', '.pack-list', '.bulk-workspace',
     '.es-grid', '.ft-grid', '.stamp-grid', '.settings-grid', '.doc-tiles',
+    '.ig-workbench', '.ig-tool-grid',
   ];
 
   function labelOf(text) {

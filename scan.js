@@ -12,6 +12,8 @@ const ScanView = (() => {
     contrast: 0,
     gray: false,
     bw: false,
+    shadow: false,
+    deskew: 0,
     threshold: 165,
     fileName: 'scan',
     ocrText: '',
@@ -94,6 +96,10 @@ const ScanView = (() => {
             <button class="btn mini" data-scan="crop-reset">Reset crop</button>
             <button class="btn mini" data-scan="reset">Reset all</button>
           </div>
+          <div class="scan-btns">
+            <button class="btn mini" type="button" data-scan="shadow" aria-pressed="false" title="Even out phone shadows across the page">Remove shadow</button>
+            <button class="btn mini" type="button" data-scan="deskew" title="Find and straighten a tilted page">Auto-deskew</button>
+          </div>
 
           <label class="field"><span>Brightness <b data-out="brightness">0</b></span>
             <input type="range" min="-100" max="100" value="0" data-scan="brightness" />
@@ -136,11 +142,14 @@ const ScanView = (() => {
             </select>
           </label>
           <button class="btn block-btn primary" data-scan="ocr">Extract text</button>
+          <label class="check"><input type="checkbox" id="ocrUseAi" checked /> <span>Use the local AI cleanup when it is ready</span></label>
+          <p class="hint">OCR works without AI. When the local AI is already cached, it also cleans the recognised text on this device.</p>
           <div id="ocrStatus" class="hint"></div>
           <div class="ocr-bar" aria-hidden="true"><i id="ocrBar"></i></div>
           <textarea id="ocrText" rows="7" placeholder="Recognised text appears here…"></textarea>
           <div class="ocr-meta" id="ocrMeta"></div>
           <div class="row-btns ocr-out">
+            <button class="btn mini primary" type="button" data-scan="ai-clean" title="Clean OCR artefacts and structure the text with local AI">✨ Clean &amp; structure with AI</button>
             <button class="btn mini" type="button" data-scan="ocr-copy">Copy text</button>
             <button class="btn mini ghost" type="button" data-scan="ocr-txt">Download TXT</button>
             <button class="btn mini ghost" type="button" data-scan="ocr-docx">Download Word</button>
@@ -594,22 +603,126 @@ const ScanView = (() => {
     const scale = Math.min(1, MAX_SOURCE / Math.max(img.width, img.height));
     const w = Math.round(img.width * scale);
     const h = Math.round(img.height * scale);
-    const swap = S.rot % 180 !== 0;
+    const angle = ((S.rot || 0) + (S.deskew || 0)) * Math.PI / 180;
+    const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
     const canvas = document.createElement('canvas');
-    canvas.width = swap ? h : w;
-    canvas.height = swap ? w : h;
+    canvas.width = Math.max(1, Math.ceil(w * cos + h * sin));
+    canvas.height = Math.max(1, Math.ceil(w * sin + h * cos));
     const cx = canvas.getContext('2d');
+    cx.fillStyle = '#ffffff';
+    cx.fillRect(0, 0, canvas.width, canvas.height);
     cx.save();
     cx.translate(canvas.width / 2, canvas.height / 2);
-    cx.rotate((S.rot * Math.PI) / 180);
+    cx.rotate(angle);
     cx.drawImage(img, -w / 2, -h / 2, w, h);
     cx.restore();
     return canvas;
   }
 
+  /* Phone pictures have uneven light. Estimate the page background at low
+     resolution, widen it, then divide each pixel by it to even the page out. */
+  function removeShadowCanvas(source) {
+    if (!source) return null;
+    const w = source.width, h = source.height;
+    const scale = Math.max(1, Math.ceil(Math.max(w, h) / 260));
+    const bw = Math.max(8, Math.round(w / scale)), bh = Math.max(8, Math.round(h / scale));
+    const small = document.createElement('canvas');
+    small.width = bw; small.height = bh;
+    const sctx = small.getContext('2d', { willReadFrequently: true });
+    sctx.drawImage(source, 0, 0, bw, bh);
+    const base = sctx.getImageData(0, 0, bw, bh);
+    const bg = new Uint8ClampedArray(bw * bh * 3);
+    for (let i = 0; i < bw * bh; i++) {
+      bg[i * 3] = base.data[i * 4]; bg[i * 3 + 1] = base.data[i * 4 + 1]; bg[i * 3 + 2] = base.data[i * 4 + 2];
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const copy = new Uint8ClampedArray(bg);
+      const radius = Math.max(2, Math.round(bw / 12));
+      for (let y = 0; y < bh; y++) {
+        for (let x = 0; x < bw; x++) {
+          const sum = [0, 0, 0], count = [0, 0, 0];
+          for (let dy = -radius; dy <= radius; dy += 2) {
+            const yy = Math.max(0, Math.min(bh - 1, y + dy));
+            for (let dx = -radius; dx <= radius; dx += 2) {
+              const xx = Math.max(0, Math.min(bw - 1, x + dx));
+              const at = (yy * bw + xx) * 3;
+              for (let k = 0; k < 3; k++) { sum[k] += copy[at + k]; count[k]++; }
+            }
+          }
+          const at = (y * bw + x) * 3;
+          for (let k = 0; k < 3; k++) bg[at + k] = sum[k] / Math.max(1, count[k]);
+        }
+      }
+    }
+    const bgSmall = document.createElement('canvas');
+    bgSmall.width = bw; bgSmall.height = bh;
+    const bctx = bgSmall.getContext('2d');
+    const bgData = bctx.createImageData(bw, bh);
+    for (let i = 0; i < bw * bh; i++) {
+      bgData.data[i * 4] = bg[i * 3]; bgData.data[i * 4 + 1] = bg[i * 3 + 1]; bgData.data[i * 4 + 2] = bg[i * 3 + 2]; bgData.data[i * 4 + 3] = 255;
+    }
+    bctx.putImageData(bgData, 0, 0);
+    const bgFull = document.createElement('canvas');
+    bgFull.width = w; bgFull.height = h;
+    const fctx = bgFull.getContext('2d', { willReadFrequently: true });
+    fctx.imageSmoothingEnabled = true;
+    fctx.drawImage(bgSmall, 0, 0, w, h);
+    const map = fctx.getImageData(0, 0, w, h).data;
+    const ctx = source.getContext('2d', { willReadFrequently: true });
+    const image = ctx.getImageData(0, 0, w, h);
+    for (let i = 0; i < image.data.length; i += 4) {
+      for (let k = 0; k < 3; k++) {
+        const light = map[i + k] || 245;
+        const value = image.data[i + k] * 245 / Math.max(30, light);
+        image.data[i + k] = value < 0 ? 0 : value > 255 ? 255 : value;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    return source;
+  }
+
+  /* Score the row profile at several angles. Straight text gives the
+     sharpest light/dark row changes. */
+  function estimateSkewAngle(source) {
+    if (!source) return 0;
+    const maxW = 420;
+    const scale = Math.min(1, maxW / Math.max(source.width, source.height));
+    const sw = Math.max(20, Math.round(source.width * scale));
+    const sh = Math.max(20, Math.round(source.height * scale));
+    const probe = document.createElement('canvas');
+    probe.width = sw; probe.height = sh;
+    const pctx = probe.getContext('2d', { willReadFrequently: true });
+    let bestAngle = 0, bestScore = -1;
+    for (let angle = -8; angle <= 8; angle += 0.5) {
+      pctx.save();
+      pctx.fillStyle = '#fff';
+      pctx.fillRect(0, 0, sw, sh);
+      pctx.translate(sw / 2, sh / 2);
+      pctx.rotate(angle * Math.PI / 180);
+      pctx.drawImage(source, -sw / 2, -sh / 2, sw, sh);
+      pctx.restore();
+      const data = pctx.getImageData(0, 0, sw, sh).data;
+      const profile = new Float32Array(sh);
+      for (let y = 0; y < sh; y++) {
+        let dark = 0;
+        for (let x = 0; x < sw; x += 2) {
+          const i = (y * sw + x) * 4;
+          const l = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+          if (l < 150) dark++;
+        }
+        profile[y] = dark;
+      }
+      let score = 0;
+      for (let y = 2; y < sh; y++) score += Math.abs(profile[y] - profile[y - 2]);
+      if (score > bestScore) { bestScore = score; bestAngle = angle; }
+    }
+    return Math.abs(bestAngle) < 0.5 ? 0 : bestAngle;
+  }
+
   function processedCanvas() {
-    const base = rotatedCanvas();
+    let base = rotatedCanvas();
     if (!base) return null;
+    if (S.shadow) base = removeShadowCanvas(base) || base;
     const active = S.brightness !== 0 || S.contrast !== 0 || S.gray || S.bw;
     if (active) {
       const cx = base.getContext('2d');
@@ -762,6 +875,11 @@ const ScanView = (() => {
       return;
     }
     if (act === 'pages-none') { S.picked = new Set(); updateScanPages(); return; }
+    if (act === 'ai-clean') {
+      if (window.LocalAI) LocalAI.open({ module: 'ocr', task: 'clean' });
+      else toast('The local AI helper is still loading.');
+      return;
+    }
     if (act === 'ocr-copy') { copyOcrText(); return; }
     if (act === 'ocr-txt') { downloadOcrTxt(); return; }
     if (act === 'ocr-docx') { downloadOcrDocx(); return; }
@@ -770,7 +888,26 @@ const ScanView = (() => {
     if (act === 'rot-l') { S.rot = (S.rot + 270) % 360; S.crop = null; draw(); return; }
     if (act === 'rot-r') { S.rot = (S.rot + 90) % 360; S.crop = null; draw(); return; }
     if (act === 'crop-reset') { S.crop = null; draw(); return; }
-    if (act === 'reset') { S.rot = 0; S.crop = null; S.brightness = 0; S.contrast = 0; S.gray = false; S.bw = false; S.threshold = 165; redrawControls(); draw(); return; }
+    if (act === 'reset') { S.rot = 0; S.crop = null; S.brightness = 0; S.contrast = 0; S.gray = false; S.bw = false; S.shadow = false; S.deskew = 0; S.threshold = 165; redrawControls(); draw(); return; }
+    if (act === 'shadow') {
+      S.shadow = !S.shadow;
+      const b = document.querySelector('[data-scan="shadow"]');
+      if (b) { b.classList.toggle('primary', S.shadow); b.setAttribute('aria-pressed', S.shadow ? 'true' : 'false'); }
+      draw();
+      toast(S.shadow ? 'Shadow cleaner on. Adjust brightness if the page looks too bright.' : 'Shadow cleaner off.');
+      return;
+    }
+    if (act === 'deskew') {
+      const src = rotatedCanvas();
+      if (!src) { toast('Load an image first.', 'bad'); return; }
+      const angle = estimateSkewAngle(src);
+      if (!angle) { toast('The page already looks straight.'); return; }
+      S.deskew = Math.max(-12, Math.min(12, S.deskew + angle));
+      S.crop = null;
+      draw();
+      toast('Page straightened by ' + Math.abs(angle).toFixed(1) + '°.');
+      return;
+    }
     if (act === 'enhance') {
       S.brightness = 6; S.contrast = 18; S.gray = true; S.bw = false;
       redrawControls(); draw(); toast('Auto-enhanced.'); return;
@@ -791,6 +928,8 @@ const ScanView = (() => {
     };
     ['brightness', 'contrast', 'threshold'].forEach((k) => set(k, S[k]));
     ['gray', 'bw'].forEach((k) => set(k, S[k]));
+    const shadowBtn = document.querySelector('[data-scan="shadow"]');
+    if (shadowBtn) { shadowBtn.classList.toggle('primary', !!S.shadow); shadowBtn.setAttribute('aria-pressed', S.shadow ? 'true' : 'false'); }
   }
 
   /* ---------------- export ---------------- */
@@ -984,6 +1123,23 @@ const ScanView = (() => {
     }
   }
 
+  async function maybeAiClean() {
+    const use = document.getElementById('ocrUseAi');
+    if (!use || !use.checked || !window.LocalAI) return;
+    let ready = !!LocalAI.ready;
+    if (!ready) {
+      try { ready = await LocalAI.checkOfflineReady(); } catch (err) { ready = false; }
+    }
+    if (!ready) return;
+    const ta = document.getElementById('ocrText');
+    if (!ta || !String(ta.value || '').trim()) return;
+    try {
+      ta.focus();
+      LocalAI.open({ module: 'ocr', task: 'clean', targetEl: ta, autoGenerate: true });
+      toast('Local AI is cleaning the text in this tab.');
+    } catch (err) { /* OCR text stays as it is */ }
+  }
+
   function finishOcr(message) {
     setOcrStatus(message || '');
     setOcrProgress(1);
@@ -1005,7 +1161,7 @@ const ScanView = (() => {
       const ta = document.getElementById('ocrText');
       if (ta) ta.value = text;
       finishOcr(text ? 'Done. Copy the text, download it, or open it in Word.' : 'No text found — try the black & white clean-up mode or a sharper photo.');
-      if (text) { renderChips(text); toast('Text extracted.'); }
+      if (text) { renderChips(text); toast('Text extracted.'); maybeAiClean(); }
     } catch (err) {
       setOcrStatus(/load|network|fetch|missing/i.test(String(err && err.message))
         ? 'OCR needs its engine from the internet — this browser could not load it. The scan itself still works offline.'
@@ -1060,6 +1216,7 @@ const ScanView = (() => {
       const found = parts.join('\n').trim();
       finishOcr(found ? 'Done. Copy the text, download it, or open it in Word.' : 'No text found — try opening a page and using black & white clean-up.');
       renderChips(found);
+      if (found) maybeAiClean();
       if (found) toast(`Text extracted from ${total} page${total === 1 ? '' : 's'}.`);
     } catch (err) {
       setOcrStatus('The PDF text could not be read. ' + (err && err.message ? '(' + err.message + ')' : 'Check the internet for the OCR engine.'));
@@ -1165,7 +1322,7 @@ const ScanView = (() => {
     window.__reamAttach(id, out.toDataURL('image/jpeg', 0.86), caption);
   }
 
-  return { html, mount, exif: addExif };
+  return { html, mount, exif: addExif, removeShadowCanvas, estimateSkewAngle };
 })();
 
 window.ScanView = ScanView;
