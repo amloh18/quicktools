@@ -632,11 +632,16 @@
     const user = C.meta();
     const target = targetMeta();
     const showTarget = !service || usesTarget(service);
+    const userOpts = C.countries().map((r) => `<option value="${esc(r.code)}" ${r.code === user.code ? 'selected' : ''}>${esc((r.flag ? r.flag + ' ' : '') + r.name)}</option>`).join('');
+    const targetOpts = `<option value="">🌐 Any country</option>` + C.targets().map((r) => `<option value="${esc(r.code)}" ${r.code === target.code ? 'selected' : ''}>${esc((r.flag ? r.flag + ' ' : '') + r.name)}</option>`).join('');
     return `
       <div class="guide-context">
-        <span class="gcx"><i aria-hidden="true">${esc(user.flag)}</i> Issued in <b>${esc(user.name)}</b></span>
-        ${showTarget ? `<span class="gcx"><i aria-hidden="true">${esc(target.flag)}</i> Destination <b>${esc(target.name)}</b></span>` : ''}
-        <small>Change regions in the sidebar.</small>
+        <label class="gcx"><span>Issued in</span>
+          <select data-guide-user-region aria-label="Issued in region">${userOpts}</select>
+        </label>
+        ${showTarget ? `<label class="gcx"><span>Destination</span>
+          <select data-guide-target-region aria-label="Destination country">${targetOpts}</select>
+        </label>` : ''}
       </div>`;
   }
 
@@ -775,7 +780,7 @@
     const prompt = `Available sets:\n${catalog}\n\nUser: ${text}\nIssued in: ${countryName()}\nDestination: ${dest ? dest.name : targetName()}\nReply in exactly two lines:\nREPLY: one short friendly question or answer\nSETS: one or two ids from the list, separated by commas, or NONE`;
     try {
       const raw = await LocalAI.ask(prompt, {
-        system: 'You are QuickDoc\'s careful document set assistant. Choose only set ids that are in the supplied list. If the user has not said the purpose, ask one short question and answer SETS: NONE. Keep each line short. Never invent an id, link or form.',
+        system: 'You are QuikTools\'s careful document set assistant. Choose only set ids that are in the supplied list. If the user has not said the purpose, ask one short question and answer SETS: NONE. Keep each line short. Never invent an id, link or form.',
         maxTokens: 120,
         timeout: 12000,
       });
@@ -929,7 +934,7 @@
 
         <div class="guide-chat-compose-wrap">
           <div class="guide-chat-compose">
-            <textarea rows="1" data-guide-chat placeholder="Message QuickDoc — e.g. I am travelling to China for a holiday…" aria-label="Describe the document set you need" autocomplete="off" maxlength="500"></textarea>
+            <textarea rows="1" data-guide-chat placeholder="Message QuikTools — e.g. I am travelling to China for a holiday…" aria-label="Describe the document set you need" autocomplete="off" maxlength="500"></textarea>
             <button class="btn primary guide-chat-send-btn" type="button" data-action="guide-chat-send" aria-label="Send message">
               <span>Ask</span>
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
@@ -961,35 +966,37 @@
         </div>
 
         <p class="guide-chat-foot">Uses templates in this library and official links. Nothing you type is uploaded.</p>
+
+        <div class="guide-chat-extra">
+          ${regionContext(null)}
+
+          ${packs.length ? `
+          <section class="guide-block">
+            <div class="guide-block-head">
+              <div><h2>Continue a set</h2><p>Your progress autosaves locally so you can stop and come back.</p></div>
+              <span class="guide-count">${packs.length} set${packs.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="guide-pack-list">
+              ${packs.slice(0, 4).map(packRow).join('')}
+            </div>
+          </section>` : ''}
+
+          <p class="guide-self-pick">
+            Prefer to pick a set yourself?
+            <a href="#/guide/browse">Browse guided sets →</a>
+            <span aria-hidden="true">·</span>
+            <a href="#/guide/custom">Build a custom set →</a>
+          </p>
+        </div>
       </section>
-
-      ${regionContext(null)}
-
-      ${packs.length ? `
-      <section class="guide-block">
-        <div class="guide-block-head">
-          <div><h2>Continue a set</h2><p>Your progress autosaves locally so you can stop and come back.</p></div>
-          <span class="guide-count">${packs.length} set${packs.length === 1 ? '' : 's'}</span>
-        </div>
-        <div class="guide-pack-list">
-          ${packs.slice(0, 4).map(packRow).join('')}
-        </div>
-      </section>` : ''}
-
-      <p class="guide-self-pick">
-        Prefer to pick a set yourself?
-        <a href="#/guide/browse">Browse guided sets →</a>
-        <span aria-hidden="true">·</span>
-        <a href="#/guide/custom">Build a custom set →</a>
-      </p>
     </div>`;
   }
 
   function browseServicesView() {
     const active = services().filter((s) => !s.soon && journeysOf(s).length);
+    const crumbs = JSON.stringify([['#/guide', 'Guided setup'], ['', 'Pick a set yourself']]);
     return `
-    <div class="page guide-page">
-      ${guideCrumbs([['#/guide', 'Guided setup'], [null, 'Pick a set yourself']])}
+    <div class="page guide-page" data-crumbs="${esc(crumbs)}">
       <header class="guide-head">
         <span class="guide-head-icon">${icon('docs')}</span>
         <div>
@@ -1051,9 +1058,9 @@
   function serviceView(service) {
     if (!service) return missingView('service');
     const journeys = journeysOf(service);
+    const crumbs = JSON.stringify([['#/guide', 'Guided setup'], ['', service.label]]);
     return `
-    <div class="page guide-page">
-      ${guideCrumbs([['#/guide', 'Guided setup'], [null, service.label]])}
+    <div class="page guide-page" data-crumbs="${esc(crumbs)}">
       <header class="guide-head">
         <span class="guide-head-icon">${icon(service.icon || 'docs')}</span>
         <div>
@@ -1078,7 +1085,7 @@
             </span>
             <span class="guide-svc-arrow">→</span>
           </a>`;
-        }).join('') || `<div class="guide-empty">${mascotScene({ compact: true, title: 'No sets for these regions yet', copy: 'Change your region or destination in the sidebar, or build a set from the library yourself.' })}</div>`}
+        }).join('') || `<div class="guide-empty">${mascotScene({ compact: true, title: 'No sets for these regions yet', copy: 'Adjust your region or destination above, or build a set from the library yourself.' })}</div>`}
         <a class="guide-journey is-custom" href="#/guide/custom">
           <span class="gj-count gj-count-icon">${icon('sparkle')}</span>
           <span class="gj-copy">
@@ -1100,15 +1107,15 @@
     const totalItems = docs.length + forms.length;
     const person = ws.team[0] || { id: '', name: '' };
     const savedFor = (type) => ws.docs.filter((d) => d.type === type && d.employeeId === person.id).length;
+    const crumbs = JSON.stringify([['#/guide', 'Guided setup'], ['#/guide/' + service.id, service.label], ['', journey.label]]);
     return `
-    <div class="page guide-page">
-      ${guideCrumbs([['#/guide', 'Guided setup'], ['#/guide/' + service.id, service.label], [null, journey.label]])}
+    <div class="page guide-page" data-crumbs="${esc(crumbs)}">
       <header class="guide-head guide-head-scene-row">
         <span class="guide-head-icon">${icon(service.icon || 'docs')}</span>
         <div>
           <p class="kicker">${esc(service.label)} · ${esc(journey.label)}</p>
           <h1>Pick the documents you need.</h1>
-          <p class="lede">${esc(journey.note || '')} Everything is ticked by default — untick what does not apply. Pip will put the rest into one set.</p>
+          <p class="lede">${esc(journey.note || '')} Everything is ticked by default — untick what does not apply. Quik will put the rest into one set.</p>
         </div>
         <div class="guide-head-scene">${setScene(journey.id)}</div>
       </header>
@@ -1189,10 +1196,10 @@
     const rest = types.filter((type) => !seen.has(DOC_TYPES[type].group));
     if (rest.length) groups.push({ id: 'more', label: 'More templates', types: rest });
     const savedFor = (type) => ws.docs.filter((d) => d.type === type && d.employeeId === person.id).length;
+    const crumbs = JSON.stringify([['#/guide', 'Guided setup'], ['', 'Build your own set']]);
 
     return `
-    <div class="page guide-page">
-      ${guideCrumbs([['#/guide', 'Guided setup'], [null, 'Build your own set']])}
+    <div class="page guide-page" data-crumbs="${esc(crumbs)}">
       <header class="guide-head guide-head-scene-row">
         <span class="guide-head-icon">${icon('sparkle')}</span>
         <div>
@@ -1277,8 +1284,7 @@
       ? ['#/guide/custom', 'Build another set →']
       : ['#/guide/' + (service ? service.id : '') + '/' + (journey ? journey.id : ''), 'Use this checklist again →'];
     return `
-    <div class="page guide-page pack-page">
-      ${guideCrumbs(crumbs)}
+    <div class="page guide-page pack-page" data-crumbs="${esc(JSON.stringify(crumbs))}">
       <header class="guide-head pack-head">
         <div>
           <p class="kicker">${custom ? 'Custom set' : esc(service.label) + (journey ? ' · ' + esc(journey.label) : '')}${packTarget(pack) ? ' · ' + esc(targetMeta(packTarget(pack)).name) : ''}</p>
@@ -1336,7 +1342,7 @@
         ${!p.total ? `<div class="guide-empty">${mascotScene({ compact: true, title: 'This set is empty', copy: 'The documents were removed individually. Start a fresh set and they come back in order.' })}</div>` : ''}
       </section>
 
-      ${forms.length ? `<p class="pack-form-note">${icon('globe')} Official forms open on the authority’s own site. QuickDoc links to them and tracks them in the set — it never asks for or stores your government login.</p>` : ''}
+      ${forms.length ? `<p class="pack-form-note">${icon('globe')} Official forms open on the authority’s own site. QuikTools links to them and tracks them in the set — it never asks for or stores your government login.</p>` : ''}
 
       <footer class="pack-foot">
         <a class="guide-skip-link" href="${esc(backLink[0])}">${backLink[1]}</a>
@@ -1355,7 +1361,7 @@
     return `<div class="page guide-page">${mascotScene({
       center: true,
       title: kind === 'pack' ? 'That set is gone' : 'That set is not here',
-      copy: 'It may have been deleted or renamed. Pip can start a fresh one.',
+      copy: 'It may have been deleted or renamed. Quik can start a fresh one.',
       actions: '<a class="btn mini" href="#/guide">Back to guided setup</a>',
     })}</div>`;
   }
@@ -1583,7 +1589,17 @@
     updateCount();
   }
 
-  function onChange() {
+  function onChange(target) {
+    if (!target || !target.matches) return false;
+    const C = countryApi();
+    if (C && target.matches('[data-guide-user-region]')) {
+      C.set(target.value);
+      return true;
+    }
+    if (C && target.matches('[data-guide-target-region]')) {
+      C.setTarget(target.value);
+      return true;
+    }
     return false;
   }
 

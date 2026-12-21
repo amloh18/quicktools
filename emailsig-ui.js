@@ -966,7 +966,19 @@ const EmailSigUI = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  return { handles, mount };
+  return {
+    handles,
+    mount,
+    get() { if (!S) S = load(); return S; },
+    set(patch) { if (!S) S = load(); Object.assign(S, patch || {}); save(); return S; },
+    layouts: () => LAYOUTS,
+    swatches: () => ACCENT_SWATCHES,
+    fonts: () => FONTS,
+    renderHtml: (st) => signatureHtml(st || (S || (S = load()))),
+    copyRich,
+    copyHtml: () => copyText(signatureHtml(S || (S = load())), 'Signature HTML copied.'),
+    downloadHtml,
+  };
 })();
 
 if (typeof window !== 'undefined') window.EmailSigUI = EmailSigUI;

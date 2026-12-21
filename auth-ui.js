@@ -16,7 +16,7 @@ var AuthUI = (() => {
     },
     signup: {
       title: 'Create your account.',
-      sub: 'Optional — QuickDoc works fully as a guest. An account just syncs your workspace across devices.',
+      sub: 'Optional — QuikTools works fully as a guest. An account just syncs your workspace across devices.',
       cta: 'Create account',
       passkey: 'Create an account with a passkey',
       fine: 'Passkeys use Face ID, Touch ID, Windows Hello or a security key.',
@@ -89,9 +89,9 @@ var AuthUI = (() => {
     app.innerHTML = `
       <section class="auth-page">
         <div class="auth-art">
-          <a class="auth-brand" href="#/" aria-label="QuickDoc tools home">
+          <a class="auth-brand" href="#/" aria-label="QuikTools home">
             <img class="mark" src="logo.png?v=20261105v9" alt="" width="36" height="36" aria-hidden="true" />
-            <strong>QuickDoc<span> tools</span></strong>
+            <strong>Quik<span>Tools</span></strong>
           </a>
           <div class="auth-stage">
             <span class="auth-paper auth-paper-a" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -294,7 +294,7 @@ var AuthUI = (() => {
               <button class="btn mini primary" type="submit">${auth.password ? 'Update password' : 'Set password'}</button>
             </form>
           </details>
-          <p class="acct-page-note">Passkeys stay with your device or password manager. QuickDoc only keeps the public key, so there is no secret to leak.</p>
+          <p class="acct-page-note">Passkeys stay with your device or password manager. QuikTools only keeps the public key, so there is no secret to leak. <a href="#/terms">Terms &amp; Privacy</a></p>
         </div>
         ${sharedWorkspaceHtml(teams, selected, members, invites)}
       </section>`;
@@ -675,7 +675,7 @@ var AuthUI = (() => {
             <p class="kicker">Shared workspace</p>
             <h1>Invite not available</h1>
             <p class="lede">${esc(Cloud.errorMessage(err))}</p>
-            <div class="team-join-actions"><a class="btn primary" href="#/">Go to QuickDoc</a></div>
+            <div class="team-join-actions"><a class="btn primary" href="#/">Go to QuikTools</a></div>
           </div>
         </section>`;
       return;

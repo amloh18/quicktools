@@ -5,8 +5,10 @@
 
 .ig-page .page-surface{
   display:flex;flex-direction:column;
-  height:calc(100vh - var(--topbar-h) - 16px);min-height:540px;
-  padding-bottom:16px;overflow:hidden;
+  height:calc(100vh - var(--topbar-h, 60px) - 8px);
+  height:calc(100dvh - var(--topbar-h, 60px) - 8px);
+  min-height:540px;
+  padding-bottom:14px;overflow:hidden;
 }
 .ig-page .page-intro{margin-bottom:10px}
 .ig-page .page-toolbar{margin-bottom:10px;padding-bottom:10px}
@@ -106,6 +108,12 @@ body:not(.ig-rail-open) .ig-rail-options{display:none}
 .ig-check{display:flex;align-items:flex-start;gap:7px;font-size:11px;line-height:1.4;color:var(--ax-muted);cursor:pointer;margin:0}
 .ig-check input{flex:0 0 auto;margin-top:2px;accent-color:var(--ax-accent)}
 .ig-check span{flex:1}
+.ig-ai-prog{
+  display:flex;flex-direction:column;gap:5px;padding:8px 9px;border-radius:10px;
+  background:var(--ax-surface);border:1px solid var(--ax-line-strong);font-size:11px;color:var(--ax-ink-2);
+}
+.ig-ai-bar{height:5px;border-radius:999px;background:var(--ax-line);overflow:hidden}
+.ig-ai-bar i{display:block;height:100%;border-radius:999px;background:var(--ax-accent);transition:width .22s ease}
 
 /* ---------------- preview ---------------- */
 .ig-main{min-width:0;min-height:0;display:flex;flex-direction:column;gap:7px}

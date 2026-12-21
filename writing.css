@@ -25,11 +25,11 @@
   --wt-bad: var(--ax-bad);
   --wt-bad-soft: var(--ax-bad-soft);
 
-  padding: 0 16px 16px 0;
+  padding: 0 8px 8px 0;
   max-width: none;
   margin: 0;
-  height: calc(100vh - var(--topbar-h, 63px));
-  height: calc(100dvh - var(--topbar-h, 63px));
+  height: calc(100vh - var(--topbar-h, 60px));
+  height: calc(100dvh - var(--topbar-h, 60px));
   min-height: 0;
   overflow: hidden;
   display: flex;
@@ -47,7 +47,7 @@
   height: 100%;
   background: var(--wt-surface);
   border: 1px solid var(--wt-line);
-  border-radius: 22px;
+  border-radius: 12px;
   box-shadow: var(--ax-shadow-sm);
   overflow: hidden;
 }
@@ -1232,15 +1232,15 @@
   .wt-mode-row{flex-wrap: wrap}
 }
 @media (max-width: 900px){
-  .writing-page{padding: 0 10px 16px 0}
-  .wt-shell{border-radius: 18px}
+  .writing-page{padding: 0 8px 8px 0}
+  .wt-shell{border-radius: 12px}
 }
 @media (max-width: 760px){
   .wt-split-card{grid-template-columns: 1fr; min-height: 440px}
   .wt-pane-left{border-right: 0; border-bottom: 1px solid var(--wt-line)}
   .wt-compare-grid{grid-template-columns: 1fr}
-  .writing-page{padding: 0 8px 16px 0; height: auto; overflow: visible}
-  .wt-shell{border-radius: 16px; height: auto; overflow: visible}
+  .writing-page{padding: 0 8px 8px 0; height: auto; overflow: visible}
+  .wt-shell{border-radius: 12px; height: auto; overflow: visible}
   .wt-body-row{flex-direction: column; overflow: visible}
   .wt-center{height: auto; overflow: visible}
   .wt-split-wrap{overflow: visible}

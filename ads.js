@@ -117,7 +117,7 @@
   }
 
   function floatBusy() {
-    return Boolean(document.querySelector('.star-prompt, .modal-backdrop, .doc-drawer, body.modal-open'));
+    return Boolean(document.querySelector('.modal-backdrop, .doc-drawer, body.modal-open'));
   }
 
   function closeFloat() {

@@ -7,6 +7,7 @@ export interface LandingProps {
 
 const QUICK_MODES = [
   { label: 'Document Generator', route: '#/services' },
+  { label: 'Local AI', route: '#/local-ai' },
   { label: 'Bulk Studio', route: '#/bulk' },
   { label: 'Writing Tools', route: '#/writing' },
   { label: 'Image Studio', route: '#/imagestudio' },
@@ -39,7 +40,7 @@ export const Landing: React.FC<LandingProps> = ({ onNavigate, mosaicCanvas }) =>
           onClick={(e) => go(e, '#/')}
           className="text-base font-semibold tracking-tight text-[#F5F4ED]"
         >
-          QuickDoc tools
+          QuikTools
         </a>
 
         <nav aria-label="Primary navigation" className="flex items-center gap-6 text-xs font-medium tracking-wider uppercase">
@@ -66,7 +67,7 @@ export const Landing: React.FC<LandingProps> = ({ onNavigate, mosaicCanvas }) =>
             <span className="inline-block border border-[rgba(245,244,237,0.24)] px-3 py-1 text-[11px] font-medium tracking-[0.14em] text-[rgba(245,244,237,0.72)] uppercase">
               Offline · Browser-Native Suite
             </span>
-            <h1 className="text-[clamp(2.35rem,5.2vw,4.5rem)] leading-[1.03] font-light tracking-[-0.03em] text-[#F5F4ED]">
+            <h1 className="text-[clamp(2.35rem,5vw,4.3rem)] leading-[1.2] font-light tracking-[-0.025em] text-[#F5F4ED]">
               a quieter way
               <br />
               to build every

@@ -64,12 +64,12 @@
     const el = document.createElement('aside');
     el.className = 'star-prompt';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Support QuickDoc with a GitHub star');
+    el.setAttribute('aria-label', 'Support QuikTools with a GitHub star');
     el.innerHTML = `
       <button class="star-prompt-close" type="button" aria-label="Close" data-star-close>×</button>
       <div class="star-prompt-pet" aria-hidden="true">${window.mascotSvg ? mascotSvg('', '') : ''}</div>
       <div class="star-prompt-copy">
-        <b>QuickDoc is free. If it helped, give it a star.</b>
+        <b>QuikTools is free. If it helped, give it a star.</b>
         <p>A star helps other people find the project. No account, no payment, no catch.</p>
         <div class="star-prompt-actions">
           <a class="btn primary mini" href="${REPO}" target="_blank" rel="noopener" data-star-go>★ Star on GitHub</a>

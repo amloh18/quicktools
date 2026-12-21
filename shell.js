@@ -19,6 +19,9 @@
     guide: ['Guided setup', '#/guide'],
     emailsig: ['Email signature', '#/emailsig'],
     writing: ['Writing tools', '#/writing'],
+    'local-ai': ['Local AI', '#/local-ai'],
+    terms: ['Terms & Privacy', '#/terms'],
+    privacy: ['Terms & Privacy', '#/terms'],
     invoices: ['Invoices', '#/invoices'],
     bills: ['Purchase bills', '#/bills'],
     statement: ['Statement of account', '#/statement'],
@@ -29,7 +32,7 @@
     account: ['Account', '#/account'],
     join: ['Shared workspace', ''],
     share: ['Shared copy', ''],
-    home: ['Home', '#/'],
+    home: ['Home', '#/local-ai'],
   };
 
   const RAIL_VIEWS = ['scan', 'filetools', 'emailsig', 'documents'];
@@ -63,14 +66,30 @@
     return String((document.body.dataset.view || '')).trim();
   }
 
-  function buildCrumbs(head, view) {
+  function buildCrumbs(head, view, page) {
+    const customRaw = page && page.dataset && page.dataset.crumbs;
+    if (customRaw) {
+      try {
+        const items = JSON.parse(customRaw);
+        if (Array.isArray(items) && items.length) {
+          const crumbs = [crumbHtml('Home', '#/local-ai')];
+          items.forEach((entry, idx) => {
+            const href = entry && entry[0];
+            const label = entry && entry[1];
+            const isLast = idx === items.length - 1;
+            crumbs.push(crumbHtml(label || 'Page', isLast ? '' : href, isLast));
+          });
+          return `<nav class="crumbs" aria-label="Breadcrumb">${crumbs.join('<span class="crumb-sep" aria-hidden="true">›</span>')}</nav>`;
+        }
+      } catch (e) { /* fall back to default */ }
+    }
     const section = SECTIONS[view] || null;
     const kicker = labelOf(head && head.querySelector('.kicker') && head.querySelector('.kicker').textContent);
     const title = labelOf(head && head.querySelector('h1') && head.querySelector('h1').textContent);
     let current = section ? section[0] : (kicker || title || 'Page');
     if (title && title.length <= 22 && title.toLowerCase() !== current.toLowerCase()) current = title;
 
-    const crumbs = [crumbHtml('Home', '#/')];
+    const crumbs = [crumbHtml('Home', '#/local-ai')];
     if (view !== 'home' && section && section[0] && section[0].toLowerCase() !== current.toLowerCase()) {
       crumbs.push(crumbHtml(section[0], section[1], false));
     }
@@ -89,7 +108,7 @@
 
     const toolbar = document.createElement('div');
     toolbar.className = 'page-toolbar';
-    toolbar.innerHTML = buildCrumbs(head, view) + '<div class="page-tools"></div>';
+    toolbar.innerHTML = buildCrumbs(head, view, page) + '<div class="page-tools"></div>';
     if (actions) toolbar.querySelector('.page-tools').appendChild(actions);
     else toolbar.querySelector('.page-tools').remove();
 

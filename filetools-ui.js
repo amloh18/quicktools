@@ -512,7 +512,7 @@ const FileToolsUI = (function () {
 
         <section class="ipanel">
           <h2>What this does<span class="ft-h3-note">local guess-check</span></h2>
-          <p class="ihint">QuickDoc opens the file with each candidate password in this tab. Smart scan needs no list: it derives words from the file name, adds the built-in common-password list, then tries year and punctuation variants and a 4-digit PIN range. It does not break the encryption key. Only use it on a file you own or are authorised to open.</p>
+          <p class="ihint">QuikTools opens the file with each candidate password in this tab. Smart scan needs no list: it derives words from the file name, adds the built-in common-password list, then tries year and punctuation variants and a 4-digit PIN range. It does not break the encryption key. Only use it on a file you own or are authorised to open.</p>
           <label class="icheck ft-check ft-consent">
             <input type="checkbox" data-ft="recover:consent" ${r.consent ? 'checked' : ''} />
             <span>I own this file, or I have permission to recover its password.</span>
@@ -611,7 +611,7 @@ const FileToolsUI = (function () {
           ${fact('Encrypted', r.encrypted == null ? 'checking…' : r.encrypted ? 'yes' : 'no')}
           ${fact('Attempts', r.attempts ? `${r.attempts} of ${r.total}` : '—')}
         </div>`)}
-        ${panel('A realistic expectation', `<p class="ihint small">A four-digit PIN is quick. A dictionary word can be quick. A long random password is not a matter of patience — it is not reachable this way. QuickDoc says so plainly instead of showing a fake percentage.</p>`)}
+        ${panel('A realistic expectation', `<p class="ihint small">A four-digit PIN is quick. A dictionary word can be quick. A long random password is not a matter of patience — it is not reachable this way. QuikTools says so plainly instead of showing a fake percentage.</p>`)}
       </aside>
     </div>`;
   }

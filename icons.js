@@ -184,10 +184,10 @@ function typeIcon(type, cls = '') {
   return icon(iconKeyForType(type), cls);
 }
 
-/* ---------------- mascot (Pip) ---------------- */
-function mascotSvg(cls = '', say = "Hi! I'm Pip.") {
+/* ---------------- mascot (Quik) ---------------- */
+function mascotSvg(cls = '', say = "Hi! I'm Quik.") {
   return `
-  <span class="pet ${cls}" data-pet data-mood="calm" role="img" aria-label="Pip, the QuickDoc mascot">
+  <span class="pet ${cls}" data-pet data-mood="calm" role="img" aria-label="Quik, the QuikTools mascot">
     <svg class="pet-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
       <ellipse class="pet-shadow" cx="32" cy="58.5" rx="13" ry="3"/>
       <g class="pet-body">

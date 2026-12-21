@@ -1318,7 +1318,8 @@ const InvoiceEngine = (function () {
     const cust = customerById(st, inv.customerId);
     const s = st.settings;
     const status = statusOf(st, inv, t);
-    const kindLabel = inv.kind === 'bill' ? 'BILL' : (reg.taxSystem === 'gst' ? 'TAX INVOICE' : 'INVOICE');
+    const kindLabel = inv.headerTitle || (inv.kind === 'bill' ? 'BILL' : (reg.taxSystem === 'gst' ? 'TAX INVOICE' : 'INVOICE'));
+    const hfCls = `${inv.showHeader === false ? ' doc-no-header' : ''}${inv.showFooter === false ? ' doc-no-footer' : ''}${inv.tone ? ' tone-' + esc(inv.tone) : ''}${inv.density === 'compact' ? ' density-compact' : ''}`;
     const pos = inv.placeOfSupply && reg.taxSystem === 'gst'
       ? `${inv.placeOfSupply} — ${indiaStateName(inv.placeOfSupply)}` : '';
     const meta = [
@@ -1340,12 +1341,12 @@ const InvoiceEngine = (function () {
     ].filter(Boolean);
 
     return `
-    <article class="slip inv-sheet${status === 'draft' ? ' is-draft' : ''}" data-inv-doc="${esc(inv.id)}">
+    <article class="slip inv-sheet${status === 'draft' ? ' is-draft' : ''}${hfCls}" data-inv-doc="${esc(inv.id)}">
       <div class="inv-inner">
         <div class="inv-accent"></div>
 
-        ${invHeaderHtml(st, reg, `<div class="inv-head-right">
-            <div class="inv-kind">${kindLabel}</div>
+        ${inv.showHeader === false ? '' : invHeaderHtml(st, reg, `<div class="inv-head-right">
+            <div class="inv-kind">${esc(kindLabel)}</div>
             <table class="inv-meta">
               ${meta.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v || '—')}</td></tr>`).join('')}
             </table>
@@ -1385,22 +1386,24 @@ const InvoiceEngine = (function () {
           ${cust && cust.terms ? `<p class="inv-small">Customer terms: ${esc(cust.terms)}</p>` : ''}
         </section>` : ''}
 
-        <footer class="inv-foot">
+        ${inv.showFooter === false ? '' : `<footer class="inv-foot">
           ${((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerStyle === 'none') ? '<div class="inv-foot-note"></div>' : `<div class="inv-foot-note">
             <p>${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerNote) || 'This is a computer-generated document. Please quote the document number on every payment.')}</p>
-            <p class="inv-small">${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerShowIds !== false && (s.cin || s.gstin)) ? [s.cin ? 'CIN: ' + s.cin : '', s.gstin ? 'GSTIN: ' + s.gstin : ''].filter(Boolean).join(' · ') : 'Generated with QuickDoc tools. This document is a tax record of the issuing business.')}</p>
+            <p class="inv-small">${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.footerShowIds !== false && (s.cin || s.gstin)) ? [s.cin ? 'CIN: ' + s.cin : '', s.gstin ? 'GSTIN: ' + s.gstin : ''].filter(Boolean).join(' · ') : 'Generated with QuikTools. This document is a tax record of the issuing business.')}</p>
           </div>`)}
           ${s.showSignature ? `<div class="inv-sign">
             ${s.signature ? `<img src="${esc(s.signature)}" alt="" />` : ''}
             <div class="inv-sign-line"></div>
             <b>For ${esc(s.legalName || s.name)}</b>
-            <span>Authorised signatory</span>
+            <span>${esc((typeof ws !== 'undefined' && ws && ws.brand && ws.brand.signatoryName) ? `${ws.brand.signatoryName}${ws.brand.signatoryRole ? ' · ' + ws.brand.signatoryRole : ''}` : 'Authorised signatory')}</span>
           </div>` : ''}
-        </footer>
+        </footer>`}
 
         ${status === 'draft' ? '<div class="inv-draft-mark">DRAFT</div>' : ''}
         <div class="inv-page-no">${esc(inv.number || '')} · ${esc(partyLabel(st, inv))}</div>
       </div>
+      ${(typeof stampLayer === 'function' && typeof ws !== 'undefined') ? stampLayer(ws, inv) : ''}
+      ${(typeof signatureLayer === 'function') ? signatureLayer(inv) : ''}
     </article>`;
   }
 

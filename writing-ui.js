@@ -97,7 +97,7 @@ const WritingUI = (function () {
       sample: 'According to internal studies, productivity increased by 42% after adopting asynchronous documentation. All team members must adhere strictly to the standard operating procedures outlined in section four.',
       tabs: [
         { id: 'full_orig', label: 'Full Originality', tip: 'Cross-check workspace docs, boilerplate, and unattributed claims' },
-        { id: 'workspace', label: 'Workspace Docs', tip: 'Compare n-grams strictly against your saved QuickDoc files' },
+        { id: 'workspace', label: 'Workspace Docs', tip: 'Compare n-grams strictly against your saved QuikTools files' },
         { id: 'citations', label: 'Citation Audit', tip: 'Highlight statistics, quotes, and claims needing sources' },
       ],
       slider: null,
@@ -141,7 +141,7 @@ const WritingUI = (function () {
       inputPlaceholder: 'Paste an article, memo, or long notes to distill the key points…',
       outputPlaceholder: 'Your concise summary will appear in this column.',
       tip: 'Distill long documents into concise bullet points or an executive summary',
-      sample: 'QuickDoc runs entirely in the user browser without uploading sensitive files to external servers. Teams can draft letters, issue region-aware invoices, scan receipts with OCR, and export complete document sets as PDFs or ZIP archives. Local AI weights download once to Cache Storage and run offline via WebGPU or WASM.',
+      sample: 'QuikTools runs entirely in the user browser without uploading sensitive files to external servers. Teams can draft letters, issue region-aware invoices, scan receipts with OCR, and export complete document sets as PDFs or ZIP archives. Local AI weights download once to Cache Storage and run offline via WebGPU or WASM.',
       tabs: [
         { id: 'bullets', label: 'Key Bullets', tip: 'Scannable bullet takeaways' },
         { id: 'paragraph', label: 'Paragraph', tip: 'Cohesive narrative summary' },

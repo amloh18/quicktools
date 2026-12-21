@@ -1,14 +1,12 @@
 /* ============================================================
-   QuickDoc — Local AI Engine & Contextual Modal
+   QuikTools — Local AI Engine, Contextual Modal & Local AI Page
    Uses ai-worker.js (Transformers.js) for 100% on-device inference.
-   No floating corner launcher — the full Writing Studio lives at #/writing.
-   Contextual invocations (doc draft, OCR cleanup, image advisor, bulk CSV)
-   open in a native <dialog> modal or feed the Writing Studio directly.
    ============================================================ */
 'use strict';
 (function () {
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const clampNum = (v, min, max) => Math.min(max, Math.max(min, v));
 
   const MASCOT_SVG = `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
     <path class="pet-antenna" d="M32 10V4.5"/>
@@ -43,7 +41,7 @@
     ],
     image: [
       { id: 'filename', label: 'Smart filename', cta: 'Create filename', max: 24, maxIn: 500, placeholder: 'Describe the photo, e.g. blue running shoes on a white desk…', system: 'You create clean archive-friendly filenames. Reply with one filename only: lowercase letters, numbers and hyphens, 2 to 6 words, no extension, no quotes, no explanation.', build: (u, c) => withExamples(['Input: Blue running shoes on a white desk\nOutput: blue-running-shoes-white-desk'], `Create one filename for this image.\nDescription: ${u || 'processed image'}\nImage facts: ${c || 'none'}`) },
-      { id: 'portal', label: 'Portal preset advisor', cta: 'Get setup', max: 80, maxIn: 500, placeholder: 'Type a portal rule, e.g. “passport photo under 100 KB, 35×45 mm, JPG only”…', system: 'You are an upload-portal photo advisor for QuickDoc Image Studio. Available tools: Resize (35x45 mm 300 dpi, 2x2 in 300 dpi, 600x600 px, 1920x1080); Compress to size with KB or MB target and JPG/PNG/WebP; Pad to fit; Crop ratio; Passport sheet 4x6 or A4; Convert format. Reply in at most 4 short lines. Use only these line starts: Tool:, Size:, Target:, Format:. Use exact values.', build: (u) => withExamples(['Requirement: passport photo under 100 KB, 35x45 mm, JPG only\nOutput:\nTool: Compress to size\nSize: 35x45 mm, 300 dpi\nTarget: 100 KB\nFormat: JPG'], `Requirement: ${u}\nOutput:`) },
+      { id: 'portal', label: 'Portal preset advisor', cta: 'Get setup', max: 80, maxIn: 500, placeholder: 'Type a portal rule, e.g. “passport photo under 100 KB, 35×45 mm, JPG only”…', system: 'You are an upload-portal photo advisor for QuikTools Image Studio. Available tools: Resize (35x45 mm 300 dpi, 2x2 in 300 dpi, 600x600 px, 1920x1080); Compress to size with KB or MB target and JPG/PNG/WebP; Pad to fit; Crop ratio; Passport sheet 4x6 or A4; Convert format. Reply in at most 4 short lines. Use only these line starts: Tool:, Size:, Target:, Format:. Use exact values.', build: (u) => withExamples(['Requirement: passport photo under 100 KB, 35x45 mm, JPG only\nOutput:\nTool: Compress to size\nSize: 35x45 mm, 300 dpi\nTarget: 100 KB\nFormat: JPG'], `Requirement: ${u}\nOutput:`) },
       { id: 'alt', label: 'Alt text & caption', cta: 'Write caption', max: 72, maxIn: 500, placeholder: 'Short note about the picture: subject, action, setting…', system: 'You write concise, useful alt text and captions. Reply as two short lines: Alt text: ... and Caption: ... No extra text.', build: (u) => withExamples(['Input: A golden retriever running on a beach at sunset\nOutput:\nAlt text: Golden retriever running across a beach at sunset\nCaption: Evening run by the sea.'], `Write alt text and a short caption for this image.\nDetails: ${u || 'processed image'}`) },
     ],
     ocr: [
@@ -65,6 +63,7 @@
     stage: '',
     ready: false,
     device: '',
+    modelId: 'onnx-community/Qwen3-0.6B-ONNX',
     loadAsked: false,
     sessionModule: null,
     task: null,
@@ -115,6 +114,7 @@
       stage: state.stage,
       ready: state.ready,
       device: state.device,
+      modelId: state.modelId,
       offlineReady: state.offlineReady,
       running: state.running,
       stopped: state.stopped,
@@ -134,7 +134,7 @@
 
   function isEditable(el) {
     if (!el || !el.closest) return false;
-    if (el.closest('#qdAiDialog')) return false;
+    if (el.closest('#qdAiSidebar')) return false;
     if (el.matches('textarea')) return !el.readOnly && !el.disabled;
     if (el.matches('input')) return !['checkbox', 'radio', 'file', 'hidden', 'button', 'submit', 'range', 'color'].includes((el.type || '').toLowerCase()) && !el.readOnly && !el.disabled;
     return el.isContentEditable === true || el.matches('[contenteditable="true"]');
@@ -193,101 +193,116 @@
     return TASKS[module] || TASKS.general;
   }
 
-  /* ---------------- Contextual <dialog> (no floating corner button) ---------------- */
-  function buildDialog() {
-    if ($('#qdAiDialog')) return;
-    const dialog = document.createElement('dialog');
-    dialog.id = 'qdAiDialog';
-    dialog.className = 'qd-ai-dialog';
-    dialog.setAttribute('aria-labelledby', 'qdAiDialogTitle');
-    dialog.innerHTML = `
-      <div class="qd-ai-head">
+  /* ---------------- Right-hand sliding sidebar ---------------- */
+  let sidebarHost = null;
+  let sidebarUnsub = null;
+
+  function activeChatHost() {
+    if (document.body.classList.contains('ai-sidebar-open') && ui.panel && document.contains(ui.panel)) {
+      return ui.panel;
+    }
+    return document.querySelector('.lai-page') || (ui.panel && document.contains(ui.panel) ? ui.panel : null);
+  }
+
+  function syncChatUiFromStore(curPage, snap) {
+    if (!curPage) return;
+    const setupIdx = laiState.messages.findIndex((m) => m && m.widget && m.widget.kind === 'first-time-setup' && m.widget.downloading);
+    if (setupIdx >= 0) {
+      const w = laiState.messages[setupIdx].widget;
+      if (snap.ready && snap.modelId === w.modelId) {
+        laiState.activeMsgIdx = setupIdx;
+        sendChatMessage(curPage, w.prompt, w.context, { reuseLastAssistant: true, skipSuperpower: true, skipSetupPrompt: true });
+        return;
+      }
+      const box = curPage.querySelector(`[data-setup-widget="${setupIdx}"]`);
+      if (box) {
+        const pctEl = box.querySelector('[data-lai-setup-pct]');
+        const stgEl = box.querySelector('[data-lai-setup-stage]');
+        const barEl = box.querySelector('[data-lai-setup-bar]');
+        if (pctEl) pctEl.textContent = `${Number(snap.progress || 0)}%`;
+        if (stgEl) stgEl.textContent = snap.stage || 'Downloading…';
+        if (barEl) barEl.style.width = `${Math.max(4, Number(snap.progress || 0))}%`;
+        return;
+      }
+    }
+    if (laiState.running || laiState.editingIdx >= 0 || curPage.querySelector('.lai-sign-pad-box, .lai-text-edit-box')) return;
+    const focused = document.activeElement;
+    const focusId = focused && curPage.contains(focused) ? focused.id : '';
+    const selStart = focusId === 'laiPrompt' || focusId === 'laiContext' ? focused.selectionStart : null;
+    const selEnd = focusId === 'laiPrompt' || focusId === 'laiContext' ? focused.selectionEnd : null;
+    renderLocalAiPage(curPage);
+    if (focusId === 'laiPrompt' || focusId === 'laiContext') {
+      const restored = $(`#${focusId}`, curPage);
+      if (restored) {
+        try {
+          restored.focus({ preventScroll: true });
+          if (selStart != null && selEnd != null) restored.setSelectionRange(selStart, selEnd);
+        } catch (err) { /* ignore */ }
+      }
+    }
+  }
+
+  function buildSidebarDom() {
+    if (ui.panel && document.contains(ui.panel)) return ui.panel;
+    const panel = document.createElement('div');
+    panel.id = 'qdAiSidebar';
+    panel.className = 'rd-panel qd-ai-sidebar';
+    panel.innerHTML = `
+      <div class="rd-head qd-ai-head">
         <span class="qd-ai-head-ico" data-ai-mascot-ico>${pipHtml('qd-ai-dlg-pip')}</span>
-        <div>
-          <b id="qdAiDialogTitle">Local AI Assistant</b>
-          <small id="qdAiModelLabel">Private helper · 100% in-browser</small>
+        <div class="qd-ai-head-copy">
+          <b id="qdAiDialogTitle">Quik</b>
+          <small id="qdAiModelLabel">Private · 100% in-browser</small>
         </div>
         <span class="qd-ai-spacer"></span>
-        <a class="btn mini ghost" href="#/writing" data-ai="studio">Open Writing Studio →</a>
-        <button class="qd-ai-close" type="button" data-ai="close" aria-label="Close assistant">✕</button>
+        <div class="qd-ai-head-actions">
+          <div class="page-actions lai-toolbar-actions" id="laiToolbarActions"></div>
+          <a class="btn mini ghost" href="#/local-ai" data-ai="studio" title="Open full Quik chat view">Full view</a>
+          <button class="icon-btn" type="button" data-ai="close" aria-label="Close Quik" title="Close">✕</button>
+        </div>
       </div>
-      <div class="qd-ai-badge" id="qdAiBadge"><span aria-hidden="true">🔒</span><span>Runs 100% offline in your browser — files never leave your device.</span></div>
-      <div class="qd-ai-body">
-        <div class="qd-ai-progress" id="qdAiProgress">
-          <div class="qd-ai-progress-top"><span id="qdAiProgressStage">Preparing local AI…</span><span id="qdAiProgressPct">0%</span></div>
-          <div class="qd-ai-bar"><i id="qdAiBar"></i></div>
-          <div class="qd-ai-progress-foot">
-            <small class="qd-ai-progress-note" id="qdAiProgressNote">One-time download. Cached in your browser.</small>
-            <button class="btn mini ghost" type="button" data-ai="cancel-dl">Cancel</button>
-          </div>
-        </div>
-        <div class="qd-ai-chips" id="qdAiChips"></div>
-        <div class="qd-ai-field-head"><label for="qdAiInput">Your text or note</label><span>Ctrl + Enter to run</span></div>
-        <textarea class="qd-ai-input" id="qdAiInput" rows="4" spellcheck="true" placeholder="Type or paste your text here…"></textarea>
-        <div class="qd-ai-actions">
-          <button class="btn primary mini qd-ai-run" type="button" data-ai="generate">Generate</button>
-          <button class="btn mini" type="button" data-ai="stop" disabled>Stop</button>
-          <button class="btn mini" type="button" data-ai="accept" disabled>Accept</button>
-          <button class="btn mini ghost" type="button" data-ai="regen" disabled>Regenerate</button>
-          <button class="btn mini ghost" type="button" data-ai="copy" disabled>Copy</button>
-          <button class="btn mini ghost" type="button" data-ai="csv" hidden>Download CSV</button>
-          <span class="qd-ai-spacer"></span>
-          <button class="btn mini ghost" type="button" data-ai="unload" title="Free memory used by the model">Free memory</button>
-        </div>
-        <div class="qd-ai-output-head"><span>Result</span><span id="qdAiResultHint">Live typewriter stream</span></div>
-        <div class="qd-ai-output" id="qdAiOutput" aria-live="polite"></div>
-        <div class="qd-ai-table-wrap qd-ai-hidden" id="qdAiTableWrap">
-          <table class="qd-ai-table" id="qdAiTable"></table>
-        </div>
-        <div class="qd-ai-error" id="qdAiError"></div>
-        <div class="qd-ai-state" id="qdAiState">Ready. Press Ctrl + Enter to run.</div>
-      </div>`;
-    document.body.appendChild(dialog);
+      <div id="laiBody" class="qd-ai-chat-host"></div>`;
 
     ui = {
-      dialog,
-      mascotIco: $('[data-ai-mascot-ico]', dialog),
-      chips: $('#qdAiChips', dialog),
-      input: $('#qdAiInput', dialog),
-      output: $('#qdAiOutput', dialog),
-      progress: $('#qdAiProgress', dialog),
-      stage: $('#qdAiProgressStage', dialog),
-      pct: $('#qdAiProgressPct', dialog),
-      bar: $('#qdAiBar', dialog),
-      note: $('#qdAiProgressNote', dialog),
-      state: $('#qdAiState', dialog),
-      error: $('#qdAiError', dialog),
-      badge: $('#qdAiBadge', dialog),
-      tableWrap: $('#qdAiTableWrap', dialog),
-      table: $('#qdAiTable', dialog),
+      panel,
+      mascotIco: $('[data-ai-mascot-ico]', panel),
       actions: {},
     };
-    $$('[data-ai]', dialog).forEach((b) => { ui.actions[b.dataset.ai] = b; });
-
-    dialog.addEventListener('close', () => { state.open = false; });
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) { closePanel(); return; }
-      const chip = e.target.closest('.qd-ai-chip');
-      if (chip) { selectTask(chip.dataset.task); ui.input.focus(); return; }
+    panel.addEventListener('click', (e) => {
       const actBtn = e.target.closest('[data-ai]');
       if (!actBtn) return;
       const act = actBtn.dataset.ai;
-      if (act === 'close') closePanel();
-      else if (act === 'studio') closePanel();
-      else if (act === 'generate') generateCurrent();
-      else if (act === 'stop') stop();
-      else if (act === 'cancel-dl') cancelDownload();
-      else if (act === 'accept') acceptOutput();
-      else if (act === 'regen') regenerate();
-      else if (act === 'copy') copyOutput();
-      else if (act === 'unload') unloadModel();
-      else if (act === 'csv') downloadCsvTable();
-      else if (act === 'unload-oom') unloadModel();
+      if (act === 'close' || act === 'studio') closePanel();
     });
-    ui.input.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); generateCurrent(); }
+    bindLocalAiPage(panel);
+    checkOfflineReady(laiState.modelId);
+    return panel;
+  }
+
+  function mountSidebar(host) {
+    if (!host) return;
+    sidebarHost = host;
+    const panel = buildSidebarDom();
+    if (panel.parentElement !== host) {
+      host.replaceChildren(panel);
+    }
+    state.open = true;
+    checkOfflineReady(laiState.modelId);
+    renderLocalAiPage(panel);
+    ensureDeviceAssessed(panel);
+    if (sidebarUnsub) sidebarUnsub();
+    sidebarUnsub = subscribe((snap) => {
+      if (!document.body.classList.contains('ai-sidebar-open') || !document.contains(panel)) return;
+      syncChatUiFromStore(panel, snap);
     });
-    checkOfflineReady();
+  }
+
+  function onSidebarClose() {
+    state.open = false;
+    if (sidebarUnsub) {
+      sidebarUnsub();
+      sidebarUnsub = null;
+    }
   }
 
   function updateRunLabel() {
@@ -359,7 +374,9 @@
         cancelDownload();
         return;
       }
-      if (!location.hash.startsWith('#/writing')) location.hash = '#/writing';
+      if (!location.hash.startsWith('#/writing') && !location.hash.startsWith('#/local-ai')) {
+        openPanel({ sidebar: true });
+      }
     });
     floatEl = wrap;
     return floatEl;
@@ -436,17 +453,25 @@
   }
 
   function ensureLoaded(opts) {
-    if (state.ready) return true;
+    const targetModel = (opts && opts.modelId) || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX';
+    const modDef = (typeof laiModelDef === 'function' ? laiModelDef(targetModel) : null);
+    const targetEngine = (opts && opts.engine) || (modDef && modDef.engine) || (/-MLC$/i.test(targetModel) ? 'webllm' : 'onnx');
+    const targetFallback = (opts && opts.fallbackModelId) || (modDef && modDef.fallbackId) || 'onnx-community/Qwen3-0.6B-ONNX';
+    const targetDevice = (opts && opts.preferDevice) || undefined;
+    if (state.ready && state.modelId === targetModel && (!targetDevice || String(state.device || '').includes(targetDevice))) {
+      return true;
+    }
+    state.modelId = targetModel;
     const w = ensureWorker();
     if (!w) return false;
-    const first = !state.loadAsked;
+    const first = !state.loadAsked || (opts && opts.force) || state.modelId !== targetModel;
     state.loadAsked = true;
 
     const beginLoad = (isCached) => {
-      if (state.ready) return;
+      if (state.ready && state.modelId === targetModel) return;
       if (isCached) {
         hideProgress();
-        setStatus('thinking', 'Loading cached local AI…');
+        setStatus('thinking', targetEngine === 'webllm' ? 'Preparing cached WebLLM GPU engine…' : 'Loading cached local AI…');
         if (ui.state && !state.running) ui.state.textContent = 'Loading cached local AI into memory…';
       } else if (state.status !== 'downloading') {
         setStatus('downloading', 'Downloading local AI to browser cache…');
@@ -457,17 +482,19 @@
         try {
           w.postMessage({
             type: 'load',
-            modelId: (opts && opts.modelId) || undefined,
-            preferDevice: (opts && opts.preferDevice) || undefined,
+            modelId: targetModel,
+            engine: targetEngine,
+            fallbackModelId: targetFallback,
+            preferDevice: targetDevice,
           });
         } catch (err) { /* ignore */ }
       }
     };
 
-    if (state.offlineReady) {
+    if (state.offlineReady && !(opts && opts.modelId)) {
       beginLoad(true);
     } else {
-      checkOfflineReady().then((cached) => beginLoad(cached)).catch(() => beginLoad(false));
+      checkOfflineReady(targetModel).then((cached) => beginLoad(cached)).catch(() => beginLoad(false));
     }
     return true;
   }
@@ -643,7 +670,7 @@
     if (worker && !workerFailed) return worker;
     workerFailed = false;
     try {
-      worker = new Worker('ai-worker.js?v=20261221b');
+      worker = new Worker('ai-worker.js?v=20261221z10');
       worker.onmessage = onWorkerMessage;
       worker.onerror = (ev) => {
         workerFailed = true;
@@ -684,6 +711,7 @@
       showProgress(msg.percent, 'Downloading local AI files…', msg.loadedMB, msg.totalMB);
     } else if (msg.type === 'ready') {
       state.ready = true;
+      if (msg.model) state.modelId = msg.model;
       if (msg.device) state.device = msg.device;
       hideProgress();
       setStatus(state.running ? 'thinking' : 'idle', state.running ? 'Thinking…' : 'Local AI ready');
@@ -694,7 +722,7 @@
           ? 'Local AI is ready. Starting your request…'
           : 'Local AI is ready. Press ' + ((state.task && state.task.cta) || 'Generate') + ' or Ctrl + Enter.';
       }
-      checkOfflineReady();
+      checkOfflineReady(state.modelId);
       updateButtons();
       emit();
     } else if (msg.type === 'chunk') {
@@ -776,8 +804,35 @@
     emit();
   }
 
-  async function checkOfflineReady() {
+  function hardResetWorker() {
+    activeRunCallbacks = null;
+    if (ticker) { clearInterval(ticker); ticker = 0; }
+    state.pending = '';
+    state.running = false;
+    state.stopped = true;
+    state.done = true;
+    state.ready = false;
+    state.loadAsked = false;
+    state.progress = 0;
+    state.device = '';
+    state.lastError = '';
+    state.errorCode = '';
+    if (worker) {
+      try { worker.terminate(); } catch (err) { /* ignore */ }
+      worker = null;
+    }
+    workerFailed = false;
+    hideProgress();
+    setStatus('idle', 'Local AI engine restarted.');
+    updateButtons();
+    emit();
+  }
+
+  async function checkOfflineReady(modelId) {
     let ready = false;
+    const targetId = String(modelId || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX');
+    const slug = targetId.split('/').pop().toLowerCase();
+    const isMlc = /-MLC$/i.test(targetId);
     try {
       if (typeof caches !== 'undefined') {
         const keys = await caches.keys();
@@ -786,12 +841,17 @@
           const reqs = await cache.keys();
           if (reqs.some((r) => {
             const u = String(r.url || '').toLowerCase();
-            return /qwen3(?:\.5)?-(?:0\.6b|0\.8b)/.test(u) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model'));
+            if (isMlc) return (key.includes('webllm') || u.includes('mlc')) && u.includes(slug);
+            return u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model'));
           })) {
             ready = true;
             break;
           }
         }
+      }
+      if (!ready && isMlc && typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+        const dbs = await indexedDB.databases();
+        if (dbs.some((db) => /webllm/i.test(String(db.name || '')))) ready = true;
       }
     } catch (err) { ready = false; }
     state.offlineReady = ready;
@@ -802,20 +862,25 @@
     return ready;
   }
 
-  /* ---------------- External run harness (used by WritingUI) ---------------- */
+  /* ---------------- External run harness (used by WritingUI & Chat) ---------------- */
   function run(opts, callbacks) {
     if (state.running) stop();
     activeRunCallbacks = callbacks || {};
     state.target = null;
     resetOutput();
+    const targetModel = (opts && opts.modelId) || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX';
+    const modDef = (typeof laiModelDef === 'function' ? laiModelDef(targetModel) : null);
+    const targetEngine = (opts && opts.engine) || (modDef && modDef.engine) || (/-MLC$/i.test(targetModel) ? 'webllm' : 'onnx');
+    const targetFallback = (opts && opts.fallbackModelId) || (modDef && modDef.fallbackId) || 'onnx-community/Qwen3-0.6B-ONNX';
+    state.modelId = targetModel;
     const reqId = `req_${++reqSeq}_${Date.now()}`;
     state.activeReqId = reqId;
     state.running = true;
     state.stopped = false;
     state.done = false;
     state.lastPrompt = opts.prompt || '';
-    if (!state.loadAsked && !state.ready) {
-      ensureLoaded({ modelId: opts.modelId, preferDevice: opts.preferDevice });
+    if (!state.loadAsked || !state.ready) {
+      ensureLoaded({ modelId: targetModel, engine: targetEngine, fallbackModelId: targetFallback, preferDevice: opts.preferDevice });
     }
     const w = ensureWorker();
     if (!w) return '';
@@ -826,13 +891,16 @@
         requestId: reqId,
         prompt: opts.prompt,
         system: opts.system,
-        maxTokens: opts.maxTokens || 320,
+        history: Array.isArray(opts.history) ? opts.history : [],
+        maxTokens: opts.maxTokens || 380,
         temperature: opts.temperature,
         doSample: !!opts.doSample,
         repetitionPenalty: opts.repetitionPenalty || 1.06,
         prefill: opts.prefill || '',
         balanced: !!opts.balanced,
-        modelId: opts.modelId,
+        modelId: targetModel,
+        engine: targetEngine,
+        fallbackModelId: targetFallback,
         preferDevice: opts.preferDevice,
       });
     } catch (err) {
@@ -1071,35 +1139,69 @@
   }
 
   /* ---------------- open / close / public API ---------------- */
+  function mapTaskToChatMode(taskId) {
+    const id = String(taskId || '').toLowerCase();
+    if (id === 'summarize') return 'summarize';
+    if (['draft', 'formal', 'clause', 'placeholders', 'rewrite', 'filename', 'alt', 'portal'].includes(id)) return 'draft';
+    if (['clean', 'grammar'].includes(id)) return 'clean';
+    if (['fields', 'mapcsv'].includes(id)) return 'extract';
+    return 'ask';
+  }
+
   function openPanel(opts) {
-    const hasContextTarget = !!(opts && (opts.targetEl || opts.module));
-    if (!hasContextTarget) {
-      location.hash = '#/writing';
-      return;
-    }
-    buildDialog();
-    const module = (opts && opts.module) || currentModule();
-    state.sessionModule = opts && opts.module ? opts.module : null;
-    if (opts && opts.task) state.task = resolveTask(module, opts.task);
+    const panel = buildSidebarDom();
+    const o = opts || {};
+    const hasContextualOpts = !!(o.task || o.input != null || o.context != null || o.module);
+    const module = o.module || currentModule();
+    state.sessionModule = o.module ? o.module : null;
+    if (o.task) state.task = resolveTask(module, o.task);
     else state.task = chipList(module)[0];
-    if (opts && opts.input != null) ui.input.value = opts.input;
-    else if (opts && opts.module && state.sessionModule && state.sessionModule !== currentModule()) ui.input.value = '';
-    state.extraContext = String((opts && opts.context) || '');
-    state.targetEl = (opts && opts.targetEl) || null;
-    state.forcedSel = Array.isArray(opts && opts.selection) ? opts.selection : null;
-    refreshChips();
-    if (!ui.dialog.open) ui.dialog.showModal();
-    state.open = true;
-    if (!state.running) {
-      try { ui.input.focus({ preventScroll: true }); if (opts && opts.focus && opts.focus.select) ui.input.select(); } catch (err) { /* ignore */ }
+    state.extraContext = String(o.context || '');
+    state.targetEl = o.targetEl || null;
+    state.forcedSel = Array.isArray(o.selection) ? o.selection : null;
+
+    if (hasContextualOpts) {
+      if (o.task) laiState.mode = mapTaskToChatMode(state.task && state.task.id);
+      if (o.input != null) laiState.prompt = String(o.input);
+      else if (o.task && state.task && state.task.label) laiState.prompt = state.task.label;
+      const ctxVal = o.context != null ? String(o.context) : (o.module ? String(moduleContext(module) || '').slice(0, 3000) : '');
+      if (ctxVal) {
+        laiState.context = ctxVal;
+        laiState.showContext = true;
+      }
+      saveLaiPrefs();
     }
-    if (!state.ready) ensureLoaded();
-    if (opts && opts.autoGenerate) generateCurrent();
+
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') {
+      window.QDRightSidebar.setMode('ai');
+    } else {
+      const host = $('#docsSidebar');
+      if (host) {
+        mountSidebar(host);
+        document.body.classList.add('docs-sidebar-open', 'ai-sidebar-open');
+        host.setAttribute('aria-hidden', 'false');
+      }
+    }
+    renderLocalAiPage(panel);
+    state.open = true;
+    const promptEl = $('#laiPrompt', panel);
+    if (promptEl && !laiState.running) {
+      try { promptEl.focus({ preventScroll: true }); if (o.focus && o.focus.select) promptEl.select(); } catch (err) { /* ignore */ }
+    }
+    if (o.autoGenerate) {
+      sendChatMessage(panel, laiState.prompt || (state.task && state.task.label) || '', laiState.context || '');
+    }
   }
 
   function closePanel() {
-    state.open = false;
-    if (ui.dialog && ui.dialog.open) ui.dialog.close();
+    onSidebarClose();
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') {
+      if (window.QDRightSidebar.getMode() === 'ai') window.QDRightSidebar.setMode('none');
+    } else {
+      document.body.classList.remove('docs-sidebar-open', 'ai-sidebar-open');
+      const host = $('#docsSidebar');
+      if (host) host.setAttribute('aria-hidden', 'true');
+    }
   }
 
   document.addEventListener('focusin', (e) => {
@@ -1115,6 +1217,21 @@
   window.LocalAI = {
     open: openPanel,
     close: closePanel,
+    mountSidebar,
+    onSidebarClose,
+    mountDocSidebar: (host) => dsRenderSidebar(host),
+    onDocSidebarClose: () => {
+      if (laiState.docSession) laiState.docSession.sidebarPanel = '';
+    },
+    startFromLanding(prompt) {
+      const p = String(prompt || '').trim();
+      if (p) laiState.landingPrompt = p;
+      if (location.hash !== '#/local-ai') location.hash = '#/local-ai';
+      else {
+        const curPage = activeChatHost();
+        if (curPage && p) { laiState.landingPrompt = ''; sendChatMessage(curPage, p, ''); }
+      }
+    },
     generate: generateCurrent,
     run,
     ensureLoaded,
@@ -1137,4 +1254,3702 @@
     cleanModelText,
     csvEscape,
   };
+
+  /* ============================================================
+     Dedicated "Local AI without hassle" Chat Workbench (#/local-ai)
+     ============================================================ */
+  const LAI_PREFS_KEY = 'quiktools-local-ai-prefs-v1';
+  const LAI_DEFAULT_MODEL = 'onnx-community/Qwen3-0.6B-ONNX';
+
+  const LAI_MODELS = [
+    { id: 'onnx-community/Qwen3-0.6B-ONNX', engine: 'onnx', label: 'Qwen3 0.6B (Fast · Universal)', params: '0.6B', paramB: 0.6, size: '~400 MB', sizeMB: 420, minRamGB: 2, recRamGB: 4, minBufferMB: 256, note: 'Runs on CPU (WASM) & WebGPU' },
+    { id: 'Qwen3-0.6B-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B Turbo (WebLLM)', params: '0.6B', paramB: 0.6, size: '~420 MB', sizeMB: 440, minRamGB: 2, recRamGB: 4, minBufferMB: 256, note: 'Fastest WebGPU throughput' },
+    { id: 'onnx-community/Qwen2.5-1.5B-Instruct', engine: 'onnx', label: 'Qwen2.5 1.5B (CPU / GPU ONNX)', params: '1.5B', paramB: 1.5, size: '~1.0 GB', sizeMB: 1024, minRamGB: 4, recRamGB: 8, minBufferMB: 512, note: 'Mid-size universal ONNX' },
+    { id: 'Qwen3-1.7B-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen2.5-1.5B-Instruct', label: 'Qwen3 1.7B (WebLLM GPU)', params: '1.7B', paramB: 1.7, size: '~1.1 GB', sizeMB: 1126, minRamGB: 4, recRamGB: 8, minBufferMB: 512, note: 'Balanced quality & speed' },
+    { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen2.5-3B-Instruct', label: 'Qwen2.5 3B (WebLLM GPU)', params: '3B', paramB: 3.0, size: '~1.9 GB', sizeMB: 1945, minRamGB: 6, recRamGB: 8, minBufferMB: 1024, note: 'Strong writing & extraction' },
+    { id: 'Qwen3-4B-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen3-4B-ONNX', label: 'Qwen3 4B Pro (WebLLM GPU)', params: '4B', paramB: 4.0, size: '~2.5 GB', sizeMB: 2560, minRamGB: 8, recRamGB: 12, minBufferMB: 1024, note: 'Deep reasoning (WebGPU)' },
+    { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen2.5-3B-Instruct', label: 'Qwen2.5 7B Flagship (WebLLM)', params: '7B', paramB: 7.0, size: '~4.3 GB', sizeMB: 4400, minRamGB: 8, recRamGB: 16, minBufferMB: 2048, note: 'Large model (12–16+ GB RAM & GPU)' },
+  ];
+
+  const LAI_MODES = [
+    {
+      id: 'ask',
+      label: 'Ask anything',
+      placeholder: 'Ask a question, brainstorm ideas, or chat privately…',
+      samplePrompt: 'Give me a 5-point checklist for onboarding a remote employee cleanly.',
+      sampleContext: '',
+      system: 'You are a helpful, direct local assistant. Answer clearly in plain English using short paragraphs or bullet points. Do not invent facts.',
+      buildPrompt: (p, c) => (c ? `${p}\n\nContext:\n${c}` : p),
+    },
+    {
+      id: 'summarize',
+      label: 'Summarize',
+      placeholder: 'How should I summarize it? e.g. "3 key bullets and next steps"…',
+      contextPlaceholder: 'Paste notes, an email thread, or an article to summarize…',
+      samplePrompt: 'Summarize into 3 short bullets and list next steps.',
+      sampleContext: 'Team met on Monday to review the Q2 launch. Design finalized the landing page layout and fixed the heading spacing. Engineering shipped the local AI tool with browser caching so users need zero setup. Marketing will publish the updated terms and privacy page before Friday.',
+      system: 'You summarize text accurately into short, clear bullet points using only the supplied content.',
+      buildPrompt: (p, c) => (c ? `${p || 'Summarize concisely'}\n\nText:\n${c}` : `Summarize this text concisely:\n\n${p}`),
+    },
+    {
+      id: 'draft',
+      label: 'Draft email',
+      placeholder: 'What should the email say? e.g. "Polite follow-up for the signed PDF by Friday"…',
+      contextPlaceholder: 'Optional background or email you are replying to…',
+      samplePrompt: 'Write a short, polite follow-up asking for the signed offer letter by Friday.',
+      sampleContext: '',
+      system: 'You draft clear, polite, concise emails and messages. Return only the ready-to-send message without extra commentary.',
+      buildPrompt: (p, c) => (c ? `Instruction: ${p}\n\nContext:\n${c}` : `Draft a clear message for this request:\n${p}`),
+    },
+    {
+      id: 'clean',
+      label: 'Clean & format',
+      placeholder: 'Optional rule, e.g. "Fix grammar and turn into bullets"…',
+      contextPlaceholder: 'Paste rough notes, messy OCR text, or unformatted lines…',
+      samplePrompt: 'Fix grammar, remove messy line breaks, and make it easy to scan.',
+      sampleContext: 'inv no 2049   client: northstar studio\nitems: website redesign 1200, copywriting 400\nstatus: pending payment due may 15',
+      system: 'You clean up messy text, fix grammar and spacing, and keep every number, name, and date exact. Return only the cleaned result.',
+      buildPrompt: (p, c) => `${c ? `${p || 'Clean and format this text'}\n\n${c}` : `Clean and format this text:\n\n${p}`}`,
+    },
+    {
+      id: 'extract',
+      label: 'Extract facts',
+      placeholder: 'What should we extract? e.g. "Names, dates, and amounts"…',
+      contextPlaceholder: 'Paste an invoice, contract paragraph, receipt, or message…',
+      samplePrompt: 'Extract person, company, date, and total amount as a clean list.',
+      sampleContext: 'Agreement signed on 14 March 2026 between Acme Logistics and Priya Nair (Operations Lead). Monthly retainer set at $2,400 due on the 1st of each month.',
+      system: 'You extract requested facts from the text as a clean key-value list. Use only facts present in the text.',
+      buildPrompt: (p, c) => (c ? `Extract: ${p || 'Key names, dates, amounts, and action items'}.\n\nSource text:\n${c}` : `Extract key names, dates, amounts, and action items:\n\n${p}`),
+    },
+    {
+      id: 'translate',
+      label: 'Translate',
+      placeholder: 'Target language, e.g. "Spanish", "French", "Hindi", "German"…',
+      contextPlaceholder: 'Paste the text you want to translate…',
+      samplePrompt: 'Translate to Spanish in natural, everyday phrasing.',
+      sampleContext: 'Everything you create stays private on your device. Nothing is uploaded to our servers.',
+      system: 'You translate text accurately and naturally. Return only the translation.',
+      buildPrompt: (p, c) => (c ? `${p || 'Translate to clear English'}:\n\n${c}` : p),
+    },
+  ];
+
+  const LENGTH_OPTS = [
+    { id: 'concise', label: 'Concise', tokens: 200, hint: 'Keep the reply short and concise.' },
+    { id: 'balanced', label: 'Balanced', tokens: 380, hint: '' },
+    { id: 'detailed', label: 'Detailed', tokens: 680, hint: 'Give a thorough, well-structured answer.' },
+  ];
+
+  const TONE_OPTS = [
+    { id: 'natural', label: 'Natural tone', hint: '' },
+    { id: 'professional', label: 'Professional', hint: 'Use a polished, professional tone.' },
+    { id: 'direct', label: 'Direct', hint: 'Be direct with zero fluff.' },
+    { id: 'friendly', label: 'Friendly', hint: 'Use a warm, helpful tone.' },
+  ];
+
+  const TEMP_OPTS = [
+    { id: 'precise', label: 'Precise', doSample: false, temp: 0 },
+    { id: 'balanced', label: 'Balanced', doSample: true, temp: 0.45 },
+    { id: 'creative', label: 'Creative', doSample: true, temp: 0.8 },
+  ];
+
+  function readLaiPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LAI_PREFS_KEY) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch (err) { return {}; }
+  }
+
+  function saveLaiPrefs() {
+    try {
+      localStorage.setItem(LAI_PREFS_KEY, JSON.stringify({
+        modelId: laiState.modelId,
+        preferDevice: laiState.preferDevice,
+        length: laiState.length,
+        tone: laiState.tone,
+        creativity: laiState.creativity,
+      }));
+    } catch (err) { /* ignore */ }
+  }
+
+  const initPrefs = readLaiPrefs();
+  const laiState = {
+    mode: 'ask',
+    modelId: LAI_MODELS.some((m) => m.id === initPrefs.modelId) ? initPrefs.modelId : LAI_DEFAULT_MODEL,
+    preferDevice: initPrefs.preferDevice === 'wasm' ? 'wasm' : '',
+    length: LENGTH_OPTS.some((l) => l.id === initPrefs.length) ? initPrefs.length : 'balanced',
+    tone: TONE_OPTS.some((t) => t.id === initPrefs.tone) ? initPrefs.tone : 'natural',
+    creativity: TEMP_OPTS.some((c) => c.id === initPrefs.creativity) ? initPrefs.creativity : 'precise',
+    prompt: '',
+    context: '',
+    showContext: false,
+    messages: [],
+    running: false,
+    activeMsgIdx: -1,
+    editingIdx: -1,
+    editPromptDraft: '',
+    editContextDraft: '',
+    error: '',
+    banner: null,
+    docSession: null,
+    stampDraft: null,
+    confirmedWarnModelId: '',
+    deviceCap: {
+      ramGB: (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number') ? navigator.deviceMemory : null,
+      cores: (typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number') ? navigator.hardwareConcurrency : null,
+      hasGpu: null,
+      checkedGpu: false,
+      maxBufferMB: 0,
+      freeMB: null,
+      checked: false,
+    },
+    autoRetriedWasm: false,
+    fixAttempts: 0,
+    unsub: null,
+  };
+  state.modelId = laiState.modelId;
+
+  let laiWatchdogTimer = 0;
+  let laiWatchRun = null;
+
+  function laiModelDef(id) {
+    return LAI_MODELS.find((m) => m.id === id) || LAI_MODELS[0];
+  }
+
+  function laiModeDef(id) {
+    return LAI_MODES.find((m) => m.id === id) || LAI_MODES[0];
+  }
+
+  function evaluateModelForDevice(mod, capOverride) {
+    const m = typeof mod === 'string' ? laiModelDef(mod) : (mod || laiModelDef(laiState.modelId));
+    const cap = capOverride || laiState.deviceCap || {};
+    const ram = typeof cap.ramGB === 'number' && cap.ramGB > 0 ? cap.ramGB : null;
+    const cores = typeof cap.cores === 'number' && cap.cores > 0 ? cap.cores : null;
+
+    if (cap.freeMB != null && cap.freeMB < (m.sizeMB || 420) * 1.15) {
+      return {
+        level: 'blocked',
+        tag: 'Low storage',
+        reason: `Only ~${(cap.freeMB / 1024).toFixed(1)} GB of browser cache space is free, but ${m.label} needs ${m.size}. Switch to Qwen3 0.6B (~400 MB) or free disk space.`,
+      };
+    }
+
+    if (ram !== null && ram <= 2 && m.paramB > 1) {
+      return {
+        level: 'blocked',
+        tag: 'Too large for 2 GB RAM',
+        reason: `This device reports ${ram} GB RAM. ${m.params} (${m.size}) exceeds safe browser memory limits and will crash the tab. Use Qwen3 0.6B instead.`,
+      };
+    }
+
+    if (ram !== null && ram <= 4 && m.paramB >= 3) {
+      return {
+        level: 'blocked',
+        tag: `Too large for ${ram} GB RAM`,
+        reason: `This device reports ${ram} GB RAM. Downloading ${m.params} (${m.size}) is blocked to prevent out-of-memory crashes. Please use Qwen3 0.6B (~400 MB).`,
+      };
+    }
+
+    if (m.paramB >= 4 && cap.checkedGpu && !cap.hasGpu) {
+      return {
+        level: 'blocked',
+        tag: 'Requires WebGPU',
+        reason: `${m.params} (${m.size}) requires WebGPU hardware acceleration, which is unavailable in this browser. Choose Qwen3 0.6B or 1.5B ONNX instead.`,
+      };
+    }
+
+    if (cap.hasGpu && cap.maxBufferMB > 0 && m.minBufferMB && cap.maxBufferMB < m.minBufferMB) {
+      return {
+        level: 'blocked',
+        tag: 'GPU limit exceeded',
+        reason: `Your GPU max buffer limit (${cap.maxBufferMB} MB) is smaller than the ${m.minBufferMB} MB required for ${m.params}. Use Qwen3 0.6B or 1.7B instead.`,
+      };
+    }
+
+    if (ram !== null && ram <= 4 && m.paramB >= 1.5) {
+      return {
+        level: 'warn',
+        tag: `Tight on ${ram} GB RAM`,
+        reason: `Your device reports ${ram} GB RAM. ${m.params} (${m.size}) may run slowly or run out of memory — we suggest Qwen3 0.6B instead.`,
+      };
+    }
+
+    if (m.paramB >= 7) {
+      const ramText = ram ? `${ram}+ GB reported RAM` : 'unknown RAM';
+      return {
+        level: 'warn',
+        tag: 'Very heavy (7B)',
+        reason: `Qwen2.5 7B (${m.size}) requires 12–16+ GB system/GPU memory (${ramText} detected). Unless you have a dedicated high-VRAM GPU, we suggest 0.6B or 1.7B.`,
+      };
+    }
+
+    if (m.paramB >= 3 && (ram === null || (cores !== null && cores <= 4))) {
+      return {
+        level: 'warn',
+        tag: 'Heavy model',
+        reason: `${m.params} (${m.size}) is a large download (${ram ? `${ram} GB RAM` : 'RAM unreported'}${cores ? `, ${cores} CPU threads` : ''}). Smaller models like Qwen3 0.6B load much faster.`,
+      };
+    }
+
+    if (m.engine === 'webllm' && cap.checkedGpu && !cap.hasGpu && m.paramB > 0.6) {
+      return {
+        level: 'warn',
+        tag: 'No WebGPU',
+        reason: `WebGPU is unavailable here, so ${m.label} will fall back to slower CPU mode. Qwen3 0.6B ONNX is recommended.`,
+      };
+    }
+
+    return {
+      level: 'ok',
+      tag: m.paramB <= 0.6 ? 'Recommended' : 'Compatible',
+      reason: '',
+    };
+  }
+
+  function deviceSummaryText() {
+    const c = laiState.deviceCap || {};
+    const parts = [];
+    parts.push(c.ramGB ? `${c.ramGB}${c.ramGB >= 8 ? '+' : ''} GB RAM` : 'RAM unknown');
+    if (c.cores) parts.push(`${c.cores} cores`);
+    if (c.checkedGpu) parts.push(c.hasGpu ? 'WebGPU ready' : 'CPU mode');
+    if (c.freeMB != null) parts.push(`${(c.freeMB / 1024).toFixed(1)} GB cache free`);
+    return parts.join(' · ');
+  }
+
+  let deviceAssessPromise = null;
+  async function ensureDeviceAssessed(pageToRefresh) {
+    if (laiState.deviceCap.checked) return laiState.deviceCap;
+    if (deviceAssessPromise) return deviceAssessPromise;
+    deviceAssessPromise = (async () => {
+      const cap = laiState.deviceCap;
+      try {
+        if (typeof navigator !== 'undefined' && navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
+          const adp = await navigator.gpu.requestAdapter();
+          cap.checkedGpu = true;
+          if (adp) {
+            cap.hasGpu = true;
+            if (adp.limits && adp.limits.maxBufferSize) {
+              cap.maxBufferMB = Math.round(Number(adp.limits.maxBufferSize) / 1048576);
+            }
+          } else {
+            cap.hasGpu = false;
+          }
+        } else {
+          cap.checkedGpu = true;
+          cap.hasGpu = false;
+        }
+      } catch (err) {
+        cap.checkedGpu = true;
+        cap.hasGpu = false;
+      }
+      try {
+        if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.estimate === 'function') {
+          const est = await navigator.storage.estimate();
+          if (est && typeof est.quota === 'number') {
+            cap.freeMB = Math.max(0, Math.round((est.quota - (est.usage || 0)) / 1048576));
+          }
+        }
+      } catch (err) { /* ignore storage estimate errors */ }
+      cap.checked = true;
+      if (pageToRefresh && document.contains(pageToRefresh) && !laiState.running && laiState.editingIdx < 0 && !pageToRefresh.querySelector('.lai-sign-pad-box, .lai-text-edit-box')) {
+        renderLocalAiPage(pageToRefresh);
+      }
+      return cap;
+    })();
+    return deviceAssessPromise;
+  }
+
+  async function canStartModelDownload(modelId) {
+    await ensureDeviceAssessed();
+    const mod = laiModelDef(modelId);
+    const cached = await checkOfflineReady(mod.id);
+    const check = evaluateModelForDevice(mod);
+    if (check.level === 'blocked') {
+      return { allowed: false, level: 'blocked', check, mod, cached };
+    }
+    if (check.level === 'warn' && !cached && laiState.confirmedWarnModelId !== mod.id) {
+      return { allowed: false, level: 'warn', check, mod, cached };
+    }
+    return { allowed: true, level: check.level, check, mod, cached };
+  }
+
+  function clearWatchdog() {
+    if (laiWatchdogTimer) { clearInterval(laiWatchdogTimer); laiWatchdogTimer = 0; }
+    laiWatchRun = null;
+  }
+
+  async function gatherDiagnostics() {
+    const ai = getState();
+    const m = laiModelDef(laiState.modelId);
+    let hasGpu = false;
+    let gpuNote = 'Not available in this browser';
+    try {
+      if (navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
+        const adp = await navigator.gpu.requestAdapter();
+        if (adp) { hasGpu = true; gpuNote = 'Adapter detected'; }
+        else gpuNote = 'No GPU adapter returned';
+      }
+    } catch (err) { gpuNote = 'GPU check threw an error'; }
+    const cached = await checkOfflineReady(laiState.modelId);
+    const mem = navigator.deviceMemory ? `${navigator.deviceMemory} GB` : 'Unknown';
+    return {
+      model: m.label,
+      modelId: m.id,
+      params: m.params,
+      engine: laiState.preferDevice === 'wasm' ? 'CPU (WASM)' : (ai.device || 'Auto (WebGPU / WASM)'),
+      cached,
+      ready: ai.ready,
+      hasGpu,
+      gpuNote,
+      mem,
+    };
+  }
+
+  async function clearModelCaches() {
+    if (typeof caches === 'undefined') return 0;
+    let removed = 0;
+    try {
+      const keys = await caches.keys();
+      for (const k of keys) {
+        if (/transformers|huggingface|onnx|qwen|webllm|mlc/i.test(k)) {
+          if (await caches.delete(k)) removed++;
+        } else {
+          const c = await caches.open(k);
+          const reqs = await c.keys();
+          for (const r of reqs) {
+            if (/huggingface|onnx|qwen|transformers|webllm|mlc/i.test(r.url || '')) {
+              if (await c.delete(r)) removed++;
+            }
+          }
+        }
+      }
+      if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+        const dbs = await indexedDB.databases();
+        for (const db of dbs) {
+          if (/webllm|mlc/i.test(String(db.name || ''))) {
+            indexedDB.deleteDatabase(db.name);
+            removed++;
+          }
+        }
+      }
+    } catch (err) { /* ignore */ }
+    state.offlineReady = false;
+    unloadModel();
+    return removed;
+  }
+
+  function stopStreamingFlags() {
+    laiState.messages.forEach((m) => { if (m && m.streaming) m.streaming = false; });
+  }
+
+  function setLaiBanner(kind, text) {
+    laiState.banner = text ? { kind: kind || 'info', text } : null;
+  }
+
+  function latestUserMessage() {
+    for (let i = laiState.messages.length - 1; i >= 0; i--) {
+      if (laiState.messages[i] && laiState.messages[i].role === 'user') return laiState.messages[i];
+    }
+    return null;
+  }
+
+  async function applyAutoFixAndRetry(page, reason) {
+    clearWatchdog();
+    stopStreamingFlags();
+    const activeMsg = laiState.messages[laiState.activeMsgIdx];
+    const lastUser = latestUserMessage();
+    laiState.running = false;
+    hardResetWorker();
+
+    if (!laiState.autoRetriedWasm && laiState.preferDevice !== 'wasm') {
+      laiState.autoRetriedWasm = true;
+      laiState.fixAttempts += 1;
+      laiState.preferDevice = 'wasm';
+      saveLaiPrefs();
+      if (activeMsg && activeMsg.role === 'assistant') activeMsg.text = '';
+      setLaiBanner('info', 'Graphics acceleration paused — switched to reliable CPU mode and retrying your message.');
+      renderLocalAiPage(page);
+      if (lastUser) sendChatMessage(page, lastUser.prompt, lastUser.context, { reuseLastAssistant: true, keepFixState: true });
+      return;
+    }
+
+    if (laiState.modelId !== LAI_DEFAULT_MODEL) {
+      laiState.fixAttempts += 1;
+      laiState.modelId = LAI_DEFAULT_MODEL;
+      state.modelId = LAI_DEFAULT_MODEL;
+      saveLaiPrefs();
+      await checkOfflineReady(LAI_DEFAULT_MODEL);
+      if (activeMsg && activeMsg.role === 'assistant') activeMsg.text = '';
+      setLaiBanner('info', 'This larger model slowed down here — switched to fast Qwen3 0.6B and retrying now.');
+      renderLocalAiPage(page);
+      if (lastUser) sendChatMessage(page, lastUser.prompt, lastUser.context, { reuseLastAssistant: true, keepFixState: true });
+      return;
+    }
+
+    if (laiState.fixAttempts < 2) {
+      laiState.fixAttempts += 1;
+      await clearModelCaches();
+      if (activeMsg && activeMsg.role === 'assistant') activeMsg.text = '';
+      setLaiBanner('info', 'Cleared a stalled model cache and restarted Local AI — retrying your message now.');
+      renderLocalAiPage(page);
+      if (lastUser) sendChatMessage(page, lastUser.prompt, lastUser.context, { reuseLastAssistant: true, keepFixState: true });
+      return;
+    }
+
+    if (activeMsg && activeMsg.role === 'assistant' && !String(activeMsg.text || '').trim()) {
+      laiState.messages.splice(laiState.activeMsgIdx, 1);
+      laiState.activeMsgIdx = -1;
+    }
+    const friendlyDetail = /oom|memory/i.test(String(reason || ''))
+      ? 'Device memory ran low while running this model. Close a few heavy tabs or try a shorter prompt.'
+      : 'Local AI paused after automatic retries. Try a shorter prompt or give it another send in a moment.';
+    setLaiBanner('warn', friendlyDetail);
+    renderLocalAiPage(page);
+  }
+
+  async function runManualTroubleshoot(page) {
+    if (laiState.running || laiState.messages.some((m) => m.streaming)) {
+      await applyAutoFixAndRetry(page, 'manual-recovery');
+      return;
+    }
+    setLaiBanner('info', 'Checking Local AI engine and model health…');
+    renderLocalAiPage(page);
+
+    const d = await gatherDiagnostics();
+    const cur = getState();
+
+    if (cur.status === 'error') {
+      hardResetWorker();
+      await clearModelCaches();
+      ensureLoaded({ modelId: laiState.modelId, preferDevice: laiState.preferDevice || undefined, force: true });
+      setLaiBanner('ok', 'Fixed a stalled Local AI engine error and refreshed your local cache.');
+      renderLocalAiPage(page);
+      return;
+    }
+
+    if (!d.hasGpu && laiState.preferDevice !== 'wasm') {
+      laiState.preferDevice = 'wasm';
+      saveLaiPrefs();
+      hardResetWorker();
+      setLaiBanner('ok', 'Switched automatically to CPU (WASM) mode because WebGPU is unavailable here.');
+      renderLocalAiPage(page);
+      return;
+    }
+
+    if (d.params !== '0.6B' && d.mem !== 'Unknown' && parseFloat(d.mem) <= 4) {
+      laiState.modelId = LAI_DEFAULT_MODEL;
+      state.modelId = LAI_DEFAULT_MODEL;
+      saveLaiPrefs();
+      hardResetWorker();
+      setLaiBanner('ok', 'Switched to Qwen3 0.6B automatically so responses stay fast within your device memory.');
+      renderLocalAiPage(page);
+      return;
+    }
+
+    if (!d.cached) {
+      ensureLoaded({ modelId: laiState.modelId, preferDevice: laiState.preferDevice || undefined, force: true });
+      setLaiBanner('info', `${d.model} was not cached yet — downloading offline files now so replies start smoothly.`);
+      renderLocalAiPage(page);
+      return;
+    }
+
+    if (!d.ready) {
+      ensureLoaded({ modelId: laiState.modelId, preferDevice: laiState.preferDevice || undefined });
+      setLaiBanner('ok', `${d.model} is cached offline — warming up the engine now for fast replies.`);
+      renderLocalAiPage(page);
+      return;
+    }
+
+    setLaiBanner('ok', `Everything looks healthy — ${d.model} (${d.engine}) is loaded and ready.`);
+    renderLocalAiPage(page);
+  }
+
+  async function handleAutoTroubleshoot(page, reason) {
+    await applyAutoFixAndRetry(page, reason);
+  }
+
+  function startWatchdog(page, opts) {
+    clearWatchdog();
+    const now = Date.now();
+    laiWatchRun = {
+      startedAt: now,
+      lastActivityAt: now,
+      lastProgress: state.progress || 0,
+      gotToken: false,
+      wasCachedOrReady: !!(opts && opts.wasCachedOrReady),
+    };
+    laiWatchdogTimer = setInterval(() => {
+      if (!laiState.running || !laiWatchRun) { clearWatchdog(); return; }
+      const t = Date.now();
+      const curState = getState();
+      if (curState.status === 'downloading' && curState.progress > laiWatchRun.lastProgress) {
+        laiWatchRun.lastProgress = curState.progress;
+        laiWatchRun.lastActivityAt = t;
+      }
+      const idleMs = t - laiWatchRun.lastActivityAt;
+      const isWasm = laiState.preferDevice === 'wasm' || String(curState.device || '').startsWith('wasm');
+      const readyFirstTokenLimit = isWasm ? 45000 : 22000;
+      if (!laiWatchRun.gotToken) {
+        if (curState.status === 'downloading' && idleMs > 40000) {
+          handleAutoTroubleshoot(page, 'download-stalled');
+        } else if (curState.ready && idleMs > readyFirstTokenLimit) {
+          handleAutoTroubleshoot(page, 'first-token-timeout');
+        } else if (curState.status === 'thinking' && idleMs > 50000) {
+          handleAutoTroubleshoot(page, 'init-timeout');
+        }
+      } else if (idleMs > 30000) {
+        handleAutoTroubleshoot(page, 'stream-stalled');
+      }
+    }, 2000);
+  }
+
+  function scrollChatToBottom(page) {
+    const thread = $('#laiThread', page);
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }
+
+  function icoSvg(name, fallback) {
+    return typeof window.icon === 'function' ? window.icon(name) : (fallback || '');
+  }
+
+  function buildOptionControlsHtml(compact) {
+    const m = laiModeDef(laiState.mode);
+    const selMod = laiModelDef(laiState.modelId);
+    const selCheck = evaluateModelForDevice(selMod);
+    const showNote = selCheck.level === 'blocked' || selCheck.level === 'warn';
+    return `
+      <div class="lai-filters-bar ${compact ? 'is-compact' : ''}">
+        <div class="lai-modes" role="tablist" aria-label="Task filter">
+          ${LAI_MODES.map((item) => `
+            <button type="button" role="tab" aria-selected="${item.id === m.id ? 'true' : 'false'}" class="lai-mode-chip ${item.id === m.id ? 'is-on' : ''}" data-lai-mode="${item.id}">
+              ${escHtml(item.label)}
+            </button>`).join('')}
+        </div>
+        <div class="lai-opts-row" aria-label="Model and generation options">
+          <label class="lai-opt lai-opt-model">
+            <span>Model</span>
+            <select id="laiModelSel" data-lai-opt="model" aria-label="Select local AI model">
+              ${LAI_MODELS.map((mod) => {
+                const ev = evaluateModelForDevice(mod);
+                const suffix = ev.level === 'blocked' ? ` · ${ev.tag}` : (ev.level === 'warn' ? ` · ${ev.tag}` : '');
+                return `<option value="${escHtml(mod.id)}" ${mod.id === laiState.modelId ? 'selected' : ''}>${escHtml(mod.label)} · ${escHtml(mod.size)}${escHtml(suffix)}</option>`;
+              }).join('')}
+            </select>
+          </label>
+          <label class="lai-opt">
+            <span>Length</span>
+            <select data-lai-opt="length" aria-label="Response length">
+              ${LENGTH_OPTS.map((o) => `<option value="${o.id}" ${o.id === laiState.length ? 'selected' : ''}>${o.label}</option>`).join('')}
+            </select>
+          </label>
+          <label class="lai-opt">
+            <span>Tone</span>
+            <select data-lai-opt="tone" aria-label="Response tone">
+              ${TONE_OPTS.map((o) => `<option value="${o.id}" ${o.id === laiState.tone ? 'selected' : ''}>${o.label}</option>`).join('')}
+            </select>
+          </label>
+          <label class="lai-opt">
+            <span>Style</span>
+            <select data-lai-opt="creativity" aria-label="Creativity">
+              ${TEMP_OPTS.map((o) => `<option value="${o.id}" ${o.id === laiState.creativity ? 'selected' : ''}>${o.label}</option>`).join('')}
+            </select>
+          </label>
+          <label class="lai-opt">
+            <span>Engine</span>
+            <select data-lai-opt="engine" aria-label="Execution engine">
+              <option value="" ${laiState.preferDevice === '' ? 'selected' : ''}>Auto (WebLLM / WASM)</option>
+              <option value="webgpu" ${laiState.preferDevice === 'webgpu' ? 'selected' : ''}>WebGPU (WebLLM)</option>
+              <option value="wasm" ${laiState.preferDevice === 'wasm' ? 'selected' : ''}>CPU (WASM)</option>
+            </select>
+          </label>
+        </div>
+        ${showNote ? `<div class="lai-device-note ${selCheck.level === 'blocked' ? 'is-bad' : 'is-warn'}" role="status">
+          <span><b>Device check (${escHtml(deviceSummaryText())}):</b> ${escHtml(selCheck.reason)}</span>
+          <span class="lai-doc-bar-btns">
+            <button type="button" class="btn mini primary" data-lai="use-safe-model">Switch to Qwen3 0.6B</button>
+            ${selCheck.level === 'warn' && laiState.confirmedWarnModelId !== selMod.id ? `<button type="button" class="btn mini" data-lai="confirm-warn-model">Download anyway</button>` : ''}
+          </span>
+        </div>` : ''}
+      </div>`;
+  }
+
+  function renderBannersHtml() {
+    if (!laiState.banner && !laiState.error) return '';
+    return `<div class="lai-banner-stack">
+      ${laiState.banner ? `<div class="lai-status-banner is-${escHtml(laiState.banner.kind || 'info')}" role="status">
+        <span class="lai-status-dot" aria-hidden="true"></span>
+        <span class="lai-status-text">${escHtml(laiState.banner.text)}</span>
+        <button type="button" class="lai-banner-close" data-lai="dismiss-banner" aria-label="Dismiss notice">${icoSvg('close', '×')}</button>
+      </div>` : ''}
+      ${laiState.error ? `<div class="lai-error" role="alert">
+        <span>${escHtml(laiState.error)}</span>
+        <button type="button" class="lai-banner-close" data-lai="dismiss-error" aria-label="Dismiss error">${icoSvg('close', '×')}</button>
+      </div>` : ''}
+    </div>`;
+  }
+
+  function renderChatWidgetHtml(msg, idx) {
+    const w = msg.widget;
+    if (!w) return '';
+    const page = activeChatHost();
+
+    if (w.kind === 'action-chips') {
+      const chips = Array.isArray(w.chips) ? w.chips : [];
+      if (!chips.length) return '';
+      return `<div class="lai-widget-chips">${chips.map((c) => `
+        <button type="button" class="btn mini ${c.primary ? 'primary' : ''}" data-lai-doc-act="${escHtml(c.act)}" ${c.val ? `data-lai-doc-val="${escHtml(c.val)}"` : ''}>
+          ${c.icon ? icoSvg(c.icon, '') : ''}${escHtml(c.label)}
+        </button>`).join('')}</div>`;
+    }
+
+    if (w.kind === 'conflict') {
+      return `<div class="lai-widget-card">
+        <p class="lai-widget-note">One document can be edited at a time in chat.</p>
+        <div class="lai-widget-chips">
+          <button type="button" class="btn mini primary" data-lai-doc-act="keep-current">Keep ${escHtml(w.currentLabel || 'current document')}</button>
+          <button type="button" class="btn mini" data-lai-doc-act="switch-new" data-lai-doc-val="${escHtml(w.newType || 'invoice')}">Finish &amp; start ${escHtml(w.newLabel || 'new document')}</button>
+        </div>
+      </div>`;
+    }
+
+    if (w.kind === 'signature-pad') {
+      if (w.done) {
+        return `<div class="lai-widget-done">${icoSvg('check', '✓')} <span>Signature by <b>${escHtml(w.signer || 'Authorised signatory')}</b> applied to document.</span>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="open-sidebar" data-lai-doc-val="preview">Preview</button>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="open-sign">Redraw</button>
+        </div>`;
+      }
+      const savedSig = window.QDDocStudio && window.QDDocStudio.savedSignature();
+      const wsBrand = window.QDDocStudio && window.QDDocStudio.ws().brand;
+      const defSigner = w.signer || (wsBrand && wsBrand.signatoryName) || '';
+      return `<div class="lai-sign-pad-box" data-sign-widget="${idx}">
+        <div class="lai-sign-pad-head">
+          <span>Draw your signature below</span>
+          <div class="lai-sign-inks" role="group" aria-label="Signature ink colour">
+            ${[['#14315c', 'Navy'], ['#161605', 'Black'], ['#0f766e', 'Teal']].map(([col, lbl]) => `
+              <button type="button" class="lai-sign-ink ${(w.ink || '#14315c') === col ? 'is-on' : ''}" data-lai-sign-ink="${col}" data-msg-idx="${idx}" style="background:${col}" title="${lbl}" aria-label="${lbl} ink"></button>`).join('')}
+          </div>
+        </div>
+        <canvas class="lai-sign-canvas" data-lai-sign-canvas="${idx}" height="144"></canvas>
+        <div class="lai-sign-pad-meta">
+          <input type="text" class="lai-sign-name" data-lai-sign-name="${idx}" value="${escHtml(defSigner)}" placeholder="Signer name (e.g. Ananya Rao)" aria-label="Signer name" />
+          <div class="lai-sign-pad-btns">
+            <button type="button" class="btn mini ghost" data-lai-sign-clear="${idx}">Clear</button>
+            ${savedSig && savedSig.image ? `<button type="button" class="btn mini" data-lai-sign-saved="${idx}">Use saved</button>` : ''}
+            <button type="button" class="btn mini primary" data-lai-sign-apply="${idx}">Apply signature</button>
+            <button type="button" class="btn mini ghost" data-lai-sign-cancel="${idx}">Cancel</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    if (w.kind === 'text-edit') {
+      if (w.done) {
+        return `<div class="lai-widget-done">${icoSvg('check', '✓')} <span>Updated document header &amp; body content.</span>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="open-sidebar" data-lai-doc-val="preview">View preview</button>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="edit-text">Edit again</button>
+        </div>`;
+      }
+      return `<div class="lai-text-edit-box" data-text-edit-widget="${idx}">
+        <label class="lai-te-field">
+          <span>${escHtml(w.headerLabel || 'Header / Subject')}</span>
+          <input type="text" data-lai-te-header="${idx}" value="${escHtml(w.headerVal || '')}" placeholder="Document title or subject…" />
+        </label>
+        <label class="lai-te-field">
+          <span>${escHtml(w.bodyLabel || 'Body text')}</span>
+          <textarea rows="5" data-lai-te-body="${idx}" placeholder="Edit body text or invoice notes…">${escHtml(w.bodyVal || '')}</textarea>
+        </label>
+        <div class="lai-widget-chips">
+          <button type="button" class="btn mini primary" data-lai-te-save="${idx}">Save changes</button>
+          <button type="button" class="btn mini" data-lai-doc-act="open-sidebar" data-lai-doc-val="details">Open full form sidebar</button>
+          <button type="button" class="btn mini ghost" data-lai-te-cancel="${idx}">Cancel</button>
+        </div>
+      </div>`;
+    }
+
+    if (w.kind === 'subtool') {
+      return `<div class="lai-widget-chips">
+        <a class="btn mini primary" href="${escHtml(w.href || '#/services')}">${escHtml(w.btnLabel || 'Open tool')} →</a>
+        ${w.secondaryHref ? `<a class="btn mini" href="${escHtml(w.secondaryHref)}">${escHtml(w.secondaryLabel || 'Open')}</a>` : ''}
+      </div>`;
+    }
+
+    if (w.kind === 'first-time-setup') {
+      const aiNow = getState();
+      const chosenId = w.modelId || laiState.modelId;
+      const chosenMod = laiModelDef(chosenId);
+      const chosenCheck = evaluateModelForDevice(chosenMod);
+      const busy = !!w.downloading && !aiNow.ready;
+      const pct = Number(aiNow.progress || 0);
+      return `<div class="lai-setup-box" data-setup-widget="${idx}">
+        <div class="lai-setup-head">
+          <b>First-time offline AI setup</b>
+          <span>Device: ${escHtml(deviceSummaryText())} · Zero uploads</span>
+        </div>
+        ${busy ? `
+          <div class="lai-setup-prog-row">
+            <span data-lai-setup-stage>${escHtml(aiNow.stage || 'Preparing model…')}</span>
+            <b data-lai-setup-pct>${pct}%</b>
+          </div>
+          <div class="lai-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+            <div class="lai-progress-fill" data-lai-setup-bar style="width:${Math.max(4, pct)}%"></div>
+          </div>
+          <div class="lai-widget-chips">
+            <button type="button" class="btn mini ghost" data-lai-setup-cancel="${idx}">Cancel</button>
+          </div>
+        ` : `
+          <div class="lai-setup-models">
+            ${LAI_MODELS.map((mod) => {
+              const ev = evaluateModelForDevice(mod);
+              return `
+              <button type="button" class="lai-setup-mod ${mod.id === chosenId ? 'is-on' : ''} is-${ev.level}" data-lai-setup-pick="${escHtml(mod.id)}" data-msg-idx="${idx}">
+                <b>${escHtml(mod.label)}</b>
+                <small>${escHtml(mod.size)} · ${escHtml(mod.note)}</small>
+                <span class="lai-setup-tag is-${ev.level}">${escHtml(ev.tag)}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          ${chosenCheck.level !== 'ok' ? `<div class="lai-device-note ${chosenCheck.level === 'blocked' ? 'is-bad' : 'is-warn'}">
+            <span>${escHtml(chosenCheck.reason)}</span>
+            <button type="button" class="btn mini" data-lai-setup-pick="${escHtml(LAI_DEFAULT_MODEL)}" data-msg-idx="${idx}">Use Qwen3 0.6B</button>
+          </div>` : ''}
+          <div class="lai-widget-chips">
+            <button type="button" class="btn mini primary" data-lai-setup-start="${idx}" ${chosenCheck.level === 'blocked' ? 'disabled title="Blocked on this device"' : ''}>${chosenCheck.level === 'warn' && laiState.confirmedWarnModelId !== chosenMod.id ? 'Download anyway' : 'Download once & answer'}</button>
+            <button type="button" class="btn mini" data-lai-setup-doc="invoice">Create an invoice instead</button>
+            <button type="button" class="btn mini ghost" data-lai-setup-cancel="${idx}">Dismiss</button>
+          </div>
+        `}
+      </div>`;
+    }
+
+    void page;
+    return '';
+  }
+
+  function renderMessageBubbleHtml(msg, idx, mod) {
+    const isEditing = laiState.editingIdx === idx;
+    if (msg.role === 'user') {
+      return `<div class="lai-msg is-user" data-lai-msg-idx="${idx}">
+        <div class="lai-bubble is-user ${isEditing ? 'is-editing' : ''}">
+          <div class="lai-msg-meta">
+            <span>${escHtml(laiModeDef(msg.mode).label)}</span>
+            <div class="lai-msg-hover-actions">
+              <button type="button" class="lai-icon-btn" data-lai-copy="${idx}" title="Copy message" aria-label="Copy message">${icoSvg('copy', 'Copy')}</button>
+              <button type="button" class="lai-icon-btn" data-lai-edit="${idx}" title="Edit message" aria-label="Edit message">${icoSvg('edit', 'Edit')}</button>
+            </div>
+          </div>
+          ${isEditing ? `<div class="lai-inline-editor">
+            <textarea class="lai-inline-textarea" rows="3" data-lai-edit-input aria-label="Edit your message">${escHtml(laiState.editPromptDraft)}</textarea>
+            ${msg.context || laiState.editContextDraft ? `<textarea class="lai-inline-textarea is-ctx" rows="2" data-lai-edit-ctx placeholder="Attached context…" aria-label="Edit attached context">${escHtml(laiState.editContextDraft)}</textarea>` : ''}
+            <div class="lai-inline-edit-btns">
+              <button type="button" class="btn mini primary" data-lai="save-edit-resend">Save &amp; resend</button>
+              <button type="button" class="btn mini" data-lai="save-edit">Save</button>
+              <button type="button" class="btn mini ghost" data-lai="cancel-edit">Cancel</button>
+            </div>
+          </div>` : `<p>${escHtml(msg.prompt || msg.context)}</p>
+            ${msg.context && msg.prompt ? `<details class="lai-msg-ctx"><summary>Attached context (${msg.context.length} chars)</summary><pre>${escHtml(msg.context)}</pre></details>` : ''}`}
+        </div>
+      </div>`;
+    }
+
+    const canApplyAiText = !msg.streaming && !msg.widget && msg.text && laiState.docSession && laiState.docSession.active;
+    return `<div class="lai-msg is-assistant" data-lai-msg-idx="${idx}">
+      <span class="lai-msg-avatar" aria-hidden="true">${pipHtml('lai-msg-pip')}</span>
+      <div class="lai-bubble is-assistant ${isEditing ? 'is-editing' : ''}">
+        <div class="lai-msg-meta">
+          <b>${escHtml(msg.modelLabel || mod.label)}</b>
+          ${!msg.streaming ? `<div class="lai-msg-hover-actions">
+            <button type="button" class="lai-icon-btn" data-lai-copy="${idx}" title="Copy reply" aria-label="Copy reply">${icoSvg('copy', 'Copy')}</button>
+            ${!msg.widget ? `<button type="button" class="lai-icon-btn" data-lai-edit="${idx}" title="Edit reply" aria-label="Edit reply">${icoSvg('edit', 'Edit')}</button>` : ''}
+            ${msg.text ? `<button type="button" class="lai-icon-btn" data-lai-save="${idx}" title="Save as .txt" aria-label="Save as .txt">${icoSvg('download', 'Save')}</button>` : ''}
+            ${!msg.widget ? `<button type="button" class="lai-icon-btn" data-lai-regen="${idx}" title="Regenerate reply" aria-label="Regenerate reply">${icoSvg('rotate', 'Retry')}</button>` : ''}
+          </div>` : ''}
+        </div>
+        ${isEditing ? `<div class="lai-inline-editor">
+          <textarea class="lai-inline-textarea" rows="5" data-lai-edit-input aria-label="Edit reply">${escHtml(laiState.editPromptDraft)}</textarea>
+          <div class="lai-inline-edit-btns">
+            <button type="button" class="btn mini primary" data-lai="save-edit">Save</button>
+            <button type="button" class="btn mini ghost" data-lai="cancel-edit">Cancel</button>
+          </div>
+        </div>` : `<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'))}</div>${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}`}
+      </div>
+    </div>`;
+  }
+
+  function formatChatHtml(raw) {
+    let s = escHtml(String(raw || ''));
+    s = s.replace(/^#{1,4}\s+(.+)$/gm, '<strong>$1</strong>');
+    s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    s = s.replace(/\*\*([^\n*][\s\S]*?[^\n*]?)\*\*/g, '<strong>$1</strong>');
+    return s;
+  }
+
+  /* ============================================================
+     Superpower Document Chat Controller & Sidebar Studio
+     ============================================================ */
+  function dsBridge() { return window.QDDocStudio || null; }
+
+  function dsResolveRecord() {
+    const sess = laiState.docSession;
+    if (!sess || !sess.active) return null;
+    if (sess.engine === 'emailsig' && window.EmailSigUI) {
+      return { engine: 'emailsig', sig: window.EmailSigUI.get() };
+    }
+    if (sess.engine === 'invoice' && window.InvoiceEngine) {
+      const st = InvoiceEngine.load();
+      const inv = InvoiceEngine.invoiceById(st, sess.id);
+      if (!inv) return null;
+      return { engine: 'invoice', inv, st };
+    }
+    const b = dsBridge();
+    const doc = b ? b.getDoc(sess.id) : null;
+    if (!doc) return null;
+    return { engine: 'doc', doc };
+  }
+
+  function dsOpenSidebar(panel) {
+    if (!laiState.docSession) return;
+    laiState.docSession.sidebarPanel = panel || 'preview';
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') {
+      window.QDRightSidebar.setMode('doc-studio');
+    } else {
+      const host = $('#docsSidebar');
+      if (host) { dsRenderSidebar(host); document.body.classList.add('docs-sidebar-open', 'doc-studio-sidebar'); host.setAttribute('aria-hidden', 'false'); }
+    }
+  }
+
+  function dsCloseSidebar() {
+    if (laiState.docSession) laiState.docSession.sidebarPanel = '';
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function') {
+      if (window.QDRightSidebar.getMode() === 'doc-studio') window.QDRightSidebar.setMode('none');
+    } else {
+      document.body.classList.remove('docs-sidebar-open', 'doc-studio-sidebar');
+      const host = $('#docsSidebar');
+      if (host) host.setAttribute('aria-hidden', 'true');
+    }
+    const page = activeChatHost();
+    if (page && !laiState.running && laiState.editingIdx < 0 && !page.querySelector('.lai-sign-pad-box, .lai-text-edit-box')) {
+      renderLocalAiPage(page);
+    }
+  }
+
+  function dsRefreshPreviewIfOpen() {
+    if (!laiState.docSession) return;
+    if (window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio' && laiState.docSession.sidebarPanel === 'preview') {
+      const holder = document.getElementById('dsPreviewHolder');
+      if (holder) { dsPaintPreviewHolder(holder); return; }
+    }
+  }
+
+  function dsPostAssistant(text, opts) {
+    const o = opts || {};
+    const msg = {
+      role: 'assistant',
+      modelLabel: o.label || 'QuikTools Studio',
+      text: text || '',
+      streaming: false,
+      widget: o.widget || null,
+      isPreviewAck: !!o.isPreviewAck,
+      at: new Date().toISOString(),
+    };
+    laiState.messages.push(msg);
+    const page = activeChatHost();
+    if (page) renderLocalAiPage(page);
+    return laiState.messages.length - 1;
+  }
+
+  function dsRecordTitle() {
+    const rec = dsResolveRecord();
+    if (!rec) return laiState.docSession ? laiState.docSession.label : 'Document';
+    if (rec.engine === 'emailsig') return `Email Signature${rec.sig && rec.sig.name ? ' · ' + rec.sig.name : ''}`;
+    if (rec.engine === 'invoice') return `${rec.inv.kind === 'bill' ? 'Bill' : 'Invoice'} · ${rec.inv.number || 'Draft'}`;
+    const b = dsBridge();
+    return b ? b.docTitle(rec.doc) : 'Document';
+  }
+
+  function dsStartNewDocument(page, spec) {
+    const isEmailSig = spec.engine === 'emailsig';
+    const isInvoice = spec.engine === 'invoice';
+    if (isEmailSig && window.EmailSigUI) {
+      const sig = window.EmailSigUI.get();
+      laiState.docSession = {
+        active: true,
+        engine: 'emailsig',
+        id: 'emailsig',
+        type: 'emailsig',
+        label: 'Email Signature',
+        sidebarPanel: 'templates',
+        step: 'templates',
+        completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+      };
+      void sig;
+    } else if (isInvoice && window.InvoiceEngine) {
+      const st = InvoiceEngine.load();
+      const inv = InvoiceEngine.makeInvoice(st, spec.kind || 'invoice');
+      if (!inv.items.length) {
+        const it = InvoiceEngine.blankItem(InvoiceEngine.region(inv.regionId));
+        it.description = 'Consulting / Service fee';
+        it.rate = 5000;
+        inv.items.push(it);
+      }
+      if (!inv.customerId && st.customers && st.customers[0]) inv.customerId = st.customers[0].id;
+      st.invoices.push(inv);
+      InvoiceEngine.persist();
+      laiState.docSession = {
+        active: true,
+        engine: 'invoice',
+        id: inv.id,
+        type: inv.kind === 'bill' ? 'bill' : 'invoice',
+        label: inv.kind === 'bill' ? 'Purchase Bill' : 'Tax Invoice',
+        sidebarPanel: 'templates',
+        step: 'templates',
+        completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+      };
+    } else {
+      const b = dsBridge();
+      if (!b) { setLaiBanner('warn', 'Document engine is still initializing.'); return; }
+      const doc = b.createDoc(spec.type || 'joining');
+      if (!doc) return;
+      laiState.docSession = {
+        active: true,
+        engine: 'doc',
+        id: doc.id,
+        type: doc.type,
+        label: b.docTitle(doc),
+        sidebarPanel: 'templates',
+        step: 'templates',
+        completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+      };
+    }
+
+    const startedInAiSidebar = document.body.classList.contains('ai-sidebar-open') && document.body.dataset.view !== 'local-ai';
+    dsPostAssistant(
+      `Started ${dsRecordTitle()} (one document at a time).\n\nStep 1: Select your document layout, letterhead, accent & spacing in the sidebar, then click "Use selected & continue to Branding".`,
+      {
+        widget: {
+          kind: 'action-chips',
+          chips: [
+            { label: 'Choose template in sidebar', act: 'open-sidebar', val: 'templates', primary: true, icon: 'brand' },
+            { label: 'Skip to branding', act: 'open-sidebar', val: 'branding' },
+          ],
+        },
+      },
+    );
+    if (!startedInAiSidebar) dsOpenSidebar('templates');
+  }
+
+  function dsPrintOrPdfInvoice(inv, st) {
+    const html = InvoiceEngine.invoiceHTML(inv, st);
+    const root = document.getElementById('printRoot');
+    if (root) {
+      root.innerHTML = html;
+      document.body.classList.add('printing');
+      const prevTitle = document.title;
+      document.title = `${inv.number || 'Invoice'} — ${InvoiceEngine.partyLabel(st, inv)}`;
+      const done = () => {
+        document.title = prevTitle;
+        document.body.classList.remove('printing');
+        root.innerHTML = '';
+        window.removeEventListener('afterprint', done);
+      };
+      window.addEventListener('afterprint', done);
+      setTimeout(() => window.print(), 80);
+    }
+  }
+
+  function dsDownloadInvoiceHtml(inv, st) {
+    const html = InvoiceEngine.invoiceHTML(inv, st);
+    let css = '';
+    for (const sheet of Array.from(document.styleSheets)) {
+      try { css += Array.from(sheet.cssRules).map((r) => r.cssText).join('\n') + '\n'; } catch (e) { /* skip cross-origin */ }
+    }
+    const full = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${escHtml(inv.number || 'Invoice')}</title><style>html,body{background:#e8ecf2;margin:0;padding:24px}${css}body.export .doc-scale{max-width:794px;margin:0 auto}@media print{html,body{background:#fff;padding:0}}</style></head><body class="export"><div class="doc-scale">${html}</div></body></html>`;
+    const blob = new Blob([full], { type: 'text/html;charset=utf-8' });
+    const fname = `${String(inv.number || 'invoice').replace(/[^\w.-]+/g, '-')}.html`;
+    if (typeof window.downloadBlob === 'function') window.downloadBlob(blob, fname);
+    if (typeof toast === 'function') toast('Invoice downloaded. Open & Print → Save as PDF anytime.');
+  }
+
+  let dsPreviewRO = null;
+  let dsMiniRO = null;
+
+  function dsApplyPreviewZoom(holder) {
+    const sess = laiState.docSession;
+    const rec = dsResolveRecord();
+    if (!holder || !sess || !rec) return;
+    if (rec.engine === 'emailsig') {
+      const inner = holder.querySelector('.ds-es-preview-inner');
+      const wrap = holder.querySelector('.ds-es-preview-wrap');
+      const zoomBtn = holder.closest('.ds-body') && holder.closest('.ds-body').querySelector('.ds-zoom-val');
+      if (!inner || !wrap) return;
+      const mode = sess.previewZoom || 'fit';
+      const avail = Math.max(200, wrap.clientWidth - 28);
+      const natW = Math.max(1, inner.scrollWidth || avail);
+      const fitScale = Math.min(1, avail / natW);
+      const scale = mode === 'fit' ? fitScale : clampNum(Number(mode) || 1, 0.4, 2.2);
+      inner.style.transform = `scale(${scale.toFixed(4)})`;
+      if (zoomBtn) zoomBtn.textContent = mode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
+      return;
+    }
+    const sizer = holder.querySelector('#dsPreviewSizer');
+    const stage = holder.querySelector('#dsPreviewStage');
+    if (!sizer || !stage) return;
+    const avail = Math.max(240, holder.clientWidth - 18);
+    const fitScale = avail / 794;
+    const mode = sess.previewZoom || 'fit';
+    const scale = mode === 'fit' ? fitScale : clampNum(Number(mode) || fitScale, 0.25, 2.5);
+    stage.style.transform = `scale(${scale.toFixed(4)})`;
+    const naturalH = Math.max(stage.scrollHeight || 1123, 300);
+    sizer.style.width = `${Math.round(794 * scale)}px`;
+    sizer.style.height = `${Math.round(naturalH * scale)}px`;
+    const zoomBtn = holder.closest('.ds-body') && holder.closest('.ds-body').querySelector('.ds-zoom-val');
+    if (zoomBtn) zoomBtn.textContent = mode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
+  }
+
+  function dsPaintPreviewHolder(holder) {
+    const rec = dsResolveRecord();
+    if (!holder || !rec) return;
+    if (dsPreviewRO) { try { dsPreviewRO.disconnect(); } catch (e) { /* ignore */ } dsPreviewRO = null; }
+    if (rec.engine === 'emailsig' && window.EmailSigUI) {
+      holder.innerHTML = `<div class="ds-es-preview-wrap"><div class="ds-es-preview-inner">${window.EmailSigUI.renderHtml(rec.sig)}</div></div>`;
+    } else {
+      let html = '';
+      if (rec.engine === 'invoice') {
+        html = InvoiceEngine.invoiceHTML(rec.inv, rec.st);
+      } else {
+        const b = dsBridge();
+        html = b ? b.renderDoc(rec.doc) : '';
+      }
+      holder.innerHTML = `<div class="ds-preview-sizer" id="dsPreviewSizer"><div class="ds-preview-stage" id="dsPreviewStage">${html}</div></div>`;
+    }
+    requestAnimationFrame(() => dsApplyPreviewZoom(holder));
+    if (typeof ResizeObserver === 'function') {
+      dsPreviewRO = new ResizeObserver(() => dsApplyPreviewZoom(holder));
+      dsPreviewRO.observe(holder);
+    }
+  }
+
+  function dsSyncMiniSheets(host) {
+    if (!host) return;
+    host.querySelectorAll('.ds-tpl-thumb, .ds-lh-thumb-wrap').forEach((wrap) => {
+      const mini = wrap.querySelector('.ds-mini-sheet');
+      if (!mini) return;
+      const w = wrap.clientWidth;
+      if (w > 10) mini.style.setProperty('--ds-mini-scale', (w / 794).toFixed(4));
+    });
+  }
+
+  function dsObserveMiniSheets(host) {
+    if (dsMiniRO) { try { dsMiniRO.disconnect(); } catch (e) { /* ignore */ } dsMiniRO = null; }
+    requestAnimationFrame(() => dsSyncMiniSheets(host));
+    const grid = host && host.querySelector('.ds-body');
+    if (grid && typeof ResizeObserver === 'function') {
+      dsMiniRO = new ResizeObserver(() => dsSyncMiniSheets(host));
+      dsMiniRO.observe(grid);
+    }
+  }
+
+  function dsRenderSidebar(host) {
+    const sess = laiState.docSession;
+    const rec = dsResolveRecord();
+    if (!host || !sess || !rec) { dsCloseSidebar(); return; }
+    const panel = sess.sidebarPanel || 'preview';
+    const prevPanelEl = host.querySelector('.ds-panel');
+    const samePanel = prevPanelEl && prevPanelEl.dataset.dsPanel === panel;
+    const prevBody = samePanel ? host.querySelector('.ds-body') : null;
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
+    const b = dsBridge();
+    const ws = b ? b.ws() : null;
+    const brand = (ws && ws.brand) || {};
+    const titleText = dsRecordTitle();
+
+    const tabs = rec.engine === 'emailsig'
+      ? [['preview', 'Preview'], ['templates', 'Layouts'], ['branding', 'Branding'], ['details', 'Details']]
+      : [['preview', 'Preview'], ['templates', 'Templates'], ['branding', 'Branding'], ['details', 'Details'], ['stamp', 'Stamp']];
+
+    let bodyHtml = '';
+    if (panel === 'templates' && rec.engine === 'emailsig' && window.EmailSigUI) {
+      const sig = rec.sig;
+      const layouts = window.EmailSigUI.layouts();
+      const swatches = window.EmailSigUI.swatches();
+      bodyHtml = `
+        <div class="ds-sec">
+          <h4>Email signature layouts (${layouts.length})</h4>
+          <p class="ds-hint">Select a layout and accent colour below, then click Continue to Branding.</p>
+          <div class="ds-tpl-grid">
+            ${layouts.map(([id, label]) => `<button type="button" class="ds-tpl-card ${sig.layout === id ? 'is-on' : ''}" data-ds-es-layout="${escHtml(id)}">
+              <span class="ds-es-thumb"><span class="ds-es-thumb-inner">${window.EmailSigUI.renderHtml({ ...sig, layout: id })}</span></span>
+              <b>${escHtml(label)}</b>
+            </button>`).join('')}
+          </div>
+        </div>
+        <div class="ds-sec">
+          <h4>Accent colour</h4>
+          <div class="ds-preset-row">
+            ${swatches.map(([lbl, hex]) => `<button type="button" class="btn mini ${sig.accent === hex ? 'primary' : ''}" data-ds-es-accent="${escHtml(hex)}" title="${escHtml(lbl)}"><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${hex};margin-right:4px"></i>${escHtml(lbl)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="ds-foot-cta">
+          <button type="button" class="btn primary block-btn" data-ds-act="tpl-done">Use selected &amp; continue to Branding →</button>
+        </div>`;
+    } else if (panel === 'templates') {
+      const lhs = b ? b.letterheads() : [];
+      const curLh = brand.letterhead || 'classic';
+      const tones = [['', 'Brand'], ['ink', 'Ink'], ['teal', 'Teal'], ['plum', 'Plum'], ['forest', 'Forest'], ['amber', 'Amber']];
+      const curTone = rec.engine === 'invoice' ? (rec.inv.tone || '') : ((rec.doc.templateOpts && rec.doc.templateOpts.tone) || '');
+      const curDensity = rec.engine === 'invoice' ? (rec.inv.density || '') : ((rec.doc.templateOpts && rec.doc.templateOpts.density) || '');
+      let docTplsHtml = '';
+      if (rec.engine === 'doc' && b) {
+        const tpls = b.templatesFor(rec.doc.type);
+        const curTpl = rec.doc.template || Object.keys(tpls)[0];
+        docTplsHtml = `
+          <div class="ds-sec">
+            <h4>Document layout (${Object.keys(tpls).length})</h4>
+            <p class="ds-hint">Previewed with sample details — pick layout, letterhead, accent &amp; spacing below before continuing.</p>
+            <div class="ds-tpl-grid">
+              ${Object.keys(tpls).map((k) => `<button type="button" class="ds-tpl-card ${k === curTpl ? 'is-on' : ''}" data-ds-tpl="${escHtml(k)}">
+                <span class="ds-tpl-thumb"><span class="ds-mini-sheet">${b.renderMockTemplateHtml(rec.doc, { template: k, tone: curTone, density: curDensity, letterhead: curLh })}</span></span>
+                <b>${escHtml(tpls[k].label)}</b>
+              </button>`).join('')}
+            </div>
+          </div>`;
+      }
+      bodyHtml = `
+        ${docTplsHtml}
+        <div class="ds-sec">
+          <h4>Letterhead template (${lhs.length})</h4>
+          <p class="ds-hint">Shown with mock details — select a letterhead, then pick Accent &amp; spacing below.</p>
+          <div class="ds-tpl-grid">
+            ${lhs.map((d) => `<button type="button" class="ds-tpl-card ${d.id === curLh ? 'is-on' : ''}" data-ds-lh="${escHtml(d.id)}">
+              <span class="ds-lh-thumb-wrap"><span class="ds-mini-sheet">${b ? b.renderMockLetterheadHtml(d.id, { engine: rec.engine, subject: rec.engine === 'doc' ? (rec.doc.subject || '') : '', tone: curTone, density: curDensity }) : ''}</span></span>
+              <b>${escHtml(d.label)}</b>
+              <small>${escHtml(d.note)}</small>
+            </button>`).join('')}
+          </div>
+        </div>
+        <div class="ds-sec">
+          <h4>Accent &amp; spacing</h4>
+          <div class="ds-row">
+            <div class="tpl-swatches">
+              ${tones.map(([v, lbl]) => `<button type="button" class="tpl-swatch sw-${v || 'brand'} ${curTone === v ? 'on' : ''}" data-ds-tone="${v}" title="${lbl}" aria-label="${lbl}"></button>`).join('')}
+            </div>
+            <div class="seg-mini">
+              <button type="button" class="${curDensity === '' ? 'on' : ''}" data-ds-density="">Roomy</button>
+              <button type="button" class="${curDensity === 'compact' ? 'on' : ''}" data-ds-density="compact">Compact</button>
+            </div>
+          </div>
+        </div>
+        <div class="ds-foot-cta">
+          <button type="button" class="btn primary block-btn" data-ds-act="tpl-done">Use selected &amp; continue to Branding →</button>
+        </div>`;
+    } else if (panel === 'branding') {
+      bodyHtml = `
+        <div class="ds-sec">
+          <h4>Organisation &amp; identity</h4>
+          <div class="grid2">
+            <label class="field span2"><span>Company / Issuer name</span><input data-ds-brand="name" value="${escHtml(brand.name || '')}" /></label>
+            <label class="field span2"><span>Tagline</span><input data-ds-brand="tagline" value="${escHtml(brand.tagline || '')}" /></label>
+            <label class="field span2"><span>Address</span><textarea rows="2" data-ds-brand="address">${escHtml(brand.address || '')}</textarea></label>
+            <label class="field"><span>City</span><input data-ds-brand="city" value="${escHtml(brand.city || '')}" /></label>
+            <label class="field"><span>Phone</span><input data-ds-brand="phone" value="${escHtml(brand.phone || '')}" /></label>
+            <label class="field"><span>Email</span><input data-ds-brand="email" value="${escHtml(brand.email || '')}" /></label>
+            <label class="field"><span>Website</span><input data-ds-brand="website" value="${escHtml(brand.website || '')}" /></label>
+            <label class="field"><span>GSTIN / Tax ID</span><input data-ds-brand="gstin" value="${escHtml(brand.gstin || '')}" /></label>
+            <label class="field"><span>CIN / Reg. ID</span><input data-ds-brand="cin" value="${escHtml(brand.cin || '')}" /></label>
+          </div>
+        </div>
+        <div class="ds-sec">
+          <h4>Signatory &amp; style</h4>
+          <div class="grid2">
+            <label class="field"><span>Signatory name</span><input data-ds-brand="signatoryName" value="${escHtml(brand.signatoryName || '')}" /></label>
+            <label class="field"><span>Signatory role</span><input data-ds-brand="signatoryRole" value="${escHtml(brand.signatoryRole || '')}" /></label>
+            <label class="field span2"><span>Footer note</span><input data-ds-brand="footerNote" value="${escHtml(brand.footerNote || '')}" placeholder="Optional footer note…" /></label>
+            <label class="field"><span>Accent colour</span>
+              <input type="color" data-ds-brand="accent" value="${escHtml(brand.accent || '#14315c')}" />
+            </label>
+            <label class="field"><span>Logo image</span>
+              <input type="file" accept="image/*" id="dsBrandLogoFile" />
+            </label>
+          </div>
+          ${brand.logo ? `<div class="ds-logo-prev"><img src="${escHtml(brand.logo)}" alt="Logo" /><button type="button" class="btn mini ghost" data-ds-act="clear-logo">Remove logo</button></div>` : ''}
+        </div>
+        <div class="ds-foot-cta">
+          <button type="button" class="btn primary block-btn" data-ds-act="brand-done">Save branding &amp; continue →</button>
+        </div>`;
+    } else if (panel === 'details') {
+      if (rec.engine === 'emailsig' && window.EmailSigUI) {
+        const sig = rec.sig;
+        const fonts = window.EmailSigUI.fonts();
+        bodyHtml = `
+          <div class="ds-sec">
+            <h4>Person &amp; role</h4>
+            <div class="grid2">
+              <label class="field span2"><span>Full name</span><input data-ds-es="name" value="${escHtml(sig.name || '')}" /></label>
+              <label class="field"><span>Role / title</span><input data-ds-es="role" value="${escHtml(sig.role || '')}" /></label>
+              <label class="field"><span>Company</span><input data-ds-es="company" value="${escHtml(sig.company || '')}" /></label>
+              <label class="field span2"><span>Tagline</span><input data-ds-es="tagline" value="${escHtml(sig.tagline || '')}" /></label>
+            </div>
+          </div>
+          <div class="ds-sec">
+            <h4>Contact details</h4>
+            <div class="grid2">
+              <label class="field"><span>Email</span><input data-ds-es="email" value="${escHtml(sig.email || '')}" /></label>
+              <label class="field"><span>Phone</span><input data-ds-es="phone" value="${escHtml(sig.phone || '')}" /></label>
+              <label class="field span2"><span>Website</span><input data-ds-es="website" value="${escHtml(sig.website || '')}" /></label>
+              <label class="field span2"><span>Address</span><input data-ds-es="address" value="${escHtml(sig.address || '')}" /></label>
+            </div>
+          </div>
+          <div class="ds-sec">
+            <h4>Social &amp; CTA button</h4>
+            <div class="grid2">
+              <label class="field span2"><span>LinkedIn URL</span><input data-ds-es="linkedin" value="${escHtml(sig.linkedin || '')}" /></label>
+              <label class="field"><span>X / Twitter</span><input data-ds-es="x" value="${escHtml(sig.x || '')}" /></label>
+              <label class="field"><span>GitHub</span><input data-ds-es="github" value="${escHtml(sig.github || '')}" /></label>
+              <label class="field"><span>CTA Button label</span><input data-ds-es="ctaText" value="${escHtml(sig.ctaText || '')}" placeholder="Book a call" /></label>
+              <label class="field"><span>CTA Button URL</span><input data-ds-es="ctaUrl" value="${escHtml(sig.ctaUrl || '')}" placeholder="https://…" /></label>
+              <label class="field span2"><span>Font family</span>
+                <select data-ds-es="font">${fonts.map(([v, l]) => `<option value="${escHtml(v)}" ${sig.font === v ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select>
+              </label>
+            </div>
+            <div class="ds-checks">
+              <label class="check-pill"><input type="checkbox" data-ds-es-chk="showPhoto" ${sig.showPhoto ? 'checked' : ''} /> <span>Photo</span></label>
+              <label class="check-pill"><input type="checkbox" data-ds-es-chk="showLogo" ${sig.showLogo ? 'checked' : ''} /> <span>Logo</span></label>
+              <label class="check-pill"><input type="checkbox" data-ds-es-chk="showAddress" ${sig.showAddress ? 'checked' : ''} /> <span>Address</span></label>
+            </div>
+          </div>
+          <div class="ds-foot-cta">
+            <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; preview signature →</button>
+          </div>`;
+      } else if (rec.engine === 'invoice') {
+        const inv = rec.inv;
+        const st = rec.st;
+        const reg = InvoiceEngine.region(inv.regionId);
+        const t = InvoiceEngine.totals(inv, st);
+        const cust = InvoiceEngine.customerById(st, inv.customerId) || { id: '', name: '', taxId: '', email: '', phone: '', address: '' };
+        bodyHtml = `
+          <div class="ds-sec">
+            <h4>Header &amp; dates</h4>
+            <div class="grid2">
+              <label class="field span2"><span>Header title</span><input data-ds-inv="headerTitle" value="${escHtml(inv.headerTitle || (inv.kind === 'bill' ? 'BILL' : (reg.taxSystem === 'gst' ? 'TAX INVOICE' : 'INVOICE')))}" /></label>
+              <label class="field"><span>Invoice no.</span><input data-ds-inv="number" value="${escHtml(inv.number || '')}" /></label>
+              <label class="field"><span>Date</span><input type="date" data-ds-inv="date" value="${escHtml(inv.date || '')}" /></label>
+              <label class="field"><span>Due date</span><input type="date" data-ds-inv="dueDate" value="${escHtml(inv.dueDate || '')}" /></label>
+              <label class="field"><span>PO / Ref</span><input data-ds-inv="poNumber" value="${escHtml(inv.poNumber || '')}" /></label>
+            </div>
+            <div class="ds-checks">
+              <label class="check-pill"><input type="checkbox" data-ds-inv-chk="showHeader" ${inv.showHeader !== false ? 'checked' : ''} /> <span>Header</span></label>
+              <label class="check-pill"><input type="checkbox" data-ds-inv-chk="showFooter" ${inv.showFooter !== false ? 'checked' : ''} /> <span>Footer</span></label>
+            </div>
+          </div>
+          <div class="ds-sec">
+            <h4>Customer / Bill to</h4>
+            ${st.customers && st.customers.length ? `<label class="field"><span>Saved customers</span>
+              <select data-ds-inv-cust-pick>
+                <option value="">+ New / Custom customer</option>
+                ${st.customers.map((c) => `<option value="${escHtml(c.id)}" ${c.id === inv.customerId ? 'selected' : ''}>${escHtml(c.name || 'Unnamed')}</option>`).join('')}
+              </select>
+            </label>` : ''}
+            <div class="grid2">
+              <label class="field span2"><span>Customer name</span><input data-ds-cust="name" value="${escHtml(cust.name || '')}" placeholder="Client or company name" /></label>
+              <label class="field"><span>Tax ID / GSTIN</span><input data-ds-cust="taxId" value="${escHtml(cust.taxId || '')}" /></label>
+              <label class="field"><span>Email</span><input data-ds-cust="email" value="${escHtml(cust.email || '')}" /></label>
+              <label class="field span2"><span>Billing address</span><input data-ds-cust="address" value="${escHtml(cust.address || '')}" /></label>
+            </div>
+          </div>
+          <div class="ds-sec">
+            <h4>Line items <small id="dsInvTotalBadge">${escHtml(InvoiceEngine.money(t.netPayable, t.currency))}</small></h4>
+            <div class="ds-items">
+              ${(inv.items || []).map((it, i) => `<div class="ds-item-card">
+                <div class="ds-item-top">
+                  <input type="text" data-ds-item="${i}" data-k="description" value="${escHtml(it.description || '')}" placeholder="Description" />
+                  <button type="button" class="icon-btn" data-ds-del-item="${i}" aria-label="Remove line item">${icoSvg('close', '×')}</button>
+                </div>
+                <div class="ds-item-grid">
+                  <label><span>Qty</span><input type="number" step="any" data-ds-item="${i}" data-k="qty" value="${it.qty ?? 1}" /></label>
+                  <label><span>Rate</span><input type="number" step="any" data-ds-item="${i}" data-k="rate" value="${it.rate ?? 0}" /></label>
+                  <label><span>Tax %</span><input type="number" step="any" data-ds-item="${i}" data-k="taxRate" value="${it.taxRate ?? reg.defaultRate}" /></label>
+                  <label><span>HSN</span><input type="text" data-ds-item="${i}" data-k="hsn" value="${escHtml(it.hsn || '')}" /></label>
+                </div>
+              </div>`).join('')}
+            </div>
+            <button type="button" class="btn mini block-btn" data-ds-act="add-inv-item">+ Add line item</button>
+          </div>
+          <div class="ds-sec">
+            <h4>Terms &amp; notes</h4>
+            <div class="grid2">
+              <label class="field span2"><span>Payment terms</span><textarea rows="2" data-ds-inv="terms">${escHtml(inv.terms || '')}</textarea></label>
+              <label class="field span2"><span>Notes</span><textarea rows="2" data-ds-inv="notes">${escHtml(inv.notes || '')}</textarea></label>
+            </div>
+          </div>
+          <div class="ds-foot-cta">
+            <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; view preview →</button>
+          </div>`;
+      } else {
+        const doc = rec.doc;
+        const td = b ? b.findType(doc.type) : {};
+        const team = (ws && ws.team) || [];
+        const person = team.find((p) => p.id === doc.employeeId) || team[0] || {};
+        const papers = b ? b.papers() : { a4: { label: 'A4' } };
+        const fields = Array.isArray(td.fields) ? td.fields : [];
+        bodyHtml = `
+          <div class="ds-sec">
+            <h4>Header &amp; recipient</h4>
+            <div class="grid2">
+              ${team.length ? `<label class="field span2"><span>Person / Recipient</span>
+                <select data-ds-doc="employeeId">
+                  ${team.map((p) => `<option value="${escHtml(p.id)}" ${p.id === doc.employeeId ? 'selected' : ''}>${escHtml(p.name || 'Unnamed')} (${escHtml(p.designation || 'Staff')})</option>`).join('')}
+                </select>
+              </label>` : ''}
+              <label class="field span2"><span>Recipient name</span><input data-ds-person="name" value="${escHtml(person.name || '')}" /></label>
+              <label class="field"><span>Designation</span><input data-ds-person="designation" value="${escHtml(person.designation || '')}" /></label>
+              <label class="field"><span>Department</span><input data-ds-person="department" value="${escHtml(person.department || '')}" /></label>
+              <label class="field span2"><span>Header / Subject</span><input data-ds-doc="subject" value="${escHtml(doc.subject || td.subject || '')}" /></label>
+              <label class="field"><span>${doc.type === 'payslip' ? 'Pay period' : 'Issue date'}</span>
+                <input type="${doc.type === 'payslip' ? 'month' : 'date'}" data-ds-doc="${doc.type === 'payslip' ? 'period' : 'date'}" value="${escHtml(doc.type === 'payslip' ? (doc.period || '') : (doc.date || ''))}" />
+              </label>
+              <label class="field"><span>Reference no.</span><input data-ds-doc="refNo" value="${escHtml(doc.refNo || '')}" /></label>
+              <label class="field"><span>Place</span><input data-ds-doc="place" value="${escHtml(doc.place || '')}" /></label>
+              <label class="field"><span>Paper</span>
+                <select data-ds-doc="paper">
+                  ${Object.keys(papers).map((k) => `<option value="${k}" ${(doc.paper || 'a4') === k ? 'selected' : ''}>${escHtml(papers[k].label)}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <div class="ds-checks">
+              <label class="check-pill"><input type="checkbox" data-ds-doc-chk="showHeader" ${doc.showHeader !== false ? 'checked' : ''} /> <span>Header</span></label>
+              <label class="check-pill"><input type="checkbox" data-ds-doc-chk="showFooter" ${doc.showFooter !== false ? 'checked' : ''} /> <span>Footer</span></label>
+            </div>
+          </div>
+          ${fields.length ? `<div class="ds-sec">
+            <h4>Document particulars</h4>
+            <div class="grid2">
+              ${fields.map((f) => {
+                const v = (doc.fields && doc.fields[f.k] != null) ? doc.fields[f.k] : (f.def || '');
+                if (f.type === 'select' && Array.isArray(f.options)) {
+                  return `<label class="field"><span>${escHtml(f.label)}</span><select data-ds-field="${escHtml(f.k)}">${f.options.map((o) => `<option value="${escHtml(o)}" ${String(v) === String(o) ? 'selected' : ''}>${escHtml(o)}</option>`).join('')}</select></label>`;
+                }
+                return `<label class="field"><span>${escHtml(f.label)}</span><input type="${escHtml(f.type === 'date' ? 'date' : (f.type === 'number' ? 'number' : 'text'))}" data-ds-field="${escHtml(f.k)}" value="${escHtml(v)}" placeholder="${escHtml(f.ph || '')}" /></label>`;
+              }).join('')}
+            </div>
+          </div>` : ''}
+          ${doc.type !== 'payslip' && doc.type !== 'marksheet' ? `<div class="ds-sec">
+            <h4>Body text</h4>
+            <textarea class="ds-body-ta" rows="6" data-ds-doc="body" placeholder="Edit body text…">${escHtml(doc.body || '')}</textarea>
+          </div>` : ''}
+          <div class="ds-foot-cta">
+            <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; view preview →</button>
+          </div>`;
+      }
+    } else if (panel === 'stamp') {
+      const targetDoc = rec.engine === 'invoice' ? rec.inv : rec.doc;
+      const placedIds = new Set((targetDoc.stamps || []).map((p) => p.stampId));
+      const stamps = b ? b.stamps() : [];
+      const presets = b ? b.stampPresets() : [];
+      if (!laiState.stampDraft && b) laiState.stampDraft = b.defaultStampDraft();
+      const draft = laiState.stampDraft || { top: brand.name || 'OFFICIAL SEAL', center: 'APPROVED', footer: brand.city || '', ink: '#1d4ed8', shape: 'round', date: true };
+      bodyHtml = `
+        <div class="ds-sec">
+          <h4>Quick stamp presets</h4>
+          <div class="ds-preset-row">
+            ${presets.map((p) => `<button type="button" class="btn mini" style="border-color:${p.ink};color:${p.ink}" data-ds-preset="${escHtml(p.center)}" data-ds-ink="${escHtml(p.ink)}">${escHtml(p.center)}</button>`).join('')}
+          </div>
+        </div>
+        ${stamps.length ? `<div class="ds-sec">
+          <h4>Saved stamps</h4>
+          <div class="ds-stamp-list">
+            ${stamps.filter((s) => s.kind !== 'signature').map((s) => {
+              const on = placedIds.has(s.id);
+              return `<div class="ds-stamp-row ${on ? 'is-on' : ''}">
+                <img src="${escHtml(s.dataUrl)}" alt="${escHtml(s.name)}" />
+                <span><b>${escHtml(s.name)}</b><small>${on ? 'Applied on document' : 'Click to place'}</small></span>
+                <button type="button" class="btn mini ${on ? 'ghost' : 'primary'}" data-ds-toggle-stamp="${escHtml(s.id)}">${on ? 'Remove' : 'Apply'}</button>
+              </div>`;
+            }).join('') || '<p class="ds-hint">Create a custom stamp below or pick a preset above.</p>'}
+          </div>
+        </div>` : ''}
+        <div class="ds-sec">
+          <h4>Custom stamp maker</h4>
+          <div class="ds-stamp-preview-wrap"><canvas id="dsStampPreviewCanvas" width="140" height="140"></canvas></div>
+          <div class="grid2">
+            <label class="field span2"><span>Top text</span><input data-ds-sd="top" value="${escHtml(draft.top || '')}" /></label>
+            <label class="field"><span>Center word</span><input data-ds-sd="center" value="${escHtml(draft.center || 'APPROVED')}" /></label>
+            <label class="field"><span>Bottom text</span><input data-ds-sd="footer" value="${escHtml(draft.footer || '')}" /></label>
+            <label class="field"><span>Shape</span>
+              <select data-ds-sd="shape">
+                <option value="round" ${draft.shape === 'round' ? 'selected' : ''}>Round seal</option>
+                <option value="rect" ${draft.shape === 'rect' ? 'selected' : ''}>Rectangle</option>
+              </select>
+            </label>
+            <label class="field"><span>Ink</span><input type="color" data-ds-sd="ink" value="${escHtml(draft.ink || '#1d4ed8')}" /></label>
+          </div>
+          <label class="check-pill" style="margin-top:6px"><input type="checkbox" data-ds-sd-chk="date" ${draft.date ? 'checked' : ''} /> <span>Print current date</span></label>
+          <div class="ds-row" style="margin-top:10px">
+            <button type="button" class="btn primary" data-ds-act="make-apply-stamp">Create &amp; apply</button>
+            <label class="btn mini ghost" for="dsStampUpload">Upload image</label>
+            <input type="file" id="dsStampUpload" accept="image/*" hidden />
+          </div>
+        </div>
+        <div class="ds-foot-cta">
+          <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Done &amp; preview →</button>
+        </div>`;
+    } else {
+      const zoomCtrl = `
+        <div class="ds-preview-zoom" role="group" aria-label="Preview zoom">
+          <button type="button" data-ds-zoom="out" title="Zoom out" aria-label="Zoom out">−</button>
+          <button type="button" class="ds-zoom-val" data-ds-zoom="fit" title="Reset to fit width">Fit</button>
+          <button type="button" data-ds-zoom="in" title="Zoom in" aria-label="Zoom in">+</button>
+        </div>`;
+      bodyHtml = rec.engine === 'emailsig'
+        ? `<div class="ds-preview-bar">
+            <button type="button" class="btn mini primary" data-ds-act="es-copy-rich">${icoSvg('copy', '')} Copy for Gmail</button>
+            <button type="button" class="btn mini" data-ds-act="es-copy-html">${icoSvg('copy', '')} Copy HTML</button>
+            <button type="button" class="btn mini" data-ds-act="export-pdf">${icoSvg('download', '')} Save .html</button>
+            <a class="btn mini ghost" href="#/emailsig">Full view ↗</a>
+            ${zoomCtrl}
+          </div>
+          <div class="ds-preview-holder" id="dsPreviewHolder"></div>`
+        : `<div class="ds-preview-bar">
+          <button type="button" class="btn mini primary" data-ds-act="export-pdf">${icoSvg('download', '')} Save / PDF</button>
+          <button type="button" class="btn mini" data-ds-act="print-doc">${icoSvg('print', '')} Print</button>
+          <button type="button" class="btn mini" data-ds-act="edit-in-chat">${icoSvg('edit', '')} Edit body</button>
+          <button type="button" class="btn mini" data-ds-act="sign-in-chat">${icoSvg('signature', '')} Sign</button>
+          <a class="btn mini ghost" href="${rec.engine === 'invoice' ? `#/invoice/${escHtml(rec.inv.id)}` : `#/doc/${escHtml(rec.doc.id)}`}">Full view ↗</a>
+          ${zoomCtrl}
+        </div>
+        <div class="ds-preview-holder" id="dsPreviewHolder"></div>`;
+    }
+
+    host.innerHTML = `
+      <div class="rd-panel ds-panel" data-ds-panel="${escHtml(panel)}">
+        <div class="rd-head ds-head">
+          <div class="rd-title">
+            <h2>${escHtml(titleText)}</h2>
+          </div>
+          <button type="button" class="btn mini ghost" data-ds-act="back-to-chat" title="Back to Quik chat">Chat</button>
+          <button type="button" class="icon-btn" data-ds-act="close" aria-label="Close panel">${icoSvg('close', '×')}</button>
+        </div>
+        <div class="ds-tabs" role="tablist" aria-label="Document studio sections">
+          ${tabs.map(([id, lbl]) => `<button type="button" role="tab" aria-selected="${id === panel}" class="ds-tab ${id === panel ? 'is-on' : ''}" data-ds-tab="${id}">${escHtml(lbl)}</button>`).join('')}
+        </div>
+        <div class="ds-body">
+          ${bodyHtml}
+        </div>
+      </div>`;
+
+    if (prevScroll > 0) {
+      const nextBody = host.querySelector('.ds-body');
+      if (nextBody) nextBody.scrollTop = prevScroll;
+    }
+
+    if (panel === 'preview') {
+      const holder = host.querySelector('#dsPreviewHolder');
+      dsPaintPreviewHolder(holder);
+    } else if (panel === 'templates') {
+      dsObserveMiniSheets(host);
+    } else if (panel === 'stamp' && b && typeof b.drawStamp === 'function') {
+      const cv = host.querySelector('#dsStampPreviewCanvas');
+      if (cv) b.drawStamp(cv, laiState.stampDraft || b.defaultStampDraft());
+    }
+
+    if (!host.dataset.dsBound) {
+      host.dataset.dsBound = '1';
+      bindDocSidebarEvents(host);
+    }
+  }
+
+  function stepSidebarZoom(host, dir) {
+    const sess = laiState.docSession;
+    const holder = host && host.querySelector('#dsPreviewHolder');
+    if (!sess || !holder) return;
+    if (dir === 'fit') {
+      sess.previewZoom = 'fit';
+      dsApplyPreviewZoom(holder);
+      return;
+    }
+    const avail = Math.max(240, holder.clientWidth - 18);
+    const fitScale = avail / 794;
+    const cur = (sess.previewZoom === 'fit' || !sess.previewZoom) ? fitScale : Number(sess.previewZoom);
+    const next = clampNum(cur + (dir === 'in' ? 0.15 : -0.15), 0.25, 2.5);
+    sess.previewZoom = Number(next.toFixed(3));
+    dsApplyPreviewZoom(holder);
+  }
+
+  function bindDocSidebarEvents(host) {
+    host.addEventListener('wheel', (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const holder = e.target.closest('#dsPreviewHolder');
+      if (!holder) return;
+      e.preventDefault();
+      stepSidebarZoom(host, e.deltaY < 0 ? 'in' : 'out');
+    }, { passive: false });
+
+    host.addEventListener('click', (e) => {
+      if (!host.querySelector('.ds-panel')) return;
+      const b = dsBridge();
+      const rec = dsResolveRecord();
+
+      const zoomBtn = e.target.closest('[data-ds-zoom]');
+      if (zoomBtn) {
+        stepSidebarZoom(host, zoomBtn.dataset.dsZoom);
+        return;
+      }
+
+      const tabBtn = e.target.closest('[data-ds-tab]');
+      if (tabBtn && laiState.docSession) {
+        laiState.docSession.sidebarPanel = tabBtn.dataset.dsTab;
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const tplBtn = e.target.closest('[data-ds-tpl]');
+      if (tplBtn && rec && rec.engine === 'doc' && b) {
+        rec.doc.template = tplBtn.dataset.dsTpl;
+        rec.doc.updatedAt = new Date().toISOString();
+        b.save();
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const lhBtn = e.target.closest('[data-ds-lh]');
+      if (lhBtn && b) {
+        b.applyBrand({ letterhead: lhBtn.dataset.dsLh });
+        if (rec && rec.engine === 'doc') rec.doc.updatedAt = new Date().toISOString();
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const esLayoutBtn = e.target.closest('[data-ds-es-layout]');
+      if (esLayoutBtn && window.EmailSigUI) {
+        window.EmailSigUI.set({ layout: esLayoutBtn.dataset.dsEsLayout });
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const esAccentBtn = e.target.closest('[data-ds-es-accent]');
+      if (esAccentBtn && window.EmailSigUI) {
+        window.EmailSigUI.set({ accent: esAccentBtn.dataset.dsEsAccent });
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const toneBtn = e.target.closest('[data-ds-tone]');
+      if (toneBtn && rec) {
+        const val = toneBtn.dataset.dsTone || '';
+        if (rec.engine === 'invoice') {
+          rec.inv.tone = val;
+          InvoiceEngine.persist();
+        } else {
+          rec.doc.templateOpts = { ...(rec.doc.templateOpts || {}), tone: val };
+          if (b) b.save();
+        }
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const densBtn = e.target.closest('[data-ds-density]');
+      if (densBtn && rec) {
+        const val = densBtn.dataset.dsDensity || '';
+        if (rec.engine === 'invoice') {
+          rec.inv.density = val;
+          InvoiceEngine.persist();
+        } else {
+          rec.doc.templateOpts = { ...(rec.doc.templateOpts || {}), density: val };
+          if (b) b.save();
+        }
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const delItemBtn = e.target.closest('[data-ds-del-item]');
+      if (delItemBtn && rec && rec.engine === 'invoice') {
+        const idx = Number(delItemBtn.dataset.dsDelItem);
+        rec.inv.items.splice(idx, 1);
+        InvoiceEngine.persist();
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const presetBtn = e.target.closest('[data-ds-preset]');
+      if (presetBtn && b && rec) {
+        const label = presetBtn.dataset.dsPreset || 'APPROVED';
+        const ink = presetBtn.dataset.dsInk || '#1d4ed8';
+        const targetObj = rec.engine === 'invoice' ? rec.inv : rec.doc;
+        const existing = (b.stamps() || []).find((s) => String(s.name || '').toUpperCase() === label.toUpperCase());
+        const stamp = existing || b.createStamp({ ...(b.defaultStampDraft()), center: label, ink }, label);
+        b.placeStampOnDoc(targetObj, stamp.id);
+        if (rec.engine === 'invoice') InvoiceEngine.persist();
+        if (laiState.docSession) laiState.docSession.completed.stamped = true;
+        if (typeof toast === 'function') toast(`Applied "${label}" stamp.`);
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const stampToggle = e.target.closest('[data-ds-toggle-stamp]');
+      if (stampToggle && b && rec) {
+        const sid = stampToggle.dataset.dsToggleStamp;
+        const targetObj = rec.engine === 'invoice' ? rec.inv : rec.doc;
+        const on = (targetObj.stamps || []).some((p) => p.stampId === sid);
+        if (on) b.removeStampFromDoc(targetObj, sid);
+        else b.placeStampOnDoc(targetObj, sid);
+        if (rec.engine === 'invoice') InvoiceEngine.persist();
+        if (laiState.docSession && !on) laiState.docSession.completed.stamped = true;
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const actBtn = e.target.closest('[data-ds-act]');
+      if (!actBtn) return;
+      const act = actBtn.dataset.dsAct;
+      if (act === 'close') { dsCloseSidebar(); return; }
+      if (act === 'tpl-done') { dsOnTemplateChosen(); return; }
+      if (act === 'brand-done') { dsOnBrandingCaptured(); return; }
+      if (act === 'clear-logo' && b) { b.applyBrand({ logo: '' }); dsRenderSidebar(host); return; }
+      if (act === 'add-inv-item' && rec && rec.engine === 'invoice') {
+        const reg = InvoiceEngine.region(rec.inv.regionId);
+        rec.inv.items.push(InvoiceEngine.blankItem(reg));
+        InvoiceEngine.persist();
+        dsRenderSidebar(host);
+        return;
+      }
+      if (act === 'goto-preview') {
+        if (laiState.docSession) { laiState.docSession.completed.details = true; laiState.docSession.sidebarPanel = 'preview'; }
+        dsRenderSidebar(host);
+        return;
+      }
+      if (act === 'make-apply-stamp' && b && rec) {
+        const draft = laiState.stampDraft || b.defaultStampDraft();
+        const stamp = b.createStamp(draft, draft.center || 'Custom seal');
+        const targetObj = rec.engine === 'invoice' ? rec.inv : rec.doc;
+        b.placeStampOnDoc(targetObj, stamp.id);
+        if (rec.engine === 'invoice') InvoiceEngine.persist();
+        if (laiState.docSession) laiState.docSession.completed.stamped = true;
+        if (typeof toast === 'function') toast('Custom stamp created and applied.');
+        dsRenderSidebar(host);
+        return;
+      }
+      if (act === 'export-pdf' && rec) {
+        if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
+        else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
+        else if (b) b.openPdfExport(rec.doc);
+        return;
+      }
+      if (act === 'es-copy-rich' && window.EmailSigUI) { window.EmailSigUI.copyRich(); return; }
+      if (act === 'es-copy-html' && window.EmailSigUI) { window.EmailSigUI.copyHtml(); return; }
+      if (act === 'print-doc' && rec) {
+        if (rec.engine === 'invoice') dsPrintOrPdfInvoice(rec.inv, rec.st);
+        else if (b) b.printDoc(rec.doc);
+        return;
+      }
+      if (act === 'back-to-chat') {
+        openPanel({ sidebar: true });
+        return;
+      }
+      if (act === 'edit-in-chat') {
+        dsOpenInlineTextEditor();
+        if (document.body.dataset.view !== 'local-ai') openPanel({ sidebar: true });
+        return;
+      }
+      if (act === 'sign-in-chat') {
+        dsOpenInlineSignPad();
+        if (document.body.dataset.view !== 'local-ai') openPanel({ sidebar: true });
+        return;
+      }
+    });
+
+    host.addEventListener('input', (e) => {
+      if (!host.querySelector('.ds-panel')) return;
+      const el = e.target;
+      const b = dsBridge();
+      const rec = dsResolveRecord();
+
+      if (el.dataset.dsBrand && b) {
+        b.applyBrand({ [el.dataset.dsBrand]: el.value });
+        if (rec && rec.engine === 'emailsig' && window.EmailSigUI) {
+          const map = { name: 'company', address: 'address', phone: 'phone', email: 'email', website: 'website', tagline: 'tagline', signatoryName: 'name', signatoryRole: 'role', accent: 'accent' };
+          if (map[el.dataset.dsBrand]) window.EmailSigUI.set({ [map[el.dataset.dsBrand]]: el.value });
+        }
+        return;
+      }
+      if (el.dataset.dsEs && window.EmailSigUI) {
+        window.EmailSigUI.set({ [el.dataset.dsEs]: el.value });
+        return;
+      }
+      if (el.dataset.dsInv && rec && rec.engine === 'invoice') {
+        rec.inv[el.dataset.dsInv] = el.value;
+        rec.inv.updatedAt = new Date().toISOString();
+        InvoiceEngine.persist();
+        return;
+      }
+      if (el.dataset.dsCust && rec && rec.engine === 'invoice') {
+        let cust = InvoiceEngine.customerById(rec.st, rec.inv.customerId);
+        if (!cust) {
+          cust = { id: 'cust_' + Date.now().toString(36), name: '', taxId: '', email: '', phone: '', address: '', city: '', state: '', postal: '' };
+          rec.st.customers.push(cust);
+          rec.inv.customerId = cust.id;
+        }
+        cust[el.dataset.dsCust] = el.value;
+        InvoiceEngine.persist();
+        return;
+      }
+      if (el.dataset.dsItem !== undefined && rec && rec.engine === 'invoice') {
+        const it = rec.inv.items[Number(el.dataset.dsItem)];
+        if (it) {
+          const k = el.dataset.k;
+          it[k] = (k === 'qty' || k === 'rate' || k === 'taxRate') ? Number(el.value || 0) : el.value;
+          InvoiceEngine.persist();
+          const t = InvoiceEngine.totals(rec.inv, rec.st);
+          const badge = host.querySelector('#dsInvTotalBadge');
+          if (badge) badge.textContent = InvoiceEngine.money(t.netPayable, t.currency);
+        }
+        return;
+      }
+      if (el.dataset.dsDoc && rec && rec.engine === 'doc' && b) {
+        rec.doc[el.dataset.dsDoc] = el.value;
+        rec.doc.updatedAt = new Date().toISOString();
+        b.save();
+        return;
+      }
+      if (el.dataset.dsPerson && rec && rec.engine === 'doc' && b) {
+        const ws = b.ws();
+        const person = (ws.team || []).find((p) => p.id === rec.doc.employeeId) || ws.team[0];
+        if (person) { person[el.dataset.dsPerson] = el.value; b.save(); }
+        return;
+      }
+      if (el.dataset.dsField && rec && rec.engine === 'doc' && b) {
+        rec.doc.fields = rec.doc.fields || {};
+        rec.doc.fields[el.dataset.dsField] = el.value;
+        rec.doc.updatedAt = new Date().toISOString();
+        b.save();
+        return;
+      }
+      if (el.dataset.dsSd && b) {
+        laiState.stampDraft = { ...(laiState.stampDraft || b.defaultStampDraft()), [el.dataset.dsSd]: el.value };
+        const cv = host.querySelector('#dsStampPreviewCanvas');
+        if (cv) b.drawStamp(cv, laiState.stampDraft);
+      }
+    });
+
+    host.addEventListener('change', (e) => {
+      if (!host.querySelector('.ds-panel')) return;
+      const el = e.target;
+      const b = dsBridge();
+      const rec = dsResolveRecord();
+
+      if (el.id === 'dsBrandLogoFile' && el.files && el.files[0] && b) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          b.applyBrand({ logo: String(reader.result || '') });
+          dsRenderSidebar(host);
+        };
+        reader.readAsDataURL(el.files[0]);
+        return;
+      }
+      if (el.id === 'dsStampUpload' && el.files && el.files[0] && b && rec) {
+        const file = el.files[0];
+        const reader = new FileReader();
+        reader.onload = () => {
+          const stamp = b.addUploadedStamp(file.name.replace(/\.[^.]+$/, ''), String(reader.result || ''), 'round');
+          b.placeStampOnDoc(rec.engine === 'invoice' ? rec.inv : rec.doc, stamp.id);
+          if (rec.engine === 'invoice') InvoiceEngine.persist();
+          if (laiState.docSession) laiState.docSession.completed.stamped = true;
+          dsRenderSidebar(host);
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+      if (el.dataset.dsInvChk && rec && rec.engine === 'invoice') {
+        rec.inv[el.dataset.dsInvChk] = !!el.checked;
+        InvoiceEngine.persist();
+        return;
+      }
+      if (el.dataset.dsDocChk && rec && rec.engine === 'doc' && b) {
+        rec.doc[el.dataset.dsDocChk] = !!el.checked;
+        b.save();
+        return;
+      }
+      if (el.dataset.dsEsChk && window.EmailSigUI) {
+        window.EmailSigUI.set({ [el.dataset.dsEsChk]: !!el.checked });
+        return;
+      }
+      if (el.dataset.dsEs && window.EmailSigUI) {
+        window.EmailSigUI.set({ [el.dataset.dsEs]: el.value });
+        return;
+      }
+      if (el.dataset.dsSdChk && b) {
+        laiState.stampDraft = { ...(laiState.stampDraft || b.defaultStampDraft()), [el.dataset.dsSdChk]: !!el.checked };
+        const cv = host.querySelector('#dsStampPreviewCanvas');
+        if (cv) b.drawStamp(cv, laiState.stampDraft);
+        return;
+      }
+      if (el.hasAttribute('data-ds-inv-cust-pick') && rec && rec.engine === 'invoice') {
+        rec.inv.customerId = el.value || '';
+        InvoiceEngine.persist();
+        dsRenderSidebar(host);
+        return;
+      }
+      if (el.dataset.dsDoc === 'employeeId' && rec && rec.engine === 'doc' && b) {
+        rec.doc.employeeId = el.value;
+        b.save();
+        dsRenderSidebar(host);
+      }
+    });
+  }
+
+  function dsOnTemplateChosen() {
+    if (!laiState.docSession) return;
+    laiState.docSession.completed.templates = true;
+    laiState.docSession.step = 'branding';
+    dsCloseSidebar();
+    dsPostAssistant(
+      'Template applied! Now fill or confirm your branding details (company name, address, contact, tax IDs, logo) in the sidebar.',
+      {
+        widget: {
+          kind: 'action-chips',
+          chips: [
+            { label: 'Fill branding in sidebar', act: 'open-sidebar', val: 'branding', primary: true, icon: 'brand' },
+            { label: 'Keep current branding', act: 'skip-branding' },
+          ],
+        },
+      },
+    );
+    setTimeout(() => dsOpenSidebar('branding'), 140);
+  }
+
+  function dsOnBrandingCaptured() {
+    if (!laiState.docSession) return;
+    const b = dsBridge();
+    const brand = (b && b.ws().brand) || {};
+    laiState.docSession.completed.branding = true;
+    laiState.docSession.step = 'edit';
+    dsCloseSidebar();
+    const bits = [brand.name, brand.city, brand.gstin ? `Tax ID: ${brand.gstin}` : '', brand.email].filter(Boolean).join(' · ');
+    dsPostAssistant(
+      `Captured branding (${bits || 'saved'}). Next, what would you like to customize or add?`,
+      {
+        widget: {
+          kind: 'action-chips',
+          chips: [
+            { label: 'Edit details & items (Sidebar)', act: 'open-sidebar', val: 'details', primary: true, icon: 'sliders' },
+            { label: 'Edit header & body', act: 'edit-text', icon: 'edit' },
+            { label: 'Add signature (Pad)', act: 'open-sign', icon: 'signature' },
+            { label: 'Add stamp (Sidebar)', act: 'open-sidebar', val: 'stamp', icon: 'stamp' },
+            { label: 'Show preview (Sidebar)', act: 'open-sidebar', val: 'preview', icon: 'doc' },
+          ],
+        },
+      },
+    );
+  }
+
+  function dsOpenInlineSignPad() {
+    if (!laiState.docSession) return;
+    const b = dsBridge();
+    const brand = (b && b.ws().brand) || {};
+    dsPostAssistant(
+      `Draw your signature below to apply it directly to ${dsRecordTitle()}:`,
+      { widget: { kind: 'signature-pad', ink: '#14315c', signer: brand.signatoryName || '', done: false } },
+    );
+  }
+
+  function dsOpenInlineTextEditor(opts) {
+    const rec = dsResolveRecord();
+    if (!rec) return;
+    const o = opts || {};
+    const b = dsBridge();
+    const prefillBody = o.bodyVal != null ? String(o.bodyVal) : null;
+    if (rec.engine === 'emailsig' && window.EmailSigUI) {
+      const sig = rec.sig || {};
+      dsPostAssistant(
+        `Edit role/title and tagline for ${dsRecordTitle()}:`,
+        {
+          widget: {
+            kind: 'text-edit',
+            headerLabel: 'Role / title',
+            headerVal: sig.role || '',
+            bodyLabel: 'Tagline',
+            bodyVal: prefillBody != null ? prefillBody : (sig.tagline || ''),
+            done: false,
+          },
+        },
+      );
+    } else if (rec.engine === 'invoice') {
+      const reg = InvoiceEngine.region(rec.inv.regionId);
+      dsPostAssistant(
+        `Edit header title and notes/terms for ${dsRecordTitle()}:`,
+        {
+          widget: {
+            kind: 'text-edit',
+            headerLabel: 'Invoice header title',
+            headerVal: rec.inv.headerTitle || (rec.inv.kind === 'bill' ? 'BILL' : (reg.taxSystem === 'gst' ? 'TAX INVOICE' : 'INVOICE')),
+            bodyLabel: 'Invoice notes',
+            bodyVal: prefillBody != null ? prefillBody : (rec.inv.notes || ''),
+            done: false,
+          },
+        },
+      );
+    } else {
+      const td = b ? b.findType(rec.doc.type) : {};
+      const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
+      dsPostAssistant(
+        `Edit header and ${usesNote ? 'footer note' : 'body text'} for ${dsRecordTitle()}:`,
+        {
+          widget: {
+            kind: 'text-edit',
+            headerLabel: 'Document header / subject',
+            headerVal: rec.doc.subject || td.subject || '',
+            bodyLabel: usesNote ? 'Footer note' : 'Body text',
+            bodyVal: prefillBody != null ? prefillBody : (usesNote ? (rec.doc.note || '') : (rec.doc.body || '')),
+            done: false,
+          },
+        },
+      );
+    }
+    const page = activeChatHost();
+    if (page) {
+      requestAnimationFrame(() => {
+        const boxes = page.querySelectorAll('[data-lai-te-body]');
+        const lastBox = boxes[boxes.length - 1];
+        if (lastBox && (o.focus === 'body' || prefillBody != null)) {
+          lastBox.focus();
+          const len = lastBox.value.length;
+          try { lastBox.setSelectionRange(len, len); } catch (e) { /* ignore */ }
+        }
+      });
+    }
+  }
+
+  function dsAckPreviewInSidebar() {
+    dsOpenSidebar('preview');
+    const last = laiState.messages[laiState.messages.length - 1];
+    if (last && last.isPreviewAck) {
+      last.text = `Updated live preview for ${dsRecordTitle()} in the sidebar.`;
+      const page = activeChatHost();
+      if (page) renderLocalAiPage(page);
+      return;
+    }
+    dsPostAssistant(
+      `Opened live preview for ${dsRecordTitle()} in the sidebar.`,
+      {
+        isPreviewAck: true,
+        widget: {
+          kind: 'action-chips',
+          chips: [
+            { label: 'Download PDF / Save', act: 'export-pdf', primary: true, icon: 'download' },
+            { label: 'Edit details', act: 'open-sidebar', val: 'details' },
+            { label: 'Add signature', act: 'open-sign' },
+            { label: 'Add stamp', act: 'open-sidebar', val: 'stamp' },
+          ],
+        },
+      },
+    );
+  }
+
+  /* Match all subtools and document types cleanly */
+  const SUBTOOL_ROUTES = [
+    { re: /\b(pdf\s*studio|merge\s*pdf|split\s*pdf|reorder\s*pdf|annotate\s*pdf)\b/i, href: '#/pdftools', label: 'PDF Studio', nav: true },
+    { re: /\b(scan|ocr|camera\s*scan)\b/i, href: '#/scan', label: 'Scan & OCR', nav: true },
+    { re: /\b(image\s*studio|collage|resize\s*image|crop\s*image|stitch\s*image|remove\s*background|bg\s*remover)\b/i, href: '#/imagestudio', label: 'Image Studio', nav: true },
+    { re: /\b(bulk|csv|excel\s*batch|batch\s*documents?)\b/i, href: '#/bulk', label: 'Create in Bulk', nav: true },
+    { re: /\b(guided\s*setup|document\s*pack|visa\s*pack)\b/i, href: '#/guide', label: 'Guided Setup', nav: true },
+    { re: /\b(open|launch|show)\s*(the\s+)?email\s*signature\b/i, href: '#/emailsig', label: 'Email Signature Builder', nav: true },
+    { re: /\b(file\s*tools?|compress\s*pdf|protect\s*pdf|pdf\s*password|metadata|exif)\b/i, href: '#/filetools', label: 'File Tools', nav: true },
+    { re: /\b(writing\s*tools?|paraphras|grammar\s*check)\b/i, href: '#/writing', label: 'Writing Studio', nav: true },
+    { re: /\b(people|roster|team\s*members?|employees)\b/i, href: '#/team', label: 'People & Roster', nav: true },
+    { re: /\b(all\s*invoices|invoice\s*list|receivables|payables|reconcil)\b/i, href: '#/invoices', label: 'Invoicing & Books', nav: true },
+    { re: /\b(all\s*documents|saved\s*documents|open\s*docs)\b/i, sidebar: 'docs', label: 'Saved Documents Sidebar' },
+    { re: /\b(sessions|backups?|snapshots?)\b/i, sidebar: 'sessions', label: 'Sessions & Backups Sidebar' },
+    { re: /\b(catalogue|service\s*list|all\s*templates)\b/i, href: '#/services', label: 'Docs Catalogue', nav: true },
+  ];
+
+  function matchRequestedDocType(text) {
+    const low = String(text || '').toLowerCase().trim();
+    const createVerb = /\b(create|make|generate|prepare|build|draft|new|start|need|want|issue|write)\b/i.test(low);
+    const hasDocWord = /\b(invoice|tax invoice|bill|proforma|quotation|quote|payslip|salary slip|letter|certificate|agreement|nda|contract|marksheet|degree|notice|receipt|circular|minutes|proposal|work order|purchase order|challan|noc|warning|promotion|relieving|experience|joining|termination|bonafide)\b/i.test(low);
+    if (!createVerb && !hasDocWord) return null;
+
+    if (/\bproforma\b/i.test(low)) return { engine: 'doc', type: 'proformaInvoice', label: 'Proforma Invoice' };
+    if (/\bemail\s*signature\b/i.test(low)) {
+      return { engine: 'emailsig', type: 'emailsig', label: 'Email Signature' };
+    }
+    if (/\b(invoice|tax invoice|gst invoice|sales invoice|vat invoice)\b/i.test(low) && !/\b(all|list)\b/i.test(low)) {
+      return { engine: 'invoice', kind: 'invoice', type: 'invoice', label: 'Tax Invoice' };
+    }
+    if (/\b(purchase\s*bill|vendor\s*bill)\b/i.test(low) || (createVerb && /\bbill\b/i.test(low))) {
+      return { engine: 'invoice', kind: 'bill', type: 'bill', label: 'Purchase Bill' };
+    }
+
+    const b = dsBridge();
+    const list = b ? b.types() : [];
+    const tokens = low.split(/\W+/).filter((w) => w.length > 2 && !['create', 'make', 'generate', 'build', 'want', 'need', 'please', 'document', 'for', 'the', 'new', 'can', 'you'].includes(w));
+    let best = null;
+    let bestScore = 0;
+    for (const item of list) {
+      const lbl = String(item.label || '').toLowerCase();
+      const hay = `${item.id} ${lbl} ${item.aliases || ''} ${item.desc || ''}`.toLowerCase();
+      let score = 0;
+      if (lbl && low.includes(lbl)) score += 10;
+      for (const tok of tokens) {
+        if (lbl.includes(tok)) score += 4;
+        else if (hay.includes(tok)) score += 2;
+      }
+      if (score > bestScore) { bestScore = score; best = item; }
+    }
+    if (best && bestScore >= 4) {
+      return { engine: 'doc', type: best.id, label: best.label };
+    }
+    return null;
+  }
+
+  function tryHandleSuperpowerPrompt(page, p, c) {
+    const text = String(p || '').trim();
+    const low = text.toLowerCase();
+    const sess = laiState.docSession && laiState.docSession.active ? laiState.docSession : null;
+
+    // Explicit PDF studio / subtools (check before doc-export "pdf")
+    for (const st of SUBTOOL_ROUTES) {
+      if (st.re.test(text)) {
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        if (st.sidebar && window.QDRightSidebar) {
+          window.QDRightSidebar.setMode(st.sidebar);
+          dsPostAssistant(`Opened the ${st.label} right beside your chat.`, { widget: null });
+        } else {
+          dsPostAssistant(`Opening ${st.label} now.`, { widget: { kind: 'subtool', href: st.href, btnLabel: `Open ${st.label}` } });
+          location.hash = st.href;
+        }
+        return true;
+      }
+    }
+
+    // Active-document actions before checking new doc creation
+    if (sess) {
+      if (/^\s*(finish|done|complete|close doc|close document|exit document)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        const finished = dsRecordTitle();
+        dsCloseSidebar();
+        laiState.docSession = null;
+        dsPostAssistant(`Finished ${finished} and saved it to your workspace. Ready whenever you want to create another document or ask anything.`);
+        return true;
+      }
+
+      if (/\b(preview|show\s+preview|show\s+document|show\s+invoice|view\s+preview)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsAckPreviewInSidebar();
+        return true;
+      }
+
+      if (/\b(signature|sign\b|draw signature|add sign)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsOpenInlineSignPad();
+        return true;
+      }
+
+      if (/\b(stamp|seal)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        const b = dsBridge();
+        const rec = dsResolveRecord();
+        const presetMatch = b && (b.stampPresets() || []).find((pr) => low.includes(pr.center.toLowerCase()));
+        if (presetMatch && rec) {
+          const existing = (b.stamps() || []).find((s) => String(s.name || '').toUpperCase() === presetMatch.center);
+          const stamp = existing || b.createStamp({ ...(b.defaultStampDraft()), center: presetMatch.center, ink: presetMatch.ink }, presetMatch.center);
+          b.placeStampOnDoc(rec.engine === 'invoice' ? rec.inv : rec.doc, stamp.id);
+          if (rec.engine === 'invoice') InvoiceEngine.persist();
+          sess.completed.stamped = true;
+          dsOpenSidebar('stamp');
+          dsPostAssistant(`Added the ${presetMatch.center} stamp and opened Stamps in the sidebar so you can adjust or preview it.`);
+        } else {
+          dsOpenSidebar('stamp');
+          dsPostAssistant('Opened the Stamp tool in the sidebar — pick a preset, create a custom seal, or upload an image stamp.');
+        }
+        return true;
+      }
+
+      if (/\b(template|templates|letterhead|layout|design)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsOpenSidebar('templates');
+        dsPostAssistant('Opened Templates in the sidebar — select your layout, letterhead, accent & spacing, then click Continue.');
+        return true;
+      }
+
+      if (/\b(brand|branding|company\s*details?|gstin|logo)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsOpenSidebar('branding');
+        dsPostAssistant('Opened Branding details in the sidebar — fill or confirm your details and click Save.');
+        return true;
+      }
+
+      const inlineBodySet = text.match(/^(?:set|change|update|replace|write)\s+(?:the\s+)?(?:doc(?:ument)?\s+)?(?:body(?:\s*text)?|notes?|content)\s*(?:to|:)\s*([\s\S]+)$/i);
+      if (inlineBodySet && inlineBodySet[1] && inlineBodySet[1].trim()) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsOpenInlineTextEditor({ focus: 'body', bodyVal: inlineBodySet[1].trim() });
+        return true;
+      }
+
+      if ((/\b(edit|change|update|modify|set|replace)\s+(the\s+)?(doc(ument)?\s*)?(header|subject|title|body(\s*text)?|content|text|notes?|terms?)\b/i.test(low) || /^\s*(body(\s*text)?|edit\s*body|header(\s*text)?)\s*$/i.test(low)) && !/\b(with\s*ai|rewrite|draft)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsOpenInlineTextEditor({ focus: /\b(body|content|notes?|text)\b/i.test(low) ? 'body' : 'header' });
+        return true;
+      }
+
+      if (/\b(edit\s*(details|form|items|line|customer|client|fields|amount|date)|fill\s*(form|details)|add\s*item)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsOpenSidebar('details');
+        dsPostAssistant('Opened Details & Form in the sidebar so you can edit multiple fields cleanly without crowding the chat.');
+        return true;
+      }
+
+      if (/\b(download|export|save\s*pdf|print)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        const rec = dsResolveRecord();
+        const b = dsBridge();
+        if (rec) {
+          if (rec.engine === 'invoice') {
+            if (/\bprint\b/i.test(low)) dsPrintOrPdfInvoice(rec.inv, rec.st);
+            else dsDownloadInvoiceHtml(rec.inv, rec.st);
+          } else if (b) {
+            if (/\bprint\b/i.test(low)) b.printDoc(rec.doc);
+            else b.openPdfExport(rec.doc);
+          }
+        }
+        dsPostAssistant(`Triggered export for ${dsRecordTitle()}.`);
+        return true;
+      }
+    }
+
+    // Check document creation request
+    const docMatch = matchRequestedDocType(text);
+    if (docMatch) {
+      laiState.prompt = '';
+      laiState.context = '';
+      laiState.showContext = false;
+      laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+      if (sess) {
+        dsPostAssistant(
+          `You already have ${dsRecordTitle()} open. Keep editing it or finish and switch to a new ${docMatch.label}?`,
+          {
+            widget: {
+              kind: 'conflict',
+              currentLabel: dsRecordTitle(),
+              newType: docMatch.engine === 'invoice' ? (docMatch.kind === 'bill' ? 'bill' : 'invoice') : docMatch.type,
+              newLabel: docMatch.label,
+            },
+          },
+        );
+      } else {
+        dsStartNewDocument(page, docMatch);
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  /* Interactive Signature Pad binding directly inside chat */
+  const chatSignPads = new Map();
+
+  function setupChatSignPads(page) {
+    const canvases = Array.from(page.querySelectorAll('.lai-sign-canvas[data-lai-sign-canvas]'));
+    canvases.forEach((canvas) => {
+      const idx = Number(canvas.dataset.laiSignCanvas);
+      if (canvas.dataset.bound === '1') return;
+      canvas.dataset.bound = '1';
+      const ratio = window.devicePixelRatio || 1;
+      const w = Math.max(260, Math.round(canvas.clientWidth || 420));
+      const h = Math.max(120, Math.round(canvas.clientHeight || 144));
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const msg = laiState.messages[idx];
+      const padState = {
+        canvas, ctx, w, h, ratio,
+        ink: (msg && msg.widget && msg.widget.ink) || '#14315c',
+        drawing: false, last: null, mid: null, inked: false,
+      };
+      chatSignPads.set(idx, padState);
+      const pos = (ev) => {
+        const r = canvas.getBoundingClientRect();
+        return {
+          x: ((ev.clientX - r.left) / Math.max(1, r.width)) * w,
+          y: ((ev.clientY - r.top) / Math.max(1, r.height)) * h,
+          t: performance.now(),
+        };
+      };
+      canvas.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        padState.drawing = true;
+        padState.last = pos(ev);
+        padState.mid = padState.last;
+        padState.inked = true;
+        canvas.dataset.inked = '1';
+        ctx.beginPath();
+        ctx.fillStyle = padState.ink;
+        ctx.arc(padState.last.x, padState.last.y, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      });
+      canvas.addEventListener('pointermove', (ev) => {
+        if (!padState.drawing) return;
+        ev.preventDefault();
+        const p = pos(ev);
+        const speed = Math.hypot(p.x - padState.last.x, p.y - padState.last.y) / Math.max(1, p.t - padState.last.t);
+        const lw = clampNum(3.2 - speed * 0.05, 1.2, 3.2);
+        const mid = { x: (padState.last.x + p.x) / 2, y: (padState.last.y + p.y) / 2 };
+        ctx.beginPath();
+        ctx.moveTo(padState.mid.x, padState.mid.y);
+        ctx.quadraticCurveTo(padState.last.x, padState.last.y, mid.x, mid.y);
+        ctx.lineWidth = lw;
+        ctx.strokeStyle = padState.ink;
+        ctx.stroke();
+        padState.mid = mid;
+        padState.last = p;
+      });
+      const stopDraw = () => { padState.drawing = false; };
+      canvas.addEventListener('pointerup', stopDraw);
+      canvas.addEventListener('pointercancel', stopDraw);
+      canvas.addEventListener('lostpointercapture', stopDraw);
+      canvas.addEventListener('pointerleave', (ev) => {
+        if (!canvas.hasPointerCapture || !canvas.hasPointerCapture(ev.pointerId)) stopDraw();
+      });
+    });
+  }
+
+  function trimChatSignCanvas(canvas) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (data[(y * w + x) * 4 + 3] > 10) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return '';
+    const padPx = Math.round(Math.min(w, h) * 0.06);
+    minX = Math.max(0, minX - padPx);
+    minY = Math.max(0, minY - padPx);
+    maxX = Math.min(w - 1, maxX + padPx);
+    maxY = Math.min(h - 1, maxY + padPx);
+    const out = document.createElement('canvas');
+    out.width = maxX - minX + 1;
+    out.height = maxY - minY + 1;
+    out.getContext('2d').drawImage(canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+    return out.toDataURL('image/png');
+  }
+
+  function laiDocBarHtml() {
+    const sess = laiState.docSession;
+    if (!sess || !sess.active) return '';
+    const rec = dsResolveRecord();
+    if (!rec) { laiState.docSession = null; return ''; }
+    const sp = sess.sidebarPanel || '';
+    const sbOpen = window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio';
+    return `
+      <div class="lai-doc-bar" role="region" aria-label="Active document studio">
+        <div class="lai-doc-bar-info">
+          <span class="lai-doc-bar-dot" aria-hidden="true"></span>
+          <b>${escHtml(dsRecordTitle())}</b>
+          <small>1 active doc</small>
+        </div>
+        <div class="lai-doc-bar-btns">
+          <button type="button" class="btn mini ${sbOpen && sp === 'preview' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="preview">Preview</button>
+          <button type="button" class="btn mini ${sbOpen && sp === 'templates' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="templates">Templates</button>
+          <button type="button" class="btn mini ${sbOpen && sp === 'branding' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="branding">Branding</button>
+          <button type="button" class="btn mini ${sbOpen && sp === 'details' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="details">Details</button>
+          <button type="button" class="btn mini" data-lai-doc-act="edit-text">Edit body</button>
+          <button type="button" class="btn mini" data-lai-doc-act="open-sign">Sign</button>
+          <button type="button" class="btn mini ${sbOpen && sp === 'stamp' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="stamp">Stamp</button>
+          <button type="button" class="btn mini" data-lai-doc-act="export-pdf">PDF / Save</button>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="finish-doc">Finish</button>
+        </div>
+      </div>`;
+  }
+
+  function renderLocalAiPage(page) {
+    const target = $('#laiBody', page) || page;
+    const toolbarActions = $('#laiToolbarActions', page);
+    const ai = getState();
+    const m = laiModeDef(laiState.mode);
+    const mod = laiModelDef(laiState.modelId);
+    const active = laiState.messages.length > 0;
+    const configuredOk = ai.status !== 'error' && (ai.ready || (ai.offlineReady && ai.status !== 'downloading'));
+    const dotState = ai.status === 'error'
+      ? 'error'
+      : configuredOk
+        ? 'ready'
+        : (ai.status || 'idle');
+
+    const dotLabel = ai.ready
+      ? `Ready: ${mod.label}`
+      : ai.offlineReady
+        ? `Cached offline: ${mod.label}`
+        : ai.status === 'downloading'
+          ? `Downloading ${mod.label} (${ai.progress || 0}%)`
+          : `Not loaded: ${mod.label}`;
+
+    const inSidebar = page.classList.contains('qd-ai-sidebar');
+    if (inSidebar) {
+      const subEl = $('#qdAiModelLabel', page);
+      if (subEl) subEl.textContent = dotLabel;
+    }
+
+    if (toolbarActions) {
+      toolbarActions.innerHTML = inSidebar
+        ? `
+          <span class="lai-dot" data-state="${escHtml(dotState)}" title="${escHtml(dotLabel)}" role="status" aria-label="${escHtml(dotLabel)}"></span>
+          ${ai.status === 'downloading'
+            ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
+            : ''}
+          ${active ? '<button class="btn mini ghost" type="button" data-lai="new-chat">New chat</button>' : ''}`
+        : `
+          <span class="lai-dot" data-state="${escHtml(dotState)}" title="${escHtml(dotLabel)}" role="status" aria-label="${escHtml(dotLabel)}"></span>
+          ${ai.status === 'downloading'
+            ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
+            : (!ai.ready ? '<button class="btn mini primary" type="button" data-lai="preload">Prepare offline model</button>' : '')}
+          ${ai.ready ? '<button class="btn mini ghost" type="button" data-lai="unload">Free memory</button>' : ''}
+          <button class="btn mini" type="button" data-lai="toggle-device">${laiState.preferDevice === 'wasm' ? 'Use WebGPU' : 'Use CPU (WASM)'}</button>
+          <button class="btn mini ghost" type="button" data-lai="troubleshoot">Troubleshoot</button>
+          ${active ? '<button class="btn mini ghost" type="button" data-lai="new-chat">New chat</button>' : ''}
+          <a class="btn mini ghost" href="#/services">Docs Catalogue</a>
+          <a class="btn mini ghost" href="#/terms">Privacy</a>`;
+    }
+
+    const progressHtml = ai.status === 'downloading'
+      ? `<div class="lai-progress" role="progressbar" aria-valuenow="${Number(ai.progress || 0)}" aria-valuemin="0" aria-valuemax="100">
+          <div class="lai-progress-fill" style="width:${Math.max(2, Number(ai.progress || 0))}%"></div>
+        </div>`
+      : '';
+
+    const needsCtxBox = m.id !== 'ask' || laiState.showContext || !!laiState.context;
+    const composeHtml = `
+      <div class="lai-compose-box ${active ? 'is-docked' : 'is-centered'}">
+        ${needsCtxBox ? `
+          <div class="lai-ctx-wrap">
+            <div class="lai-ctx-head">
+              <label for="laiContext">Source text / context</label>
+              ${m.id === 'ask' ? '<button class="lai-link-btn" type="button" data-lai="hide-ctx">Hide</button>' : ''}
+            </div>
+            <textarea id="laiContext" class="lai-textarea lai-textarea-ctx" rows="3" placeholder="${escHtml(m.contextPlaceholder || 'Paste source text, notes, or a draft here…')}">${escHtml(laiState.context)}</textarea>
+          </div>` : ''}
+        <div class="lai-compose-row">
+          <textarea id="laiPrompt" class="lai-chat-input" rows="${active ? 2 : 3}" placeholder="${escHtml(m.placeholder)}">${escHtml(laiState.prompt)}</textarea>
+          <div class="lai-compose-btns">
+            ${!needsCtxBox ? '<button class="btn mini ghost" type="button" data-lai="show-ctx" title="Paste source text or notes">+ Context</button>' : ''}
+            ${!active ? '<button class="btn mini ghost" type="button" data-lai="sample">Example</button>' : ''}
+            ${laiState.running
+              ? '<button class="btn mini" type="button" data-lai="stop">Stop</button>'
+              : '<button class="btn primary" type="button" data-lai="run">Send</button>'}
+          </div>
+        </div>
+        <div class="lai-compose-foot">
+          <span>Enter to send · Try "Create an invoice", "Add signature", "Open PDF Studio"</span>
+          <span>Auto-troubleshoot enabled · <a href="#/terms">Data privacy</a></span>
+        </div>
+      </div>`;
+
+    const bannersHtml = renderBannersHtml();
+    const docBar = laiDocBarHtml();
+
+    if (!active) {
+      target.innerHTML = `
+        <div class="lai-chat-shell is-idle">
+          ${progressHtml}
+          ${buildOptionControlsHtml(true)}
+          <div class="lai-center-stage">
+            <div class="lai-hero-head">
+              <div class="lai-hero-pip">${pipHtml('lai-pip')}</div>
+              <h1>Create documents &amp; chat with Local AI</h1>
+              <p>Tell me to build an invoice, payslip, offer letter, or NDA — or ask anything privately in this browser.</p>
+            </div>
+            ${docBar}
+            ${bannersHtml}
+            ${composeHtml}
+            <div class="lai-starters" aria-label="Quick prompts and tools">
+              <button type="button" class="lai-starter" data-lai-starter="ask|I want to create an invoice">Create an invoice</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Create an email signature">Email signature</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Create a joining letter">Joining letter</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Create a payslip">Payslip</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Open PDF Studio">PDF Studio</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Explain WebGPU vs WebAssembly in two simple sentences.">Ask Local AI</button>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    target.innerHTML = `
+      <div class="lai-chat-shell is-active">
+        ${progressHtml}
+        ${buildOptionControlsHtml(true)}
+        ${docBar}
+        <div class="lai-thread" id="laiThread" aria-live="polite">
+          ${laiState.messages.map((msg, idx) => renderMessageBubbleHtml(msg, idx, mod)).join('')}
+        </div>
+        ${bannersHtml}
+        ${composeHtml}
+      </div>`;
+    setupChatSignPads(page);
+    scrollChatToBottom(page);
+  }
+
+  function collectChatHistory(upToExclusive) {
+    const end = typeof upToExclusive === 'number' ? upToExclusive : laiState.messages.length;
+    const raw = [];
+    for (let i = Math.max(0, end - 8); i < end; i++) {
+      const item = laiState.messages[i];
+      if (!item || item.widget || item.streaming) continue;
+      if (item.role === 'user') {
+        const txt = [item.prompt, item.context].filter(Boolean).join('\n\n').trim();
+        if (txt) raw.push({ role: 'user', content: txt.slice(0, 1200) });
+      } else if (item.role === 'assistant' && item.text) {
+        raw.push({ role: 'assistant', content: String(item.text).slice(0, 1400) });
+      }
+    }
+    return raw.slice(-6);
+  }
+
+  async function sendChatMessage(page, promptOverride, contextOverride, opts) {
+    const m = laiModeDef(laiState.mode);
+    let mod = laiModelDef(laiState.modelId);
+    const len = LENGTH_OPTS.find((l) => l.id === laiState.length) || LENGTH_OPTS[1];
+    const tone = TONE_OPTS.find((t) => t.id === laiState.tone) || TONE_OPTS[0];
+    const temp = TEMP_OPTS.find((c) => c.id === laiState.creativity) || TEMP_OPTS[0];
+
+    const p = String(promptOverride != null ? promptOverride : laiState.prompt).trim();
+    const c = String(contextOverride != null ? contextOverride : laiState.context).trim();
+    if (!p && !c) {
+      laiState.error = 'Type a message or paste some context first.';
+      renderLocalAiPage(page);
+      return;
+    }
+
+    const reuse = opts && opts.reuseLastAssistant;
+    const keepFixState = opts && opts.keepFixState;
+    laiState.editingIdx = -1;
+    if (!reuse && !keepFixState && !(opts && opts.skipSuperpower)) {
+      if (tryHandleSuperpowerPrompt(page, p, c)) return;
+    }
+    if (!keepFixState) {
+      laiState.autoRetriedWasm = false;
+      laiState.fixAttempts = 0;
+      setLaiBanner('', '');
+    }
+
+    // Check device limits before downloading or running uncached higher-parameter models
+    const dlCheck = await canStartModelDownload(laiState.modelId);
+    if (!dlCheck.allowed && !reuse && !keepFixState && !(opts && opts.skipSetupPrompt) && !state.ready && dlCheck.cached) {
+      if (dlCheck.level === 'blocked') {
+        laiState.error = dlCheck.check.reason;
+        renderLocalAiPage(page);
+        return;
+      }
+    }
+    if (!dlCheck.allowed && !dlCheck.cached && !state.ready) {
+      if (dlCheck.level === 'blocked') {
+        laiState.error = dlCheck.check.reason;
+        setLaiBanner('warn', `Download limit: ${dlCheck.check.reason}`);
+        renderLocalAiPage(page);
+        return;
+      }
+    }
+
+    // First-time visit setup right inside chat when model is neither loaded nor cached yet
+    if (!reuse && !keepFixState && !(opts && opts.skipSetupPrompt) && !state.ready) {
+      const isCached = state.offlineReady || await checkOfflineReady(laiState.modelId);
+      if (!isCached && !state.ready && state.status === 'idle') {
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.showContext = false;
+        laiState.messages.push({ role: 'user', mode: m.id, prompt: p, context: c, at: new Date().toISOString() });
+        laiState.messages.push({
+          role: 'assistant',
+          modelLabel: 'QuikTools AI Setup',
+          text: `To answer "${p.slice(0, 72)}${p.length > 72 ? '…' : ''}" completely offline, pick a local AI model size below for a quick one-time setup:`,
+          streaming: false,
+          widget: {
+            kind: 'first-time-setup',
+            modelId: laiState.modelId,
+            prompt: p,
+            context: c,
+            downloading: false,
+          },
+          at: new Date().toISOString(),
+        });
+        renderLocalAiPage(page);
+        return;
+      }
+    }
+
+    if (!reuse) {
+      laiState.messages.push({ role: 'user', mode: m.id, prompt: p, context: c, at: new Date().toISOString() });
+      laiState.messages.push({ role: 'assistant', modelLabel: mod.label, text: '', streaming: true, at: new Date().toISOString() });
+      laiState.activeMsgIdx = laiState.messages.length - 1;
+      laiState.prompt = '';
+      laiState.context = '';
+      laiState.showContext = false;
+    } else if (laiState.activeMsgIdx >= 0 && laiState.messages[laiState.activeMsgIdx]) {
+      stopStreamingFlags();
+      laiState.messages[laiState.activeMsgIdx].widget = null;
+      laiState.messages[laiState.activeMsgIdx].streaming = true;
+      laiState.messages[laiState.activeMsgIdx].text = '';
+      laiState.messages[laiState.activeMsgIdx].modelLabel = mod.label;
+    } else {
+      laiState.messages.push({ role: 'assistant', modelLabel: mod.label, text: '', streaming: true, at: new Date().toISOString() });
+      laiState.activeMsgIdx = laiState.messages.length - 1;
+    }
+
+    const history = collectChatHistory(Math.max(0, laiState.activeMsgIdx - 1));
+    const docContextHint = (laiState.docSession && laiState.docSession.active)
+      ? ` The user is currently building "${dsRecordTitle()}" inside QuikTools; keep replies concise and helpful for this document.`
+      : '';
+    const sysParts = [m.system + docContextHint, len.hint, tone.hint].filter(Boolean).join(' ');
+    const promptText = m.buildPrompt(p || m.label, c);
+    laiState.error = '';
+    laiState.running = true;
+    renderLocalAiPage(page);
+    startWatchdog(page, { wasCachedOrReady: state.ready || state.offlineReady });
+
+    run(
+      {
+        prompt: promptText,
+        system: sysParts,
+        history,
+        maxTokens: len.tokens,
+        doSample: temp.doSample,
+        temperature: temp.temp,
+        modelId: laiState.modelId,
+        engine: mod.engine || 'onnx',
+        fallbackModelId: mod.fallbackId || LAI_DEFAULT_MODEL,
+        preferDevice: laiState.preferDevice || undefined,
+      },
+      {
+        onChunk: (text) => {
+          if (laiWatchRun) {
+            laiWatchRun.gotToken = true;
+            laiWatchRun.lastActivityAt = Date.now();
+          }
+          const msg = laiState.messages[laiState.activeMsgIdx];
+          if (msg) {
+            msg.text = text;
+            const el = $(`[data-lai-msg-text="${laiState.activeMsgIdx}"]`, page);
+            if (el) {
+              el.innerHTML = formatChatHtml(text);
+              scrollChatToBottom(page);
+            }
+          }
+        },
+        onDone: (finalText) => {
+          clearWatchdog();
+          laiState.running = false;
+          stopStreamingFlags();
+          const msg = laiState.messages[laiState.activeMsgIdx];
+          if (msg) {
+            msg.streaming = false;
+            msg.text = String(finalText || msg.text || '').trim();
+          }
+          if (laiState.banner && laiState.banner.kind === 'info') {
+            setLaiBanner('ok', 'Recovered automatically — response complete.');
+          }
+          const host = activeChatHost();
+          if (host) renderLocalAiPage(host);
+        },
+        onError: (err) => {
+          clearWatchdog();
+          const errMsg = (err && err.message) || 'Local AI could not complete that request.';
+          const host = activeChatHost();
+          if (host) {
+            applyAutoFixAndRetry(host, errMsg);
+          } else {
+            laiState.running = false;
+            stopStreamingFlags();
+          }
+        },
+        onCancel: () => {
+          clearWatchdog();
+          laiState.running = false;
+          stopStreamingFlags();
+          const host = activeChatHost();
+          if (host) renderLocalAiPage(host);
+        },
+      },
+    );
+  }
+
+  function bindLocalAiPage(page) {
+    page.addEventListener('input', (e) => {
+      if (e.target.id === 'laiPrompt') laiState.prompt = e.target.value;
+      else if (e.target.id === 'laiContext') laiState.context = e.target.value;
+      else if (e.target.matches('[data-lai-edit-input]')) laiState.editPromptDraft = e.target.value;
+      else if (e.target.matches('[data-lai-edit-ctx]')) laiState.editContextDraft = e.target.value;
+    });
+
+    page.addEventListener('change', (e) => {
+      const opt = e.target.dataset && e.target.dataset.laiOpt;
+      if (!opt) return;
+      if (opt === 'model') {
+        laiState.modelId = e.target.value || LAI_DEFAULT_MODEL;
+        state.modelId = laiState.modelId;
+        saveLaiPrefs();
+        unloadModel();
+        checkOfflineReady(laiState.modelId);
+        ensureDeviceAssessed(page).then(() => {
+          const check = evaluateModelForDevice(laiState.modelId);
+          if (check.level === 'blocked') {
+            setLaiBanner('warn', check.reason);
+          } else if (check.level === 'warn') {
+            setLaiBanner('info', check.reason);
+          } else if (laiState.banner && /RAM|storage|WebGPU|GPU|heavy/i.test(laiState.banner.text || '')) {
+            setLaiBanner('', '');
+          }
+          if (document.contains(page)) renderLocalAiPage(page);
+        });
+        renderLocalAiPage(page);
+      } else if (opt === 'length') {
+        laiState.length = e.target.value;
+        saveLaiPrefs();
+      } else if (opt === 'tone') {
+        laiState.tone = e.target.value;
+        saveLaiPrefs();
+      } else if (opt === 'creativity') {
+        laiState.creativity = e.target.value;
+        saveLaiPrefs();
+      } else if (opt === 'engine') {
+        laiState.preferDevice = e.target.value || '';
+        saveLaiPrefs();
+        unloadModel();
+        renderLocalAiPage(page);
+      }
+    });
+
+    page.addEventListener('keydown', (e) => {
+      if (e.target.matches('[data-lai-edit-input], [data-lai-edit-ctx]')) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          laiState.editingIdx = -1;
+          renderLocalAiPage(page);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          const msg = laiState.messages[laiState.editingIdx];
+          if (msg && msg.role === 'user') saveInlineEdit(page, true);
+          else saveInlineEdit(page, false);
+          return;
+        }
+      }
+      if (e.target.id === 'laiPrompt' && e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendChatMessage(page);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.id === 'laiContext') {
+        e.preventDefault();
+        sendChatMessage(page);
+      }
+    });
+
+    function saveInlineEdit(targetPage, resendAfter) {
+      const idx = laiState.editingIdx;
+      const msg = laiState.messages[idx];
+      if (!msg) { laiState.editingIdx = -1; renderLocalAiPage(targetPage); return; }
+      const nextText = String(laiState.editPromptDraft || '').trim();
+      if (msg.role === 'user') {
+        if (!nextText && !String(laiState.editContextDraft || '').trim()) {
+          laiState.error = 'Edited message cannot be empty.';
+          renderLocalAiPage(targetPage);
+          return;
+        }
+        msg.prompt = nextText;
+        msg.context = String(laiState.editContextDraft || '').trim();
+        laiState.editingIdx = -1;
+        if (resendAfter) {
+          clearWatchdog();
+          if (laiState.running) hardResetWorker();
+          laiState.messages = laiState.messages.slice(0, idx + 1);
+          laiState.activeMsgIdx = -1;
+          sendChatMessage(targetPage, msg.prompt, msg.context, { reuseLastAssistant: true, skipSuperpower: true });
+          return;
+        }
+      } else {
+        msg.text = nextText;
+        laiState.editingIdx = -1;
+      }
+      renderLocalAiPage(targetPage);
+    }
+
+    page.addEventListener('click', (e) => {
+      const docActBtn = e.target.closest('[data-lai-doc-act]');
+      if (docActBtn) {
+        const dAct = docActBtn.dataset.laiDocAct;
+        const val = docActBtn.dataset.laiDocVal || '';
+        const sess = laiState.docSession;
+        const rec = dsResolveRecord();
+        const b = dsBridge();
+        if (dAct === 'open-sidebar') { dsOpenSidebar(val || 'preview'); renderLocalAiPage(page); return; }
+        if (dAct === 'toggle-sidebar') {
+          const isOpenSame = window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio' && sess && sess.sidebarPanel === val;
+          if (isOpenSame) dsCloseSidebar();
+          else dsOpenSidebar(val || 'preview');
+          renderLocalAiPage(page);
+          return;
+        }
+        if (dAct === 'skip-branding') { dsOnBrandingCaptured(); return; }
+        if (dAct === 'open-sign') { dsOpenInlineSignPad(); return; }
+        if (dAct === 'edit-text') { dsOpenInlineTextEditor(); return; }
+        if (dAct === 'keep-current') { dsPostAssistant(`Continuing with ${dsRecordTitle()}.`); return; }
+        if (dAct === 'switch-new') {
+          dsCloseSidebar();
+          laiState.docSession = null;
+          if (val === 'emailsig') dsStartNewDocument(page, { engine: 'emailsig', type: 'emailsig', label: 'Email Signature' });
+          else if (val === 'invoice' || val === 'bill') dsStartNewDocument(page, { engine: 'invoice', kind: val, label: val === 'bill' ? 'Purchase Bill' : 'Tax Invoice' });
+          else {
+            const td = b ? b.findType(val) : null;
+            dsStartNewDocument(page, { engine: 'doc', type: val, label: (td && td.label) || val });
+          }
+          return;
+        }
+        if (dAct === 'export-pdf' && rec) {
+          if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
+          else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
+          else if (b) b.openPdfExport(rec.doc);
+          return;
+        }
+        if (dAct === 'finish-doc') {
+          const finished = dsRecordTitle();
+          dsCloseSidebar();
+          laiState.docSession = null;
+          dsPostAssistant(`Finished ${finished} and saved it in your workspace. Ask to create another document or open any tool anytime!`);
+          return;
+        }
+        return;
+      }
+
+      /* Apply AI-generated reply directly into active document body / notes */
+      const applyDocBtn = e.target.closest('[data-lai-apply-doc]');
+      if (applyDocBtn) {
+        const msg = laiState.messages[Number(applyDocBtn.dataset.laiApplyDoc)];
+        const rec = dsResolveRecord();
+        const b = dsBridge();
+        if (msg && msg.text && rec) {
+          if (rec.engine === 'invoice') {
+            rec.inv.notes = msg.text;
+            InvoiceEngine.persist();
+          } else {
+            rec.doc.body = msg.text;
+            rec.doc.updatedAt = new Date().toISOString();
+            if (b) b.save();
+          }
+          if (typeof toast === 'function') toast(`Applied text to ${dsRecordTitle()}.`);
+          dsOpenSidebar('preview');
+        }
+        return;
+      }
+
+      /* Inline First-Time Setup actions inside chat */
+      const setupPick = e.target.closest('[data-lai-setup-pick]');
+      if (setupPick) {
+        const idx = Number(setupPick.dataset.msgIdx);
+        const modId = setupPick.dataset.laiSetupPick || LAI_DEFAULT_MODEL;
+        laiState.modelId = modId;
+        state.modelId = modId;
+        saveLaiPrefs();
+        if (laiState.messages[idx] && laiState.messages[idx].widget) {
+          laiState.messages[idx].widget.modelId = modId;
+        }
+        renderLocalAiPage(page);
+        return;
+      }
+
+      const setupStart = e.target.closest('[data-lai-setup-start]');
+      if (setupStart) {
+        const idx = Number(setupStart.dataset.laiSetupStart);
+        const msg = laiState.messages[idx];
+        const w = msg && msg.widget;
+        if (!w) return;
+        const chosen = laiModelDef(w.modelId || laiState.modelId);
+        ensureDeviceAssessed(page).then(async () => {
+          const ev = evaluateModelForDevice(chosen);
+          const cached = await checkOfflineReady(chosen.id);
+          if (ev.level === 'blocked') {
+            laiState.error = ev.reason;
+            renderLocalAiPage(page);
+            return;
+          }
+          if (ev.level === 'warn' && !cached && laiState.confirmedWarnModelId !== chosen.id) {
+            laiState.confirmedWarnModelId = chosen.id;
+          }
+          laiState.modelId = chosen.id;
+          state.modelId = chosen.id;
+          saveLaiPrefs();
+          w.downloading = true;
+          laiState.activeMsgIdx = idx;
+          renderLocalAiPage(page);
+          ensureLoaded({
+            modelId: chosen.id,
+            engine: chosen.engine,
+            fallbackModelId: chosen.fallbackId,
+            preferDevice: laiState.preferDevice || undefined,
+            force: true,
+          });
+        });
+        return;
+      }
+
+      const setupDoc = e.target.closest('[data-lai-setup-doc]');
+      if (setupDoc) {
+        dsStartNewDocument(page, { engine: 'invoice', kind: 'invoice', label: 'Tax Invoice' });
+        return;
+      }
+
+      const setupCancel = e.target.closest('[data-lai-setup-cancel]');
+      if (setupCancel) {
+        const idx = Number(setupCancel.dataset.laiSetupCancel);
+        cancelDownload();
+        laiState.messages.splice(idx, 1);
+        renderLocalAiPage(page);
+        return;
+      }
+
+      /* Signature Pad inside chat events */
+      const inkBtn = e.target.closest('[data-lai-sign-ink]');
+      if (inkBtn) {
+        const idx = Number(inkBtn.dataset.msgIdx);
+        const stPad = chatSignPads.get(idx);
+        if (stPad) stPad.ink = inkBtn.dataset.laiSignInk || '#14315c';
+        const m = laiState.messages[idx];
+        if (m && m.widget) m.widget.ink = stPad ? stPad.ink : '#14315c';
+        page.querySelectorAll(`[data-sign-widget="${idx}"] .lai-sign-ink`).forEach((el) => {
+          el.classList.toggle('is-on', el === inkBtn);
+        });
+        return;
+      }
+
+      const clearSignBtn = e.target.closest('[data-lai-sign-clear]');
+      if (clearSignBtn) {
+        const idx = Number(clearSignBtn.dataset.laiSignClear);
+        const stPad = chatSignPads.get(idx);
+        if (stPad) {
+          stPad.ctx.save();
+          stPad.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          stPad.ctx.clearRect(0, 0, stPad.canvas.width, stPad.canvas.height);
+          stPad.ctx.restore();
+          stPad.inked = false;
+          stPad.canvas.dataset.inked = '0';
+        }
+        return;
+      }
+
+      const savedSignBtn = e.target.closest('[data-lai-sign-saved]');
+      if (savedSignBtn) {
+        const idx = Number(savedSignBtn.dataset.laiSignSaved);
+        const b = dsBridge();
+        const saved = b && b.savedSignature();
+        const rec = dsResolveRecord();
+        if (saved && saved.image && b && rec) {
+          const nameInput = page.querySelector(`[data-lai-sign-name="${idx}"]`);
+          const signer = String((nameInput && nameInput.value) || saved.name || 'Authorised signatory').trim();
+          const targetObj = rec.engine === 'invoice' ? rec.inv : rec.doc;
+          b.applySignatureToDoc(targetObj, signer, saved.image, rec.engine === 'invoice');
+          b.applyBrand({ signature: saved.image, signatoryName: signer });
+          if (laiState.messages[idx] && laiState.messages[idx].widget) {
+            laiState.messages[idx].widget = { kind: 'signature-pad', done: true, signer };
+          }
+          if (laiState.docSession) laiState.docSession.completed.signed = true;
+          if (typeof toast === 'function') toast('Applied saved signature.');
+          renderLocalAiPage(page);
+          dsRefreshPreviewIfOpen();
+        }
+        return;
+      }
+
+      const applySignBtn = e.target.closest('[data-lai-sign-apply]');
+      if (applySignBtn) {
+        const idx = Number(applySignBtn.dataset.laiSignApply);
+        const stPad = chatSignPads.get(idx);
+        if (!stPad || !stPad.inked) {
+          if (typeof toast === 'function') toast('Draw your signature inside the box first.', 'bad');
+          return;
+        }
+        const imgUrl = trimChatSignCanvas(stPad.canvas);
+        const nameInput = page.querySelector(`[data-lai-sign-name="${idx}"]`);
+        const signer = String((nameInput && nameInput.value) || 'Authorised signatory').trim();
+        const b = dsBridge();
+        const rec = dsResolveRecord();
+        if (imgUrl && b && rec) {
+          const targetObj = rec.engine === 'invoice' ? rec.inv : rec.doc;
+          b.applySignatureToDoc(targetObj, signer, imgUrl, rec.engine === 'invoice');
+          b.applyBrand({ signature: imgUrl, signatoryName: signer });
+          if (laiState.docSession) laiState.docSession.completed.signed = true;
+        }
+        if (laiState.messages[idx] && laiState.messages[idx].widget) {
+          laiState.messages[idx].widget = { kind: 'signature-pad', done: true, signer };
+        }
+        if (typeof toast === 'function') toast('Signature applied to your document.');
+        renderLocalAiPage(page);
+        dsRefreshPreviewIfOpen();
+        return;
+      }
+
+      const cancelSignBtn = e.target.closest('[data-lai-sign-cancel]');
+      if (cancelSignBtn) {
+        const idx = Number(cancelSignBtn.dataset.laiSignCancel);
+        laiState.messages.splice(idx, 1);
+        renderLocalAiPage(page);
+        return;
+      }
+
+      /* Inline quick text edit save / cancel inside chat */
+      const teSaveBtn = e.target.closest('[data-lai-te-save]');
+      if (teSaveBtn) {
+        const idx = Number(teSaveBtn.dataset.laiTeSave);
+        const hdr = page.querySelector(`[data-lai-te-header="${idx}"]`);
+        const body = page.querySelector(`[data-lai-te-body="${idx}"]`);
+        const rec = dsResolveRecord();
+        const b = dsBridge();
+        if (rec) {
+          const hVal = hdr ? hdr.value.trim() : '';
+          const bVal = body ? body.value : '';
+          if (rec.engine === 'emailsig' && window.EmailSigUI) {
+            const patch = { tagline: bVal };
+            if (hVal) patch.role = hVal;
+            window.EmailSigUI.set(patch);
+          } else if (rec.engine === 'invoice') {
+            if (hVal) rec.inv.headerTitle = hVal;
+            rec.inv.notes = bVal;
+            InvoiceEngine.persist();
+          } else {
+            const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
+            if (hVal) rec.doc.subject = hVal;
+            if (usesNote) rec.doc.note = bVal;
+            else rec.doc.body = bVal;
+            rec.doc.updatedAt = new Date().toISOString();
+            if (b) b.save();
+          }
+        }
+        if (laiState.messages[idx] && laiState.messages[idx].widget) {
+          laiState.messages[idx].widget = { kind: 'text-edit', done: true };
+        }
+        if (typeof toast === 'function') toast('Header and body text saved.');
+        renderLocalAiPage(page);
+        dsRefreshPreviewIfOpen();
+        return;
+      }
+
+      const teCancelBtn = e.target.closest('[data-lai-te-cancel]');
+      if (teCancelBtn) {
+        const idx = Number(teCancelBtn.dataset.laiTeCancel);
+        laiState.messages.splice(idx, 1);
+        renderLocalAiPage(page);
+        return;
+      }
+
+      const modeBtn = e.target.closest('[data-lai-mode]');
+      if (modeBtn) {
+        laiState.mode = modeBtn.dataset.laiMode;
+        laiState.error = '';
+        renderLocalAiPage(page);
+        return;
+      }
+
+      const starterBtn = e.target.closest('[data-lai-starter]');
+      if (starterBtn) {
+        const [mId, text] = String(starterBtn.dataset.laiStarter || '').split('|');
+        if (mId) laiState.mode = mId;
+        sendChatMessage(page, text || '', '');
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-lai-copy]');
+      if (copyBtn) {
+        const item = laiState.messages[Number(copyBtn.dataset.laiCopy)];
+        const copyText = item
+          ? (item.role === 'user'
+            ? [item.prompt, item.context].filter(Boolean).join('\n\n')
+            : item.text)
+          : '';
+        if (copyText && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(copyText).then(() => {
+            if (typeof toast === 'function') toast(item.role === 'user' ? 'Copied message.' : 'Copied reply.');
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      const editBtn = e.target.closest('[data-lai-edit]');
+      if (editBtn) {
+        const idx = Number(editBtn.dataset.laiEdit);
+        const item = laiState.messages[idx];
+        if (!item || item.streaming) return;
+        laiState.editingIdx = idx;
+        laiState.editPromptDraft = item.role === 'user' ? (item.prompt || '') : (item.text || '');
+        laiState.editContextDraft = item.role === 'user' ? (item.context || '') : '';
+        laiState.error = '';
+        renderLocalAiPage(page);
+        const input = $('[data-lai-edit-input]', page);
+        if (input) {
+          input.focus();
+          const len = input.value.length;
+          input.setSelectionRange(len, len);
+        }
+        return;
+      }
+
+      const saveBtn = e.target.closest('[data-lai-save]');
+      if (saveBtn) {
+        const item = laiState.messages[Number(saveBtn.dataset.laiSave)];
+        if (item && item.text) {
+          const blob = new Blob([item.text], { type: 'text/plain;charset=utf-8' });
+          const name = `quiktools-local-ai-${new Date().toISOString().slice(0, 10)}.txt`;
+          if (typeof window.downloadBlob === 'function') window.downloadBlob(blob, name);
+        }
+        return;
+      }
+
+      const regenBtn = e.target.closest('[data-lai-regen]');
+      if (regenBtn) {
+        const idx = Number(regenBtn.dataset.laiRegen);
+        const prevUser = laiState.messages.slice(0, idx).reverse().find((x) => x.role === 'user');
+        if (prevUser) {
+          laiState.activeMsgIdx = idx;
+          sendChatMessage(page, prevUser.prompt, prevUser.context, { reuseLastAssistant: true, skipSuperpower: true });
+        }
+        return;
+      }
+
+      const actBtn = e.target.closest('[data-lai]');
+      if (!actBtn) return;
+      const act = actBtn.dataset.lai;
+      if (act === 'run') sendChatMessage(page);
+      else if (act === 'stop') {
+        clearWatchdog();
+        stop();
+        stopStreamingFlags();
+        laiState.running = false;
+        renderLocalAiPage(page);
+      } else if (act === 'new-chat') {
+        clearWatchdog();
+        if (laiState.running) hardResetWorker();
+        dsCloseSidebar();
+        laiState.docSession = null;
+        laiState.running = false;
+        laiState.messages = [];
+        laiState.activeMsgIdx = -1;
+        laiState.editingIdx = -1;
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.error = '';
+        setLaiBanner('', '');
+        renderLocalAiPage(page);
+      } else if (act === 'dismiss-banner') {
+        setLaiBanner('', '');
+        renderLocalAiPage(page);
+      } else if (act === 'dismiss-error') {
+        laiState.error = '';
+        renderLocalAiPage(page);
+      } else if (act === 'cancel-edit') {
+        laiState.editingIdx = -1;
+        renderLocalAiPage(page);
+      } else if (act === 'save-edit') {
+        saveInlineEdit(page, false);
+      } else if (act === 'save-edit-resend') {
+        saveInlineEdit(page, true);
+      } else if (act === 'show-ctx') { laiState.showContext = true; renderLocalAiPage(page); }
+      else if (act === 'hide-ctx') { laiState.showContext = false; laiState.context = ''; renderLocalAiPage(page); }
+      else if (act === 'sample') {
+        const m = laiModeDef(laiState.mode);
+        laiState.prompt = m.samplePrompt || '';
+        laiState.context = m.sampleContext || '';
+        if (laiState.context) laiState.showContext = true;
+        laiState.error = '';
+        renderLocalAiPage(page);
+      } else if (act === 'preload') {
+        canStartModelDownload(laiState.modelId).then((res) => {
+          if (!res.allowed) {
+            if (res.level === 'blocked') laiState.error = res.check.reason;
+            setLaiBanner(res.level === 'blocked' ? 'warn' : 'info', res.check.reason);
+            renderLocalAiPage(page);
+            return;
+          }
+          ensureLoaded({ modelId: laiState.modelId, preferDevice: laiState.preferDevice || undefined, force: true });
+        });
+      } else if (act === 'use-safe-model') {
+        laiState.modelId = LAI_DEFAULT_MODEL;
+        state.modelId = LAI_DEFAULT_MODEL;
+        laiState.confirmedWarnModelId = '';
+        laiState.error = '';
+        saveLaiPrefs();
+        unloadModel();
+        checkOfflineReady(LAI_DEFAULT_MODEL);
+        setLaiBanner('ok', 'Switched to Qwen3 0.6B (~400 MB) — fast and safe for your device.');
+        renderLocalAiPage(page);
+      } else if (act === 'confirm-warn-model') {
+        const curMod = laiModelDef(laiState.modelId);
+        const ev = evaluateModelForDevice(curMod);
+        if (ev.level === 'blocked') {
+          laiState.error = ev.reason;
+          renderLocalAiPage(page);
+          return;
+        }
+        laiState.confirmedWarnModelId = curMod.id;
+        setLaiBanner('info', `Confirmed download of ${curMod.label}.`);
+        ensureLoaded({ modelId: curMod.id, engine: curMod.engine, fallbackModelId: curMod.fallbackId, preferDevice: laiState.preferDevice || undefined, force: true });
+      } else if (act === 'cancel-dl') { cancelDownload(); }
+      else if (act === 'unload') { unloadModel(); }
+      else if (act === 'toggle-device') {
+        laiState.preferDevice = laiState.preferDevice === 'wasm' ? '' : 'wasm';
+        saveLaiPrefs();
+        unloadModel();
+        if (typeof toast === 'function') toast(laiState.preferDevice === 'wasm' ? 'Switched Local AI to CPU (WASM) mode.' : 'Switched Local AI to automatic WebGPU mode.');
+        renderLocalAiPage(page);
+      } else if (act === 'troubleshoot') {
+        runManualTroubleshoot(page);
+      }
+    });
+  }
+
+  let laiScanner = null;
+
+  function createScannerBg(container) {
+    if (!container) return null;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'scanner-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    container.appendChild(canvas);
+
+    const gl = canvas.getContext('webgl2', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+    });
+    if (!gl) return { update() {}, destroy() { canvas.remove(); } };
+
+    const MAX_PINGS = 6;
+    const INTRO_SECONDS = 2;
+    const DIRECTIONS = { vertical: 0, horizontal: 1, diagonal: 2 };
+
+    const VERTEX = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+    const FRAGMENT = `#version 300 es
+precision highp float;
+
+uniform vec2 uResolution;
+uniform float uWave;
+uniform float uSweep;
+uniform float uSweepWidth;
+uniform float uTrail;
+uniform float uScale;
+uniform float uFrequency;
+uniform float uRipple;
+uniform float uDensity;
+uniform float uLineWidth;
+uniform float uGlow;
+uniform float uDirection;
+uniform float uSpread;
+uniform float uBrightness;
+uniform float uVignette;
+uniform float uOpacity;
+uniform float uScanline;
+uniform float uRatio;
+uniform float uGrain;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform float uPresence;
+uniform float uMouseRadius;
+uniform float uMouseStrength;
+uniform float uAttract;
+uniform vec3 uPings[${MAX_PINGS}];
+uniform float uIntro;
+uniform float uLightMode;
+uniform vec3 uColor1;
+uniform vec3 uColor2;
+uniform vec3 uColor3;
+
+out vec4 fragColor;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float signal(vec2 p, float t) {
+  float w = sin(p.x * 1.3 + t * 0.7);
+  w += sin(p.y * 1.7 - t * 0.52) * 0.8;
+  w += sin((p.x + p.y) * 0.9 + t * 0.91) * 0.6;
+  w += sin((p.x - p.y) * 1.53 - t * 0.63) * 0.42;
+  return w * 0.35;
+}
+
+float smoother(float x) {
+  x = clamp(x, 0.0, 1.0);
+  return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+}
+
+vec2 axes(vec2 p) {
+  if (uDirection < 0.5) return vec2(p.y, p.x);
+  if (uDirection < 1.5) return vec2(p.x, -p.y);
+  return vec2((p.x + p.y) * 0.70710678, (p.x - p.y) * 0.70710678);
+}
+
+float coverage(float lc, float width) {
+  float fw = max(fwidth(lc), 1e-5);
+  float dist = abs(fract(lc + 0.5) - 0.5) / fw;
+  float crowd = smoothstep(0.2, 0.55, fw);
+  float cover = clamp(width * 0.5 + 0.5 - dist, 0.0, 1.0) * min(width, 1.0);
+  return mix(cover, min(width * fw, 1.0), crowd);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy * 2.0 - uResolution) / uResolution.y;
+  vec2 p = uv / max(uScale, 0.001);
+  vec2 ax = axes(p);
+
+  float sig = signal(p * uFrequency, uWave);
+  float coord = ax.x + sig * uRipple;
+
+  vec2 mp = uMouse / max(uScale, 0.001);
+  vec2 md = p - mp;
+  float radius = max(uMouseRadius / max(uScale, 0.001), 0.01);
+  float lens = exp(-dot(md, md) / (radius * radius)) * uPresence;
+  float mouseAxis = axes(mp).x + signal(mp * uFrequency, uWave) * uRipple;
+  coord -= (coord - mouseAxis) * lens * uMouseStrength * mix(0.55, -0.9, uAttract);
+
+  float pingLight = 0.0;
+  for (int i = 0; i < ${MAX_PINGS}; i++) {
+    vec3 ping = uPings[i];
+    if (ping.z < 0.0) continue;
+    float d = length(uv - ping.xy);
+    float age = ping.z;
+    float r = age * 1.1;
+    float w = 0.12 + age * 0.1;
+    float band = exp(-((d - r) * (d - r)) / (w * w));
+    float fade = exp(-age * 0.9) * smoothstep(0.0, 0.12, age);
+    coord += band * fade * 0.018 / max(uScale, 0.001);
+    pingLight += band * fade;
+  }
+
+  float u = fract(uSweep - coord / max(uSweepWidth, 0.05));
+  float tail = mix(11.0, 1.8, clamp(uTrail, 0.0, 1.0));
+  float lead = smoothstep(0.84, 1.0, u);
+  lead *= lead;
+  float sweep = max(exp(-u * tail), lead);
+  float head = max(exp(-u * 26.0), lead * lead * lead);
+
+  float introFront = mix(-1.6, 1.6, smoother(uIntro)) / max(uScale, 0.001);
+  float reveal = 1.0 - smoothstep(introFront - 0.05, introFront + 0.3, coord);
+  float introHead = exp(-abs(coord - introFront) * 14.0) * (1.0 - uIntro) * step(0.0001, 1.0 - uIntro);
+  reveal = mix(reveal, 1.0, step(0.9999, uIntro));
+
+  float lit = clamp(sweep * 0.86 + lens * uMouseStrength * 0.7 + pingLight * 0.9 + introHead, 0.0, 1.6);
+  float hot = clamp(head + introHead + pingLight * 0.35, 0.0, 1.0);
+
+  float lc = coord * uDensity;
+  float width = uLineWidth * (1.0 + lit * 1.4 + hot * 0.9);
+  float thread = 0.62 + 0.38 * hash(vec2(floor(lc + 0.5), 3.7));
+  float split = uSpread * (0.5 + lit * 1.3) * max(fwidth(lc), 1e-5);
+  float cg = coverage(lc, width);
+  float cr = coverage(lc + split, width);
+  float cb = coverage(lc - split, width);
+
+  float fw = max(fwidth(lc), 1e-5);
+  float dist = abs(fract(lc + 0.5) - 0.5) / fw;
+  float crowd = smoothstep(0.2, 0.55, fw);
+  float halo = exp(-dist / (3.0 + uGlow * 9.0)) * (1.0 - crowd) * uGlow * lit * 1.15;
+
+  float base = 0.11 * reveal;
+  float level = (base + lit * (1.0 - base)) * thread * uBrightness;
+
+  vec3 tone = mix(uColor1, uColor2, smoothstep(0.05, 0.75, lit));
+  tone = mix(tone, uColor3, hot);
+  vec3 haloTone = mix(uColor1, uColor2, 0.65);
+
+  float vx = smoother((1.0 - abs(uv.x / (uResolution.x / uResolution.y))) / 0.6);
+  float vy = smoother((1.0 - abs(uv.y)) / 0.6);
+  float vignette = mix(1.0, vx * vy, uVignette);
+
+  vec3 cover3 = vec3(cr, cg, cb);
+  float alphaLine = max(max(cr, cg), cb) * level;
+  vec3 colLine = tone * cover3 * level;
+
+  float grain = (hash(gl_FragCoord.xy + fract(uTime) * 91.7) - 0.5) * uGrain;
+  float scan = 1.0 - uScanline * 0.55 * (0.5 + 0.5 * cos(gl_FragCoord.y * 6.2831853 / (3.0 * uRatio)));
+
+  if (uLightMode > 0.5) {
+    float ink = clamp(alphaLine * vignette * scan, 0.0, 1.0);
+    float wash = clamp(halo * 0.28 * vignette, 0.0, 1.0);
+    float alpha = clamp(ink + wash * (1.0 - ink) + grain * 0.5 * ink, 0.0, 1.0) * uOpacity;
+    vec3 col = (tone * ink + haloTone * wash * (1.0 - ink)) / max(ink + wash * (1.0 - ink), 1e-4);
+    fragColor = vec4(col * alpha, alpha);
+    return;
+  }
+
+  vec3 col = (colLine + haloTone * halo) * vignette * scan;
+  float alpha = clamp(max(alphaLine, halo) * vignette * scan + grain * max(alphaLine, 0.04), 0.0, 1.0);
+  col = clamp(col + grain * 0.6 * alpha, 0.0, 1.0);
+  col = min(col, vec3(alpha));
+  fragColor = vec4(col * uOpacity, alpha * uOpacity);
+}`;
+
+    const clampNum = (v, min, max) => Math.min(max, Math.max(min, v));
+    const compile = (type, source) => {
+      const sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, source);
+      gl.compileShader(sh);
+      if (gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return sh;
+      gl.deleteShader(sh);
+      return null;
+    };
+    const linkProgram = () => {
+      const v = compile(gl.VERTEX_SHADER, VERTEX);
+      const f = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+      const prog = gl.createProgram();
+      if (!v || !f || !prog) return null;
+      gl.attachShader(prog, v);
+      gl.attachShader(prog, f);
+      gl.linkProgram(prog);
+      gl.deleteShader(v);
+      gl.deleteShader(f);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl.deleteProgram(prog); return null; }
+      const uniforms = {};
+      const total = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < total; i++) {
+        const info = gl.getActiveUniform(prog, i);
+        if (info) uniforms[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(prog, info.name);
+      }
+      return { program: prog, uniforms };
+    };
+    const toRgb = (hex) => {
+      let h = String(hex || '#ffffff').replace('#', '').trim();
+      if (h.length === 3 || h.length === 4) h = h.slice(0, 3).split('').map((c) => c + c).join('');
+      const n = parseInt(h.slice(0, 6), 16);
+      if (Number.isNaN(n)) return [1, 1, 1];
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
+
+    const shader = linkProgram();
+    if (!shader) return { update() {}, destroy() { canvas.remove(); } };
+    const u = shader.uniforms;
+    const vao = gl.createVertexArray();
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const cfg = {
+      color1: '#716d7e',
+      color2: '#001c0c',
+      color3: '#988383',
+      speed: 0,
+      sweepSpeed: 0,
+      sweepWidth: 1.6,
+      trail: 0.5,
+      scale: 1.5,
+      frequency: 2.2,
+      ripple: 0.37,
+      bandDensity: 11,
+      lineWidth: 1.0,
+      glow: 0.35,
+      direction: DIRECTIONS.vertical,
+      colorSpread: 0.55,
+      brightness: 0.78,
+      vignette: 0.45,
+      scanline: 0.35,
+      grain: 0.025,
+      opacity: 0.08,
+      mouseInteraction: false,
+      mouseRadius: 0.5,
+      mouseStrength: 0,
+      attract: false,
+      clickEffect: 'none',
+      lightMode: true,
+    };
+
+    const view = { width: 1, height: 1, ratio: 1 };
+    const mouse = { x: 0, y: 0 };
+    const pings = new Float32Array(MAX_PINGS * 3);
+    for (let k = 0; k < MAX_PINGS; k++) pings[k * 3 + 2] = -1;
+    let wave = 0;
+    let sweep = -0.39;
+    let clock = 0;
+    let introClock = 1;
+    let raf = 0;
+    let last = 0;
+    let visible = true;
+    let quiet = 0;
+
+    const draw = () => {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(shader.program);
+      gl.uniform2f(u.uResolution, canvas.width, canvas.height);
+      gl.uniform1f(u.uWave, wave);
+      gl.uniform1f(u.uSweep, sweep);
+      gl.uniform1f(u.uSweepWidth, cfg.sweepWidth);
+      gl.uniform1f(u.uTrail, cfg.trail);
+      gl.uniform1f(u.uScale, cfg.scale);
+      gl.uniform1f(u.uFrequency, cfg.frequency);
+      gl.uniform1f(u.uRipple, cfg.ripple);
+      gl.uniform1f(u.uDensity, cfg.bandDensity);
+      gl.uniform1f(u.uLineWidth, cfg.lineWidth * view.ratio);
+      gl.uniform1f(u.uGlow, cfg.glow);
+      gl.uniform1f(u.uDirection, cfg.direction);
+      gl.uniform1f(u.uSpread, cfg.colorSpread);
+      gl.uniform1f(u.uBrightness, cfg.brightness);
+      gl.uniform1f(u.uVignette, cfg.vignette);
+      gl.uniform1f(u.uOpacity, cfg.opacity);
+      gl.uniform1f(u.uScanline, cfg.scanline);
+      gl.uniform1f(u.uRatio, view.ratio);
+      gl.uniform1f(u.uGrain, cfg.grain);
+      gl.uniform1f(u.uTime, clock);
+      gl.uniform2f(u.uMouse, mouse.x, mouse.y);
+      gl.uniform1f(u.uPresence, 0);
+      gl.uniform1f(u.uMouseRadius, cfg.mouseRadius);
+      gl.uniform1f(u.uMouseStrength, cfg.mouseStrength);
+      gl.uniform1f(u.uAttract, cfg.attract ? 1 : 0);
+      gl.uniform3fv(u.uPings, pings);
+      gl.uniform1f(u.uIntro, introClock);
+      gl.uniform1f(u.uLightMode, cfg.lightMode ? 1 : 0);
+      gl.uniform3fv(u.uColor1, toRgb(cfg.color1));
+      gl.uniform3fv(u.uColor2, toRgb(cfg.color2));
+      gl.uniform3fv(u.uColor3, toRgb(cfg.color3));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindVertexArray(vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    const wake = () => {
+      quiet = 0;
+      if (!raf && visible && !document.hidden) {
+        last = 0;
+        raf = requestAnimationFrame(frame);
+      }
+    };
+
+    const resize = () => {
+      view.width = Math.max(1, container.clientWidth);
+      view.height = Math.max(1, container.clientHeight);
+      view.ratio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(view.width * view.ratio));
+      canvas.height = Math.max(1, Math.round(view.height * view.ratio));
+      draw();
+      wake();
+    };
+
+    function frame(now) {
+      raf = 0;
+      if (!visible || document.hidden) return;
+      const dt = last ? clampNum((now - last) / 1000, 0, 1 / 20) : 1 / 60;
+      last = now;
+      clock += dt;
+      if (!reduce) {
+        wave += dt * cfg.speed;
+        sweep += dt * cfg.sweepSpeed;
+      }
+      if (introClock < 1) introClock = Math.min(1, introClock + dt / INTRO_SECONDS);
+      const busy = (!reduce && (cfg.speed !== 0 || cfg.sweepSpeed !== 0)) || introClock < 1;
+      draw();
+      quiet = busy ? 0 : quiet + dt;
+      if (quiet < 0.5) raf = requestAnimationFrame(frame);
+    }
+
+    const onVisibility = () => { if (!document.hidden) wake(); };
+
+    const ro = new ResizeObserver(resize);
+    ro.observe(container);
+    const io = new IntersectionObserver((entries) => {
+      visible = entries.some((entry) => entry.isIntersecting);
+      if (visible) wake();
+    });
+    io.observe(container);
+    document.addEventListener('visibilitychange', onVisibility);
+    resize();
+
+    return {
+      update(isAnimating) {
+        cfg.speed = isAnimating ? 0.25 : 0;
+        cfg.sweepSpeed = isAnimating ? 0.07 : 0;
+        cfg.opacity = isAnimating ? 0.22 : 0.08;
+        draw();
+        if (isAnimating) wake();
+      },
+      destroy() {
+        cancelAnimationFrame(raf);
+        ro.disconnect();
+        io.disconnect();
+        document.removeEventListener('visibilitychange', onVisibility);
+        gl.deleteVertexArray(vao);
+        gl.deleteProgram(shader.program);
+        canvas.remove();
+      },
+    };
+  }
+
+  function syncLaiScanner() {
+    if (!laiScanner) return;
+    const ai = getState();
+    const active = !!(laiState.running || ai.status === 'thinking' || ai.status === 'writing' || ai.status === 'downloading');
+    laiScanner.update(active);
+  }
+
+  window.LocalAIUI = {
+    handles(view) { return view === 'local-ai'; },
+    mount(route, app) {
+      if (laiScanner) { laiScanner.destroy(); laiScanner = null; }
+      if (window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function' && window.QDRightSidebar.getMode() === 'ai') {
+        window.QDRightSidebar.setMode('none');
+      }
+      checkOfflineReady(laiState.modelId);
+      app.innerHTML = `
+        <div class="page lai-page" data-no-shell="1">
+          <div class="page-surface lai-surface">
+            <div class="scanner-container lai-scanner-bg" id="laiScannerBg" aria-hidden="true"></div>
+            <div class="page-toolbar">
+              <nav class="crumbs" aria-label="Breadcrumb">
+                <a class="crumb" href="#/local-ai">Home</a>
+                <span class="crumb-sep" aria-hidden="true">›</span>
+                <span class="crumb is-current" aria-current="page">Local AI</span>
+              </nav>
+              <div class="page-tools">
+                <div class="page-actions lai-toolbar-actions" id="laiToolbarActions"></div>
+              </div>
+            </div>
+            <div id="laiBody"></div>
+          </div>
+        </div>`;
+      const page = app.querySelector('.lai-page');
+      const bgHost = $('#laiScannerBg', page);
+      laiScanner = createScannerBg(bgHost);
+      bindLocalAiPage(page);
+      renderLocalAiPage(page);
+      ensureDeviceAssessed(page);
+      syncLaiScanner();
+      if (laiState.landingPrompt) {
+        const q = laiState.landingPrompt;
+        laiState.landingPrompt = '';
+        setTimeout(() => {
+          const cur = document.querySelector('.lai-page');
+          if (cur) sendChatMessage(cur, q, '');
+        }, 40);
+      }
+      if (laiState.unsub) laiState.unsub();
+      laiState.unsub = subscribe((snap) => {
+        if (document.body.dataset.view !== 'local-ai') {
+          if (laiScanner) { laiScanner.destroy(); laiScanner = null; }
+          return;
+        }
+        syncLaiScanner();
+        const curPage = app.querySelector('.lai-page');
+        syncChatUiFromStore(curPage, snap);
+      });
+      window.scrollTo(0, 0);
+    },
+  };
+
+  /* ============================================================
+     Workspace bottom-right floating prompt: "Give QuikTools wings"
+     ============================================================ */
+  const NUDGE_KEY = 'qd.ai-nudge-v1';
+  let nudgeEl = null;
+  let nudgeTimer = 0;
+
+  function nudgeDismissed() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(NUDGE_KEY) || '{}');
+      return !!(raw && raw.until && Date.now() < Number(raw.until));
+    } catch (err) { return false; }
+  }
+
+  function dismissNudge(days) {
+    try {
+      const ms = (days || 3) * 24 * 60 * 60 * 1000;
+      localStorage.setItem(NUDGE_KEY, JSON.stringify({ until: Date.now() + ms }));
+    } catch (err) { /* ignore */ }
+    if (nudgeEl) {
+      const el = nudgeEl;
+      nudgeEl = null;
+      el.classList.add('is-out');
+      setTimeout(() => el.remove(), 220);
+    }
+  }
+
+  function isWorkspaceView() {
+    const view = String((document.body && document.body.dataset.view) || '').trim();
+    return Boolean(view && !['home', 'local-ai', 'login', 'signup', 'share', 'join'].includes(view));
+  }
+
+  async function maybeShowAiNudge() {
+    if (/nointro=1/.test(location.search) || nudgeEl || nudgeDismissed() || !isWorkspaceView()) return;
+    if (state.ready || state.status !== 'idle') return;
+    const cached = await checkOfflineReady();
+    if (cached || state.ready || state.status !== 'idle' || !isWorkspaceView() || nudgeEl) return;
+    if (!document.body) return;
+
+    const el = document.createElement('aside');
+    el.id = 'qdAiNudge';
+    el.className = 'qd-ai-nudge';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Download offline AI model');
+    el.innerHTML = `
+      <button class="qd-ai-nudge-close" type="button" aria-label="Dismiss" data-ai-nudge="close">×</button>
+      <div class="qd-ai-nudge-pet" aria-hidden="true">${pipHtml('qd-ai-nudge-pip')}</div>
+      <div class="qd-ai-nudge-copy">
+        <b>Give QuikTools wings</b>
+        <p>Right now Quik is borrowing brainpower from thin air. Grab the tiny offline AI once so writing, summaries &amp; smart tools fly with zero Wi-Fi and zero cloud snooping.</p>
+        <div class="qd-ai-nudge-actions">
+          <button class="btn primary mini" type="button" data-ai-nudge="download">Download offline AI</button>
+          <button class="btn ghost mini" type="button" data-ai-nudge="later">Maybe later</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    nudgeEl = el;
+    requestAnimationFrame(() => el.classList.add('is-on'));
+
+    el.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ai-nudge]');
+      if (!btn) return;
+      const act = btn.dataset.aiNudge;
+      if (act === 'download') {
+        dismissNudge(30);
+        ensureLoaded();
+        if (typeof toast === 'function') toast('Downloading local AI once — it will stay in your browser cache.');
+      } else {
+        dismissNudge(3);
+      }
+    });
+  }
+
+  function scheduleAiNudge() {
+    clearTimeout(nudgeTimer);
+    if (!isWorkspaceView()) {
+      if (nudgeEl) { nudgeEl.remove(); nudgeEl = null; }
+      return;
+    }
+    nudgeTimer = setTimeout(maybeShowAiNudge, 1400);
+  }
+
+  window.addEventListener('hashchange', scheduleAiNudge);
+  window.addEventListener('qd:render', scheduleAiNudge);
+  if (window.MutationObserver && document.body) {
+    new MutationObserver(() => scheduleAiNudge()).observe(document.body, { attributes: true, attributeFilter: ['data-view'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleAiNudge);
+  else scheduleAiNudge();
 })();

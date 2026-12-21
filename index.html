@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>QuickDoc tools — Every document, made in minutes</title>
-<meta name="description" content="QuickDoc tools generates payslips, letters, certificates, region-aware invoices and guided immigration or travel document sets. Start as a guest, then add an account with a password or passkey when you want the same workspace on every device." />
-<meta name="author" content="QuickDoc tools" />
-<meta name="keywords" content="payslip generator, joining letter, relieving letter, experience letter, termination letter, salary certificate, marksheet, degree certificate, PDF metadata, PDF password" />
+<title>QuikTools — Documents, PDFs, Writing &amp; Local AI in your browser</title>
+<meta name="description" content="QuikTools lets you create payslips, invoices, letters, and certificates, process files in bulk, run Local AI and writing tools offline, and edit PDFs or images right in your browser. Zero uploads." />
+<meta name="author" content="QuikTools" />
+<meta name="keywords" content="QuikTools, payslip generator, invoice generator, bulk CSV, local AI, paraphraser, PDF studio, image studio, EXIF metadata stripper, OCR" />
 <meta name="color-scheme" content="light" />
 <meta name="theme-color" content="#161605" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -14,12 +14,12 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" />
 <link rel="stylesheet" href="styles.css?v=20261219w" />
 <link rel="stylesheet" href="bulk.css?v=20261221l" />
-<link rel="stylesheet" href="theme.css?v=20261221t" />
-<link rel="stylesheet" href="effects.css?v=20261219w" />
+<link rel="stylesheet" href="theme.css?v=20261221z18" />
+<link rel="stylesheet" href="effects.css?v=20261221z16" />
 <link rel="stylesheet" href="emailsig.css?v=20261220q" />
-<link rel="stylesheet" href="imagestudio.css?v=20261221l" />
-<link rel="stylesheet" href="local-ai.css?v=20261221l" />
-<link rel="stylesheet" href="writing.css?v=20261221l" />
+<link rel="stylesheet" href="imagestudio.css?v=20261221z12" />
+<link rel="stylesheet" href="local-ai.css?v=20261221z18" />
+<link rel="stylesheet" href="writing.css?v=20261221z2" />
 <link rel="icon" type="image/png" href="favicon.png?v=20261219w" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261219w" />
 </head>
@@ -29,14 +29,13 @@
 
 <div class="shell" id="shell">
   <aside class="rail" id="appRail" aria-label="Workspace and tools">
-    <a class="brand rail-brand" href="#/" data-nav="home" aria-label="QuickDoc tools home">
-      <img class="mark" src="logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
-      <span class="brand-text">
-        <strong>QuickDoc<span> tools</span></strong>
-      </span>
-    </a>
-    <div class="rail-top">
-      <span class="rail-eyebrow">Workspace</span>
+    <div class="rail-head">
+      <a class="brand rail-brand" href="#/" data-nav="home" aria-label="QuikTools home">
+        <img class="mark" src="logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
+        <span class="brand-text">
+          <strong>Quik<span>Tools</span></strong>
+        </span>
+      </a>
       <button class="icon-btn rail-pin" type="button" data-action="rail-collapse" aria-label="Collapse sidebar" title="Collapse sidebar">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
@@ -44,28 +43,12 @@
     <nav class="rail-nav" id="railNav"></nav>
     <div class="rail-pet-wrap" id="railPet"></div>
     <div class="rail-tools" aria-label="Workspace controls">
-      <div class="rail-regions" aria-label="Document regions">
-        <label class="rail-region">
-          <span class="rail-region-h">Your region</span>
-          <span class="rail-region-field">
-            <span class="rail-region-flag" id="userRegionFlag" aria-hidden="true">🇮🇳</span>
-            <select id="userRegionSelect" aria-label="Your region"></select>
-          </span>
-        </label>
-        <label class="rail-region">
-          <span class="rail-region-h">Target country</span>
-          <span class="rail-region-field">
-            <span class="rail-region-flag" id="targetRegionFlag" aria-hidden="true">🌐</span>
-            <select id="targetRegionSelect" aria-label="Target country for generated documents"></select>
-          </span>
-        </label>
-      </div>
       <div class="rt-row">
         <span class="save-state" id="saveState" title="Autosave state">Saved</span>
         <button class="btn icon-only" id="btnExport" type="button" title="Export the whole workspace as JSON" aria-label="Export workspace">
           <span aria-hidden="true">⇩</span>
         </button>
-        <label class="btn icon-only" for="fileImport" title="Import a QuickDoc workspace JSON">
+        <label class="btn icon-only" for="fileImport" title="Import a QuikTools workspace JSON">
           <span aria-hidden="true">⇧</span>
           <span class="sr-only">Import workspace</span>
         </label>
@@ -89,7 +72,7 @@
             <span class="user-avatar" id="userAvatarMenu">AC</span>
             <span>
               <b id="userNameMenu">Demo user</b>
-              <small id="userEmail">demo@quickdoc.tools</small>
+              <small id="userEmail">demo@thequiktools.com</small>
             </span>
           </div>
           <div class="user-menu-meta">
@@ -100,9 +83,11 @@
           <button type="button" role="menuitem" data-cloud-action="open-account">Account</button>
           <a href="#/sessions" role="menuitem" data-popup="sessions">Saved sessions</a>
           <a href="#/brand" role="menuitem" data-popup="brand">Branding &amp; letterhead</a>
+          <a href="#/local-ai" role="menuitem">Local AI</a>
           <a href="#/pdftools" role="menuitem">PDF studio</a>
           <a href="#/imagestudio" role="menuitem">Image studio</a>
           <a href="#/filetools" role="menuitem">File tools</a>
+          <a href="#/terms" role="menuitem">Terms &amp; privacy</a>
           <div class="user-menu-sep"></div>
           <button id="userReset" type="button" role="menuitem" class="user-menu-danger">Reset this workspace</button>
           <p class="user-menu-note" id="userMenuNote">Sign in to keep this workspace on every device.</p>
@@ -117,13 +102,20 @@
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
         <span class="sr-only">Toggle sidebar</span>
       </button>
-      <a class="brand topbar-brand" href="#/" aria-label="QuickDoc tools home">
+      <a class="brand topbar-brand" href="#/" aria-label="QuikTools home">
         <img class="mark" src="logo.png?v=20261219w" alt="" width="36" height="36" aria-hidden="true" />
-        <span class="brand-text"><strong>QuickDoc<span> tools</span></strong></span>
+        <span class="brand-text"><strong>Quik<span>Tools</span></strong></span>
       </a>
       <div class="tools">
         <button class="team-chip" id="teamChip" type="button" data-cloud-action="open-account" hidden title="Shared workspace"></button>
         <a class="btn primary qd-login-btn" id="homeLoginBtn" href="#/login">Log in</a>
+        <button class="account-btn ai-top-btn" id="aiTopBtn" type="button" data-action="ai-sidebar-toggle" aria-controls="docsSidebar" aria-expanded="false" title="Quik · Private assistant" aria-label="Quik">
+          <span class="account-avatar ai-top-mascot" aria-hidden="true"><span class="pet ai-top-pet" data-pet data-mood="calm"><svg class="pet-svg" viewBox="0 0 64 64" fill="none" focusable="false"><g class="pet-body"><path class="pet-antenna" d="M32 10V4.5"/><circle class="pet-bulb" cx="32" cy="3.6" r="2.6"/><path class="pet-shell" d="M32 8c11.6 0 19.5 7.2 19.5 18v12.5c0 7.6-5.6 12.5-13 12.5H25.5c-7.4 0-13-4.9-13-12.5V26C12.5 15.2 20.4 8 32 8Z"/><path class="pet-belly" d="M22 42.5c0-4.4 4.5-7.5 10-7.5s10 3.1 10 7.5c0 4-3.4 6.5-9.6 6.5S22 47.4 22 42.5Z"/><g class="pet-eyes"><ellipse class="pet-eye pet-eye-l" cx="25.4" cy="27.5" rx="2.5" ry="3"/><ellipse class="pet-eye pet-eye-r" cx="38.6" cy="27.5" rx="2.5" ry="3"/><circle class="pet-glint pet-glint-l" cx="26.4" cy="26.4" r=".8"/><circle class="pet-glint pet-glint-r" cx="39.6" cy="26.4" r=".8"/></g><path class="pet-mouth" d="M27.5 34.5c1.6 1.8 7.4 1.8 9 0"/><ellipse class="pet-cheek pet-cheek-l" cx="20.5" cy="33" rx="2.6" ry="1.5"/><ellipse class="pet-cheek pet-cheek-r" cx="43.5" cy="33" rx="2.6" ry="1.5"/><path class="pet-foot" d="M24 51v3.5M40 51v3.5"/></g></svg></span></span>
+          <span class="account-copy">
+            <b>Quik</b>
+            <small>Private assistant</small>
+          </span>
+        </button>
         <button class="account-btn docs-top-btn" id="docsTopBtn" type="button" data-action="docs-sidebar-toggle" aria-controls="docsSidebar" aria-expanded="false" title="Show all documents" aria-label="Documents">
           <span class="account-avatar" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h4"/></svg></span>
           <span class="account-copy">
@@ -156,8 +148,8 @@
 <div id="modalRoot"></div>
 <div class="team-cursors" id="teamCursors" aria-hidden="true"></div>
 
-<script src="icons.js?v=20261219w"></script>
-<script src="data.js?v=20261219w"></script>
+<script src="icons.js?v=20261221z14"></script>
+<script src="data.js?v=20261221z"></script>
 <script src="catalog.js?v=20261219w"></script>
 <script src="catalog-hr.js?v=20261219w"></script>
 <script src="catalog-business.js?v=20261219w"></script>
@@ -171,29 +163,29 @@
 <script src="vendor/qrcode.js?v=20261219w"></script>
 <script src="collab.js?v=20261219w"></script>
 <script src="render.js?v=20261219w"></script>
-<script src="scan.js?v=20261220t"></script>
+<script src="scan.js?v=20261221z"></script>
 <script src="motion.js?v=20261219w"></script>
 <script src="country.js?v=20261219w"></script>
-<script src="guide.js?v=20261220v"></script>
+<script src="guide.js?v=20261221z17"></script>
 <script src="cloud.js?v=20261219w"></script>
-<script src="auth-ui.js?v=20261219w"></script>
-<script src="app.js?v=20261221r"></script>
-<script src="invoice.js?v=20261219w"></script>
+<script src="auth-ui.js?v=20261221z"></script>
+<script src="app.js?v=20261221z18"></script>
+<script src="invoice.js?v=20261221z9"></script>
 <script src="invoice-ui.js?v=20261219w"></script>
 <script src="filetools.js?v=20261219w"></script>
-<script src="filetools-ui.js?v=20261219w"></script>
-<script src="pdfstudio.js?v=20261220t"></script>
+<script src="filetools-ui.js?v=20261221z"></script>
+<script src="pdfstudio.js?v=20261221z"></script>
 <script src="pdfstudio-ui.js?v=20261220t"></script>
 <script src="vendor/heic2any.min.js?v=20261220i"></script>
-<script src="imagestudio.js?v=20261221k"></script>
-<script src="local-ai.js?v=20261221b"></script>
-<script src="writing-ui.js?v=20261221f"></script>
+<script src="imagestudio.js?v=20261221z12"></script>
+<script src="local-ai.js?v=20261221z18"></script>
+<script src="writing-ui.js?v=20261221z"></script>
 <script src="bulk.js?v=20261221j"></script>
-<script src="bulk-ui.js?v=20261221j"></script>
-<script src="emailsig-ui.js?v=20261220q"></script>
+<script src="bulk-ui.js?v=20261221z13"></script>
+<script src="emailsig-ui.js?v=20261221z13"></script>
 <script src="ads.js?v=20261219w"></script>
-<script src="shell.js?v=20261219w"></script>
+<script src="shell.js?v=20261221z17"></script>
 <script src="mosaic.js?v=20261221k"></script>
-<script src="star.js?v=20261219w"></script>
+<script src="star.js?v=20261221z"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@ const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 8080);
 const RP_ID = process.env.RP_ID || 'localhost';
 const RP_ORIGIN = (process.env.RP_ORIGIN || `http://localhost:${PORT}`).replace(/\/+$/, '');
-const RP_NAME = process.env.RP_NAME || 'QuickDoc tools';
+const RP_NAME = process.env.RP_NAME || 'QuikTools';
 const EXPECTED_ORIGINS = Array.from(new Set([RP_ORIGIN, process.env.APP_ORIGIN].filter(Boolean)));
 const COOKIE_SECURE = String(process.env.COOKIE_SECURE ?? (RP_ORIGIN.startsWith('https:') ? '1' : '0')) === '1';
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || undefined;
@@ -2286,7 +2286,7 @@ async function verifyDatabase() {
 }
 
 const server = app.listen(PORT, () => {
-  console.log(`QuickDoc API on :${PORT} — rpID=${RP_ID} origin=${RP_ORIGIN}`);
+  console.log(`QuikTools API on :${PORT} — rpID=${RP_ID} origin=${RP_ORIGIN}`);
   if (!AGENT_TOKEN) console.warn('AGENT_TOKEN is not set; agent endpoints are disabled.');
   verifyDatabase();
 });

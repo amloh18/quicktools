@@ -1,21 +1,28 @@
 /* ============================================================
-   QuickDoc — local AI worker
-   Runs Transformers.js entirely inside this Web Worker.
-   No prompt, file, or generated token is sent to a server.
-   Model weights download on first use, then stay in Cache Storage.
+   QuikTools — Hybrid Local AI Worker (WebLLM + Transformers.js)
+   Runs MLC WebLLM (WebGPU) and Transformers.js ONNX (WebGPU/WASM)
+   entirely inside this Web Worker. Zero server uploads.
    ============================================================ */
 'use strict';
 
 const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/dist/transformers.min.js';
+const WEBLLM_URLS = [
+  'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm',
+  'https://esm.run/@mlc-ai/web-llm',
+];
 const DEFAULT_MODEL_ID = 'onnx-community/Qwen3-0.6B-ONNX';
 
-let generator = null;
+let onnxGenerator = null;
+let mlcEngine = null;
+let loadedBackend = ''; // 'webllm' | 'onnx'
 let loadedModelId = '';
+let loadedPreferDevice = '';
 let loading = null;
 let aborted = false;
 let downloadCancelled = false;
 let activeDevice = '';
-let libPromise = null;
+let tfLibPromise = null;
+let webllmLibPromise = null;
 let loadingFromCache = false;
 const fileProgress = new Map();
 
@@ -23,21 +30,69 @@ function post(message) {
   self.postMessage(message);
 }
 
-async function isModelCached(modelId) {
+function isWebLlmModelId(modelId) {
+  return /-MLC$/i.test(String(modelId || '').trim());
+}
+
+async function detectHardware() {
+  let hasWebGpu = false;
+  let hasF16 = false;
+  let maxBufferMB = 0;
   try {
-    if (typeof caches === 'undefined') return false;
-    const slug = String(modelId || DEFAULT_MODEL_ID).split('/').pop().toLowerCase();
-    const keys = await caches.keys();
-    for (const key of keys) {
-      const cache = await caches.open(key);
-      const reqs = await cache.keys();
-      const hasWeights = reqs.some((r) => {
-        const u = String(r.url || '').toLowerCase();
-        return u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model'));
-      });
-      if (hasWeights) return true;
+    if (typeof navigator !== 'undefined' && navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
+      const adapter = await navigator.gpu.requestAdapter();
+      if (adapter) {
+        hasWebGpu = true;
+        hasF16 = Boolean(adapter.features && adapter.features.has('shader-f16'));
+        const lim = adapter.limits || {};
+        if (lim.maxBufferSize) maxBufferMB = Math.round(Number(lim.maxBufferSize) / 1048576);
+      }
+    }
+  } catch (err) { /* WebGPU optional */ }
+  return {
+    hasWebGpu,
+    hasF16,
+    maxBufferMB,
+    threads: (typeof self !== 'undefined' && self.crossOriginIsolated)
+      ? Math.min(4, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4)
+      : 1,
+  };
+}
+
+async function isModelCached(modelId) {
+  const target = String(modelId || DEFAULT_MODEL_ID);
+  const slug = target.split('/').pop().toLowerCase();
+  try {
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys();
+      for (const key of keys) {
+        const cache = await caches.open(key);
+        const reqs = await cache.keys();
+        const hit = reqs.some((r) => {
+          const u = String(r.url || '').toLowerCase();
+          if (isWebLlmModelId(target)) {
+            return (key.includes('webllm') || u.includes('mlc')) && u.includes(slug);
+          }
+          return u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model'));
+        });
+        if (hit) return true;
+      }
     }
   } catch (err) { /* ignore */ }
+  if (isWebLlmModelId(target)) {
+    try {
+      if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+        const dbs = await indexedDB.databases();
+        if (dbs.some((db) => /webllm/i.test(String(db.name || '')))) {
+          // Check Cache API or prebuilt metadata handled during load; treat webllm DB presence when model matches
+          const lib = await loadWebLlmLib().catch(() => null);
+          if (lib && typeof lib.hasModelInCache === 'function') {
+            return await lib.hasModelInCache(target);
+          }
+        }
+      }
+    } catch (err) { /* ignore */ }
+  }
   return false;
 }
 
@@ -53,16 +108,13 @@ function summarizeProgress() {
     count += 1;
   });
   let percent = 0;
-  if (total > 0) {
-    percent = Math.min(99, Math.round((loaded / total) * 100));
-  } else if (count > 0 && progSum > 0) {
-    percent = Math.min(99, Math.round(progSum / count));
-  }
+  if (total > 0) percent = Math.min(99, Math.round((loaded / total) * 100));
+  else if (count > 0 && progSum > 0) percent = Math.min(99, Math.round(progSum / count));
   if (loaded > 0 && percent === 0) percent = 1;
   return { loaded, total, percent };
 }
 
-function handleProgress(info) {
+function handleOnnxProgress(info) {
   if (!info || downloadCancelled || loadingFromCache) return;
   if (info.status === 'initiate' || info.status === 'download') {
     if (info.file && !fileProgress.has(info.file)) {
@@ -101,99 +153,222 @@ function handleProgress(info) {
   }
 }
 
-async function loadLib() {
-  if (!libPromise) libPromise = import(TRANSFORMERS_URL);
-  return libPromise;
+async function loadTfLib() {
+  if (!tfLibPromise) tfLibPromise = import(TRANSFORMERS_URL);
+  return tfLibPromise;
 }
 
-async function detectAttempts(preferDevice) {
-  const attempts = [];
-  if (preferDevice !== 'wasm') {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
-        const adapter = await navigator.gpu.requestAdapter();
-        if (adapter) {
-          attempts.push({ device: 'webgpu', dtype: 'q4f16' });
-          attempts.push({ device: 'webgpu', dtype: 'q4' });
-        }
+async function loadWebLlmLib() {
+  if (!webllmLibPromise) {
+    webllmLibPromise = (async () => {
+      let lastErr = null;
+      for (const url of WEBLLM_URLS) {
+        try { return await import(url); } catch (err) { lastErr = err; }
       }
-    } catch (err) { /* WebGPU is optional */ }
+      webllmLibPromise = null;
+      throw lastErr || new Error('Could not load WebLLM runtime.');
+    })();
+  }
+  return webllmLibPromise;
+}
+
+async function disposeActiveEngines() {
+  if (mlcEngine) {
+    try { if (typeof mlcEngine.unload === 'function') await mlcEngine.unload(); } catch (e) { /* ignore */ }
+    mlcEngine = null;
+  }
+  if (onnxGenerator) {
+    try { if (typeof onnxGenerator.dispose === 'function') await onnxGenerator.dispose(); } catch (e) { /* ignore */ }
+    onnxGenerator = null;
+  }
+  loadedBackend = '';
+  loadedModelId = '';
+  loadedPreferDevice = '';
+  activeDevice = '';
+}
+
+async function ensureWebLlmEngine(targetModel, targetPref, cached) {
+  const lib = await loadWebLlmLib();
+  const CreateMLCEngine = lib.CreateMLCEngine || lib.CreateWebGPUEngine;
+  if (typeof CreateMLCEngine !== 'function') {
+    throw new Error('WebLLM engine constructor is unavailable.');
+  }
+  const appConfig = lib.prebuiltAppConfig
+    ? { ...lib.prebuiltAppConfig, useIndexedDBCache: true }
+    : undefined;
+
+  post({
+    type: 'status',
+    status: cached ? 'thinking' : 'downloading',
+    stage: cached ? 'Compiling cached WebLLM shaders…' : 'Downloading WebLLM weights to browser cache…',
+  });
+
+  const engine = await CreateMLCEngine(targetModel, {
+    appConfig,
+    chatOpts: { context_window_size: 4096 },
+    initProgressCallback: (report) => {
+      if (downloadCancelled || aborted) return;
+      const pct = Math.min(99, Math.max(0, Math.round((Number(report && report.progress) || 0) * 100)));
+      const text = String((report && report.text) || '');
+      if (pct > 0 && pct < 100) {
+        post({ type: 'progress', percent: pct, loadedMB: 0, totalMB: 0, file: text });
+      }
+      if (/loading|compil|shader|gpu/i.test(text)) {
+        post({ type: 'status', status: 'thinking', stage: text.slice(0, 76) });
+      } else if (text) {
+        post({ type: 'status', status: cached ? 'thinking' : 'downloading', stage: text.slice(0, 76) });
+      }
+    },
+  });
+
+  if (aborted || downloadCancelled) {
+    try { if (typeof engine.unload === 'function') await engine.unload(); } catch (e) { /* ignore */ }
+    const err = new Error('cancelled');
+    err.code = 'stopped';
+    throw err;
+  }
+
+  mlcEngine = engine;
+  loadedBackend = 'webllm';
+  loadedModelId = targetModel;
+  loadedPreferDevice = targetPref || 'webgpu';
+  activeDevice = 'webllm · webgpu';
+  post({ type: 'progress', percent: 100, loadedMB: 0, totalMB: 0, file: '' });
+  post({ type: 'ready', model: targetModel, device: activeDevice });
+  return { backend: 'webllm', engine };
+}
+
+async function detectOnnxAttempts(preferDevice, hw) {
+  const attempts = [];
+  if (preferDevice !== 'wasm' && hw.hasWebGpu) {
+    attempts.push({ device: 'webgpu', dtype: hw.hasF16 ? 'q4f16' : 'q4' });
+    if (hw.hasF16) attempts.push({ device: 'webgpu', dtype: 'q4' });
   }
   attempts.push({ device: 'wasm', dtype: 'q8' });
   return attempts;
 }
 
-async function ensureModel(modelId, preferDevice) {
-  const targetModel = modelId || DEFAULT_MODEL_ID;
-  if (generator && loadedModelId === targetModel) return generator;
-  if (loading) return loading;
-  downloadCancelled = false;
-  loading = (async () => {
-    fileProgress.clear();
-    loadingFromCache = await isModelCached(targetModel);
-    post({
-      type: 'status',
-      status: loadingFromCache ? 'thinking' : 'downloading',
-      stage: loadingFromCache ? 'Loading cached local AI…' : 'Downloading local AI to browser cache…',
-    });
-    const lib = await loadLib();
-    const { pipeline, env } = lib;
-    if (env) {
-      env.allowLocalModels = false;
-      env.useBrowserCache = true;
+async function ensureOnnxModel(targetModel, targetPref, cached, hw) {
+  const lib = await loadTfLib();
+  const { pipeline, env } = lib;
+  if (env) {
+    env.allowLocalModels = false;
+    env.useBrowserCache = true;
+    try {
+      if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+        env.backends.onnx.wasm.numThreads = hw.threads;
+      }
+    } catch (e) { /* ignore */ }
+  }
+  const attempts = await detectOnnxAttempts(targetPref, hw);
+  let lastError = null;
+  for (const attempt of attempts) {
+    if (aborted || downloadCancelled) {
+      const err = new Error('cancelled');
+      err.code = 'stopped';
+      throw err;
     }
-    const attempts = await detectAttempts(preferDevice);
-    let lastError = null;
-    for (const attempt of attempts) {
+    try {
+      post({
+        type: 'status',
+        status: cached ? 'thinking' : 'downloading',
+        stage: cached
+          ? `Loading cached AI (${attempt.device.toUpperCase()} · ${attempt.dtype})…`
+          : `Downloading local AI (${attempt.device.toUpperCase()} · ${attempt.dtype})…`,
+      });
+      const model = await pipeline('text-generation', targetModel, {
+        device: attempt.device,
+        dtype: attempt.dtype,
+        progress_callback: handleOnnxProgress,
+      });
       if (aborted || downloadCancelled) {
+        try { if (typeof model.dispose === 'function') await model.dispose(); } catch (e) { /* ignore */ }
         const err = new Error('cancelled');
         err.code = 'stopped';
         throw err;
       }
-      try {
-        if (!loadingFromCache) {
-          post({
-            type: 'status',
-            status: 'downloading',
-            stage: `Downloading local AI (${attempt.device.toUpperCase()} · ${attempt.dtype})…`,
-          });
-        } else {
-          post({
-            type: 'status',
-            status: 'thinking',
-            stage: `Loading cached AI (${attempt.device.toUpperCase()} · ${attempt.dtype})…`,
-          });
-        }
-        const model = await pipeline('text-generation', targetModel, {
-          device: attempt.device,
-          dtype: attempt.dtype,
-          progress_callback: handleProgress,
-        });
-        if (aborted || downloadCancelled) {
-          try { if (typeof model.dispose === 'function') await model.dispose(); } catch (e) { /* ignore */ }
-          const err = new Error('cancelled');
-          err.code = 'stopped';
-          throw err;
-        }
-        generator = model;
-        loadedModelId = targetModel;
-        activeDevice = `${attempt.device} · ${attempt.dtype}`;
-        post({ type: 'ready', model: targetModel, device: activeDevice });
-        return model;
-      } catch (err) {
-        lastError = err;
-        if (aborted || downloadCancelled) {
-          const stopErr = new Error('cancelled');
-          stopErr.code = 'stopped';
-          throw stopErr;
-        }
+      onnxGenerator = model;
+      loadedBackend = 'onnx';
+      loadedModelId = targetModel;
+      loadedPreferDevice = targetPref || attempt.device;
+      activeDevice = `onnx · ${attempt.device} · ${attempt.dtype}`;
+      post({ type: 'ready', model: targetModel, device: activeDevice });
+      return { backend: 'onnx', model, lib };
+    } catch (err) {
+      lastError = err;
+      if (aborted || downloadCancelled) {
+        const stopErr = new Error('cancelled');
+        stopErr.code = 'stopped';
+        throw stopErr;
       }
     }
-    const message = String((lastError && lastError.message) || lastError || 'The local AI could not start.');
-    const err = new Error(message);
-    if (/memory|out of memory|allocat|abort/i.test(message)) err.code = 'oom';
-    throw err;
+  }
+  const message = String((lastError && lastError.message) || lastError || 'The local AI could not start.');
+  const err = new Error(message);
+  if (/memory|out of memory|allocat|abort/i.test(message)) err.code = 'oom';
+  throw err;
+}
+
+async function ensureModel(request) {
+  const req = request || {};
+  let targetModel = req.modelId || DEFAULT_MODEL_ID;
+  const targetPref = req.preferDevice || '';
+  const wantWebLlm = (req.engine === 'webllm' || isWebLlmModelId(targetModel)) && targetPref !== 'wasm';
+
+  if (wantWebLlm && loadedBackend === 'webllm' && mlcEngine && loadedModelId === targetModel) {
+    return { backend: 'webllm', engine: mlcEngine };
+  }
+  if (!wantWebLlm && loadedBackend === 'onnx' && onnxGenerator && loadedModelId === targetModel && (!targetPref || loadedPreferDevice === targetPref)) {
+    const lib = await loadTfLib();
+    return { backend: 'onnx', model: onnxGenerator, lib };
+  }
+
+  if (loadedModelId && (loadedModelId !== targetModel || (targetPref && loadedPreferDevice !== targetPref))) {
+    await disposeActiveEngines();
+  }
+  if (loading) return loading;
+
+  downloadCancelled = false;
+  loading = (async () => {
+    fileProgress.clear();
+    const hw = await detectHardware();
+
+    // If WebLLM requested (or preferDevice === 'wasm' switched mid-session), validate GPU availability
+    if (wantWebLlm) {
+      if (!hw.hasWebGpu) {
+        const fb = req.fallbackModelId || DEFAULT_MODEL_ID;
+        const cachedFb = await isModelCached(fb);
+        loadingFromCache = cachedFb;
+        return ensureOnnxModel(fb, 'wasm', cachedFb, hw);
+      }
+      const cachedMlc = await isModelCached(targetModel);
+      loadingFromCache = cachedMlc;
+      try {
+        return await ensureWebLlmEngine(targetModel, targetPref, cachedMlc);
+      } catch (err) {
+        if (err && err.code === 'stopped') throw err;
+        // Clean fallback to ONNX if WebLLM failed to allocate / compile
+        const message = String((err && err.message) || err || 'WebLLM initialization failed');
+        if (/memory|oom|buffer|device|adapter|quota/i.test(message) && req.fallbackModelId) {
+          await disposeActiveEngines();
+          const fb = req.fallbackModelId;
+          const cachedFb = await isModelCached(fb);
+          loadingFromCache = cachedFb;
+          return ensureOnnxModel(fb, 'wasm', cachedFb, hw);
+        }
+        throw err;
+      }
+    }
+
+    // If CPU WASM explicitly chosen while modelId is a -MLC WebLLM ID, switch cleanly to its ONNX fallback
+    if (isWebLlmModelId(targetModel) && targetPref === 'wasm') {
+      targetModel = req.fallbackModelId || DEFAULT_MODEL_ID;
+    }
+    const cached = await isModelCached(targetModel);
+    loadingFromCache = cached;
+    return ensureOnnxModel(targetModel, targetPref, cached, hw);
   })();
+
   try {
     return await loading;
   } finally {
@@ -215,11 +390,25 @@ function stripThinking(text, done) {
   return out.replace(/^\s+/, '');
 }
 
-function buildChatPrompt(tokenizer, system, user, prefill) {
-  const messages = [
-    { role: 'system', content: system || 'You are a concise, accurate writing assistant. Reply with only the requested output.' },
-    { role: 'user', content: user || '' },
+function buildMessagesArray(request) {
+  const msgs = [
+    {
+      role: 'system',
+      content: (request && request.system) || 'You are a concise, accurate writing assistant. Reply with only the requested output.',
+    },
   ];
+  const hist = Array.isArray(request && request.history) ? request.history : [];
+  for (const h of hist) {
+    if (!h || !h.content) continue;
+    if (h.role === 'user' || h.role === 'assistant') {
+      msgs.push({ role: h.role, content: String(h.content) });
+    }
+  }
+  msgs.push({ role: 'user', content: String((request && request.prompt) || '') });
+  return msgs;
+}
+
+function buildOnnxChatPrompt(tokenizer, messages, prefill) {
   const tail = String(prefill || '');
   if (tokenizer && typeof tokenizer.apply_chat_template === 'function') {
     for (const options of [
@@ -229,16 +418,17 @@ function buildChatPrompt(tokenizer, system, user, prefill) {
       try {
         const rendered = tokenizer.apply_chat_template(messages, options);
         if (typeof rendered === 'string' && rendered.trim()) return rendered + tail;
-      } catch (err) { /* try the next template */ }
+      } catch (err) { /* try next template */ }
     }
   }
-  return `System: ${messages[0].content}\nUser: ${messages[1].content}\nAssistant:` + tail;
+  return messages.map((m) => `${m.role === 'system' ? 'System' : (m.role === 'assistant' ? 'Assistant' : 'User')}: ${m.content}`).join('\n') + '\nAssistant:' + tail;
 }
 
 function trimStops(text) {
   return String(text || '')
     .replace(/<\|im_end\|>[\s\S]*$/i, '')
     .replace(/<\|endoftext\|>[\s\S]*$/i, '')
+    .replace(/<\|eot_id\|>[\s\S]*$/i, '')
     .replace(/\n(?:User|Human|System)\s*:[\s\S]*$/i, '')
     .replace(/\nOutput\s*:[\s\S]*$/i, '')
     .trimEnd();
@@ -262,49 +452,74 @@ function isJsonBalanced(text) {
   return opened && closed && depth === 0;
 }
 
-async function generate(request) {
-  const reqId = request && request.requestId ? String(request.requestId) : '';
-  aborted = false;
-  downloadCancelled = false;
-  let model;
-  try {
-    model = await ensureModel(request && request.modelId, request && request.preferDevice);
-  } catch (err) {
-    const code = err && err.code;
-    if (code === 'stopped') {
-      post({ type: 'done', text: '', stopped: true, requestId: reqId });
+async function generateWithWebLlm(engine, request, reqId) {
+  const maxTokens = Math.max(16, Math.min(2048, Number(request && request.maxTokens) || 512));
+  const prefill = String((request && request.prefill) || '');
+  const wantBalanced = !!(request && request.balanced);
+  const temperature = Number(request && request.temperature);
+  const doSample = !!(request && request.doSample) && Number.isFinite(temperature) && temperature > 0.05;
+  const messages = buildMessagesArray(request);
+
+  let raw = prefill;
+  let sentLen = prefill.length;
+  let firstToken = true;
+  let finishedEarly = false;
+
+  if (prefill) post({ type: 'chunk', text: prefill, requestId: reqId });
+
+  const stream = await engine.chat.completions.create({
+    messages,
+    stream: true,
+    max_tokens: maxTokens,
+    temperature: doSample ? Math.min(1.2, Math.max(0.1, temperature)) : 0,
+    top_p: doSample ? 0.92 : 1,
+    frequency_penalty: 0.15,
+    extra_body: { enable_thinking: false },
+  });
+
+  for await (const chunk of stream) {
+    if (aborted || finishedEarly) break;
+    const piece = String((chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content) || '');
+    if (!piece) continue;
+    if (firstToken) {
+      firstToken = false;
+      post({ type: 'status', status: 'writing', device: activeDevice, requestId: reqId });
+    }
+    raw += piece;
+    const cleanNow = stripThinking(raw, false);
+    if (cleanNow.length > sentLen) {
+      const delta = cleanNow.slice(sentLen);
+      sentLen = cleanNow.length;
+      post({ type: 'chunk', text: delta, requestId: reqId });
+    }
+    if (wantBalanced && isJsonBalanced(cleanNow)) {
+      finishedEarly = true;
+      try { if (typeof engine.interruptGenerate === 'function') engine.interruptGenerate(); } catch (e) { /* ignore */ }
+      post({ type: 'done', text: trimStops(stripThinking(raw, true)), requestId: reqId });
       return;
     }
-    post({
-      type: 'error',
-      code: code || 'load',
-      message: String((err && err.message) || 'The local AI could not load.'),
-      requestId: reqId,
-    });
-    return;
-  }
-  if (aborted) {
-    post({ type: 'done', text: '', stopped: true, requestId: reqId });
-    return;
   }
 
-  post({ type: 'status', status: 'thinking', stage: 'Thinking…', device: activeDevice, requestId: reqId });
-  let lib;
-  try {
-    lib = await loadLib();
-  } catch (err) {
-    post({ type: 'error', code: 'load', message: 'The local AI library did not load.', requestId: reqId });
+  if (aborted) {
+    post({ type: 'done', text: trimStops(stripThinking(raw, true)), stopped: true, requestId: reqId });
     return;
   }
+  post({ type: 'done', text: trimStops(stripThinking(raw, true)), requestId: reqId });
+}
+
+async function generateWithOnnx(model, lib, request, reqId) {
   const { TextStreamer } = lib;
-  const maxTokens = Math.max(16, Math.min(768, Number(request && request.maxTokens) || 280));
+  const maxTokens = Math.max(16, Math.min(2048, Number(request && request.maxTokens) || 380));
   const prefill = String((request && request.prefill) || '');
   const wantBalanced = !!(request && request.balanced);
   const temperature = Number(request && request.temperature);
   const doSample = !!(request && request.doSample) && Number.isFinite(temperature) && temperature > 0.05;
   const repetitionPenalty = Number(request && request.repetitionPenalty) || 1.06;
-  const promptText = buildChatPrompt(model.tokenizer, request.system, request.prompt, prefill);
+  const messages = buildMessagesArray(request);
+  const promptText = buildOnnxChatPrompt(model.tokenizer, messages, prefill);
+
   let raw = prefill;
+  let sentLen = prefill.length;
   let firstToken = true;
   let finishedEarly = false;
 
@@ -328,8 +543,13 @@ async function generate(request) {
         post({ type: 'status', status: 'writing', device: activeDevice, requestId: reqId });
       }
       raw += text;
-      post({ type: 'chunk', text, requestId: reqId });
-      if (wantBalanced && isJsonBalanced(raw)) {
+      const cleanNow = stripThinking(raw, false);
+      if (cleanNow.length > sentLen) {
+        const delta = cleanNow.slice(sentLen);
+        sentLen = cleanNow.length;
+        post({ type: 'chunk', text: delta, requestId: reqId });
+      }
+      if (wantBalanced && isJsonBalanced(cleanNow)) {
         finishedEarly = true;
         post({ type: 'done', text: trimStops(stripThinking(raw, true)), requestId: reqId });
         stopNow();
@@ -340,30 +560,63 @@ async function generate(request) {
     },
   });
 
+  const genOpts = {
+    max_new_tokens: maxTokens,
+    do_sample: doSample,
+    repetition_penalty: repetitionPenalty,
+    streamer,
+  };
+  if (doSample) genOpts.temperature = Math.min(1.2, Math.max(0.1, temperature));
+  await model(promptText, genOpts);
+  if (finishedEarly) return;
+  if (aborted) {
+    post({ type: 'done', text: trimStops(stripThinking(raw, true)), stopped: true, requestId: reqId });
+    return;
+  }
+  post({ type: 'done', text: trimStops(stripThinking(raw, true)), requestId: reqId });
+}
+
+async function generate(request) {
+  const reqId = request && request.requestId ? String(request.requestId) : '';
+  aborted = false;
+  downloadCancelled = false;
+  let loaded;
   try {
-    const genOpts = {
-      max_new_tokens: maxTokens,
-      do_sample: doSample,
-      repetition_penalty: repetitionPenalty,
-      streamer,
-    };
-    if (doSample) genOpts.temperature = Math.min(1.2, Math.max(0.1, temperature));
-    await model(promptText, genOpts);
-    if (finishedEarly) return;
-    if (aborted) {
-      post({ type: 'done', text: trimStops(stripThinking(raw, true)), stopped: true, requestId: reqId });
+    loaded = await ensureModel(request);
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 'stopped') {
+      post({ type: 'done', text: '', stopped: true, requestId: reqId });
       return;
     }
-    post({ type: 'done', text: trimStops(stripThinking(raw, true)), requestId: reqId });
+    post({
+      type: 'error',
+      code: code || 'load',
+      message: String((err && err.message) || 'The local AI could not load.'),
+      requestId: reqId,
+    });
+    return;
+  }
+  if (aborted) {
+    post({ type: 'done', text: '', stopped: true, requestId: reqId });
+    return;
+  }
+
+  post({ type: 'status', status: 'thinking', stage: 'Thinking…', device: activeDevice, requestId: reqId });
+  try {
+    if (loaded.backend === 'webllm') {
+      await generateWithWebLlm(loaded.engine, request, reqId);
+    } else {
+      await generateWithOnnx(loaded.model, loaded.lib, request, reqId);
+    }
   } catch (err) {
-    if (finishedEarly) return;
     if (aborted) {
-      post({ type: 'done', text: trimStops(stripThinking(raw, true)), stopped: true, requestId: reqId });
+      post({ type: 'done', text: '', stopped: true, requestId: reqId });
       return;
     }
     const message = String((err && err.message) || err || 'The local AI did not finish.');
     let code = 'generate';
-    if (/memory|out of memory|allocat|abort/i.test(message)) code = 'oom';
+    if (/memory|out of memory|allocat|abort|buffer/i.test(message)) code = 'oom';
     post({ type: 'error', code, message, requestId: reqId });
   }
 }
@@ -371,12 +624,7 @@ async function generate(request) {
 async function unload() {
   aborted = true;
   downloadCancelled = true;
-  if (generator) {
-    try { if (typeof generator.dispose === 'function') await generator.dispose(); } catch (err) { /* ignore */ }
-  }
-  generator = null;
-  loadedModelId = '';
-  activeDevice = '';
+  await disposeActiveEngines();
   fileProgress.clear();
   post({ type: 'status', status: 'idle', stage: 'Memory freed. Cached files stay on this device.' });
 }
@@ -387,8 +635,11 @@ self.onmessage = async (event) => {
   if (data.type === 'stop' || data.type === 'cancel_download') {
     aborted = true;
     if (data.type === 'cancel_download') downloadCancelled = true;
-    if (generator && generator.model && typeof generator.model.interrupt === 'function') {
-      try { generator.model.interrupt(); } catch (err) { /* ignore */ }
+    if (loadedBackend === 'webllm' && mlcEngine && typeof mlcEngine.interruptGenerate === 'function') {
+      try { mlcEngine.interruptGenerate(); } catch (e) { /* ignore */ }
+    }
+    if (onnxGenerator && onnxGenerator.model && typeof onnxGenerator.model.interrupt === 'function') {
+      try { onnxGenerator.model.interrupt(); } catch (e) { /* ignore */ }
     }
     if (data.type === 'cancel_download') {
       post({ type: 'status', status: 'idle', stage: 'Download cancelled.' });
@@ -400,7 +651,7 @@ self.onmessage = async (event) => {
     aborted = false;
     downloadCancelled = false;
     try {
-      await ensureModel(data.modelId, data.preferDevice);
+      await ensureModel(data);
     } catch (err) {
       if (err && err.code !== 'stopped') {
         post({ type: 'error', code: err.code || 'load', message: String(err.message || err) });

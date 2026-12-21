@@ -1,8 +1,8 @@
 {
-  "name": "quickdoc-tools",
+  "name": "quiktools",
   "version": "1.0.0",
   "private": true,
-  "description": "QuickDoc tools — document studio with guest sessions, passkey accounts and a VPS-backed workspace API.",
+  "description": "QuikTools (thequiktools.com) — browser-native documents, bulk CSVs, writing tools, image/PDF utilities, and Local AI.",
   "engines": {
     "node": ">=20"
   },

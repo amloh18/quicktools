@@ -89,6 +89,8 @@
 .qd-mask-line {
   display: block;
   overflow: hidden;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.08em;
 }
 
 .qd-mask-line > span {
@@ -149,16 +151,13 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  min-width: 30px;
+  min-height: 24px;
   border: 0;
   background: transparent;
-  padding: 3px 0;
+  padding: 6px 2px;
   color: rgba(245, 244, 237, 0.46);
   font: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 

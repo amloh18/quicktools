@@ -4,8 +4,8 @@
 'use strict';
 
 const APP = {
-  name: 'QuickDoc tools',
-  shortName: 'QuickDoc',
+  name: 'QuikTools',
+  shortName: 'QuikTools',
   version: 2,
   storage: 'quickdoc-workspace-v1',
   legacyStorage: 'ream-workspace-v2',
@@ -700,6 +700,6 @@ function docMeta(ws, doc) {
     author: (doc.meta && doc.meta.author) || ws.brand.name,
     subject: (doc.meta && doc.meta.subject) || `${t.label}${doc.refNo ? ' · ' + doc.refNo : ''}`,
     keywords: (doc.meta && doc.meta.keywords) || [t.label, emp && emp.name, emp && emp.code, doc.period && monthLabel(doc.period), ws.brand.name].filter(Boolean).join(', '),
-    creator: 'QuickDoc tools',
+    creator: 'QuikTools',
   };
 }

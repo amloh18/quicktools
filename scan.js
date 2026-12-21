@@ -955,10 +955,10 @@ const ScanView = (() => {
     const brand = (window.__reamBrand || {});
     return {
       description: `Scanned document${brand.name ? ' — ' + brand.name : ''}`,
-      artist: brand.name || 'QuickDoc',
-      make: 'QuickDoc tools',
+      artist: brand.name || 'QuikTools',
+      make: 'QuikTools',
       model: 'Scanner',
-      software: 'QuickDoc tools v' + (window.__reamVersion || 2),
+      software: 'QuikTools v' + (window.__reamVersion || 2),
       dateTime: formatExifDate(new Date()),
     };
   }

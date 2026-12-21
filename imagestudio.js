@@ -102,7 +102,7 @@ const ImageStudioUI = (function () {
       view: { zoom: 1, panX: 0, panY: 0, fit: true },
       space: false, busy: false,
       stitch: { dir: 'horizontal', dirChosen: false, auto: null, format: 'png', quality: 0.92 },
-      bg: { tolerance: 34, feather: 1, edge: true, color: '#ffffff', auto: true, pick: false, trim: false },
+      bg: { mode: 'ai', aiQuality: 'isnet_fp16', aiBias: 0, defringe: true, backdrop: 'transparent', backdropColor: '#ffffff', tolerance: 34, feather: 1, edge: true, color: '#ffffff', auto: true, pick: false, trim: false, aiBusy: false, aiStage: '', aiPct: 0, aiError: '' },
       crop: { ratio: 'free' },
       resize: { preset: 'custom', unit: 'px', width: 0, height: 0, percent: 100, lock: true, dpi: 300, format: 'jpg', quality: 0.92 },
       compress: { target: 200, unit: 'KB', format: 'jpg', busy: false, result: null, key: '', error: '' },
@@ -257,6 +257,10 @@ const ImageStudioUI = (function () {
     } finally {
       S.busy = false;
       render();
+      if (S.tool === 'bg' && S.bg.mode === 'ai') {
+        const it = activeImage();
+        if (it && !it._aiMask && !it._aiAttempted) setTimeout(() => runAiBgRemoval(it), 30);
+      }
     }
   }
 
@@ -485,9 +489,189 @@ const ImageStudioUI = (function () {
     return lim;
   }
 
-  /* ---------------- background remover ---------------- */
+  /* ---------------- background remover (Open-Source AI + Color Matte) ---------------- */
+  let imglyPromise = null;
+  let transformersRmbgPromise = null;
+  const IMGLY_URLS = [
+    'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm',
+    'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.6.0/+esm',
+  ];
+  const TF_URL_BG = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/dist/transformers.min.js';
+
+  async function loadImgly() {
+    if (!imglyPromise) {
+      imglyPromise = (async () => {
+        let last = null;
+        for (const u of IMGLY_URLS) {
+          try {
+            const mod = await import(u);
+            const fn = mod.removeBackground || mod.default;
+            if (typeof fn === 'function') return fn;
+          } catch (err) { last = err; }
+        }
+        imglyPromise = null;
+        throw last || new Error('Could not load @imgly/background-removal');
+      })();
+    }
+    return imglyPromise;
+  }
+
+  async function loadRmbgPipeline() {
+    if (!transformersRmbgPromise) {
+      transformersRmbgPromise = (async () => {
+        const tf = await import(TF_URL_BG);
+        if (tf.env) { tf.env.allowLocalModels = false; tf.env.useBrowserCache = true; }
+        return tf.pipeline('image-segmentation', 'briaai/RMBG-1.4');
+      })().catch((err) => { transformersRmbgPromise = null; throw err; });
+    }
+    return transformersRmbgPromise;
+  }
+
+  async function decodeMaskBlobToAlpha(blob, w, h) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+      const px = ctx.getImageData(0, 0, w, h).data;
+      const alpha = new Uint8ClampedArray(w * h);
+      for (let i = 0; i < w * h; i++) alpha[i] = px[i * 4];
+      return { w, h, alpha };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function runAiBgRemoval(it, opts) {
+    if (!it || S.bg.aiBusy) return;
+    const force = Boolean(opts && opts.force);
+    if (!force && it._aiMask && it._aiMask.quality === S.bg.aiQuality) return;
+    it._aiAttempted = S.bg.aiQuality;
+    S.bg.aiBusy = true;
+    S.bg.aiError = '';
+    S.bg.aiStage = 'Loading open-source AI cutout model…';
+    S.bg.aiPct = 4;
+    if (S.tool === 'bg') render();
+
+    const lim = limitDims(it.w, it.h, 2000);
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = lim.w; srcCanvas.height = lim.h;
+    srcCanvas.getContext('2d').drawImage(it.img, 0, 0, lim.w, lim.h);
+
+    try {
+      const srcBlob = await canvasBlob(srcCanvas, 'png', 1);
+      if (!srcBlob) throw new Error('Could not read source photo.');
+
+      let mask = null;
+      try {
+        const removeBackground = await loadImgly();
+        const maskBlob = await removeBackground(srcBlob, {
+          model: S.bg.aiQuality === 'isnet_quint8' ? 'isnet_quint8' : 'isnet_fp16',
+          proxyToWorker: true,
+          output: { format: 'image/png', quality: 1, type: 'mask' },
+          progress: (key, current, total) => {
+            if (total > 0) {
+              const pct = Math.min(98, Math.max(5, Math.round((current / total) * 100)));
+              const label = /fetch/i.test(String(key || '')) ? 'Downloading AI model (cached after 1st use)…' : 'Refining subject cutout…';
+              S.bg.aiStage = label;
+              S.bg.aiPct = pct;
+              const barEl = $('[data-bg-ai-bar]');
+              const lblEl = $('[data-bg-ai-stage]');
+              if (barEl) barEl.style.width = pct + '%';
+              if (lblEl) lblEl.textContent = `${label} ${pct}%`;
+            }
+          },
+        });
+        mask = await decodeMaskBlobToAlpha(maskBlob, lim.w, lim.h);
+      } catch (imglyErr) {
+        // Fallback to briaai/RMBG-1.4 via Transformers.js
+        S.bg.aiStage = 'Switching to RMBG-1.4 subject cutout…';
+        S.bg.aiPct = 35;
+        const segmentator = await loadRmbgPipeline();
+        const dataUrl = srcCanvas.toDataURL('image/png');
+        const result = await segmentator(dataUrl);
+        const segMask = Array.isArray(result) ? (result[0] && result[0].mask) : (result && result.mask);
+        if (!segMask || !segMask.data) throw imglyErr;
+        const mW = segMask.width, mH = segMask.height;
+        const mc = document.createElement('canvas'); mc.width = mW; mc.height = mH;
+        const mCtx = mc.getContext('2d');
+        const imgData = mCtx.createImageData(mW, mH);
+        const channels = segMask.channels || 1;
+        for (let i = 0; i < mW * mH; i++) {
+          const v = segMask.data[i * channels];
+          imgData.data[i * 4] = v; imgData.data[i * 4 + 1] = v; imgData.data[i * 4 + 2] = v; imgData.data[i * 4 + 3] = 255;
+        }
+        mCtx.putImageData(imgData, 0, 0);
+        const sc = document.createElement('canvas'); sc.width = lim.w; sc.height = lim.h;
+        const sCtx = sc.getContext('2d', { willReadFrequently: true });
+        sCtx.imageSmoothingEnabled = true; sCtx.imageSmoothingQuality = 'high';
+        sCtx.drawImage(mc, 0, 0, lim.w, lim.h);
+        const scaled = sCtx.getImageData(0, 0, lim.w, lim.h).data;
+        const alpha = new Uint8ClampedArray(lim.w * lim.h);
+        for (let i = 0; i < lim.w * lim.h; i++) alpha[i] = scaled[i * 4];
+        mask = { w: lim.w, h: lim.h, alpha };
+      }
+
+      mask.quality = S.bg.aiQuality;
+      it._aiMask = mask;
+      it._bgCache = null;
+      S.bg.aiStage = 'AI cutout ready';
+      S.bg.aiPct = 100;
+    } catch (err) {
+      S.bg.aiError = 'AI model unavailable offline yet — using Solid Color cutout mode.';
+      S.bg.mode = 'color';
+    } finally {
+      S.bg.aiBusy = false;
+      if (S.tool === 'bg') render();
+      else paintSoon();
+    }
+  }
+
+  /* Pulls true interior foreground colour onto semi-transparent edge pixels to remove background colour spill/halo */
+  function defringeForeground(d, alpha, W, H) {
+    const copy = new Uint8ClampedArray(d);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const p = y * W + x;
+        const a = alpha[p];
+        if (a < 10 || a > 235) continue;
+        let rSum = 0, gSum = 0, bSum = 0, wSum = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const yy = y + dy; if (yy < 0 || yy >= H) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = x + dx; if (xx < 0 || xx >= W) continue;
+            const np = yy * W + xx;
+            const na = alpha[np];
+            if (na < 236) continue;
+            const wt = na * (1 / (1 + dx * dx + dy * dy));
+            const ni = np * 4;
+            rSum += copy[ni] * wt;
+            gSum += copy[ni + 1] * wt;
+            bSum += copy[ni + 2] * wt;
+            wSum += wt;
+          }
+        }
+        if (wSum > 0) {
+          const i = p * 4;
+          const mix = Math.min(0.85, (240 - a) / 220);
+          d[i] = Math.round(copy[i] * (1 - mix) + (rSum / wSum) * mix);
+          d[i + 1] = Math.round(copy[i + 1] * (1 - mix) + (gSum / wSum) * mix);
+          d[i + 2] = Math.round(copy[i + 2] * (1 - mix) + (bSum / wSum) * mix);
+        }
+      }
+    }
+  }
+
   function bgKey(it) {
-    return [it.id, it.w, it.h, it.bgColor || 'auto', S.bg.tolerance, S.bg.feather, S.bg.edge ? 1 : 0, S.bg.trim ? 1 : 0].join('|');
+    return [
+      it.id, it.w, it.h, S.bg.mode, S.bg.aiQuality, S.bg.aiBias, S.bg.defringe ? 1 : 0,
+      S.bg.backdrop, S.bg.backdropColor, it._aiMask ? it._aiMask.quality : 'none',
+      it.bgColor || 'auto', S.bg.tolerance, S.bg.feather, S.bg.edge ? 1 : 0, S.bg.trim ? 1 : 0,
+    ].join('|');
   }
   function detectBgColor(it) {
     const s = sampleOf(it);
@@ -499,16 +683,12 @@ const ImageStudioUI = (function () {
     for (let k = 0; k < 5; k++) {
       push(k, 0); push(s.w - 1 - k, 0); push(k, s.h - 1); push(s.w - 1 - k, s.h - 1);
     }
-    // corners + a few border points: pick the median again for stability
     const med = [0, 1, 2].map((c) => pts.map((p) => p[c]).sort((a, b) => a - b)[Math.floor(pts.length / 2)]);
-    const hex = '#' + med.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
-    return hex;
+    return '#' + med.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
   }
   function processedBg(it) {
     const key = bgKey(it);
     if (it._bgCache && it._bgCache.key === key) return it._bgCache;
-    const colorHex = S.bg.color || '#ffffff';
-    const bg = hexRgb(colorHex);
     const lim = limitDims(it.w, it.h, 2600);
     const W = lim.w, H = lim.h;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -516,50 +696,77 @@ const ImageStudioUI = (function () {
     ctx.drawImage(it.img, 0, 0, W, H);
     const img = ctx.getImageData(0, 0, W, H);
     const d = img.data;
-    const thr = Math.max(0, Number(S.bg.tolerance) || 0) * 2.55;
-    const dist = (i) => {
-      const dr = d[i] - bg.r, dg = d[i + 1] - bg.g, db = d[i + 2] - bg.b;
-      return Math.sqrt(dr * dr + dg * dg + db * db) / 1.732;
-    };
-    const removed = new Uint8Array(W * H);
-    if (S.bg.edge) {
-      const queue = new Int32Array(W * H);
-      let qh = 0, qt = 0;
-      const consider = (p) => {
-        if (removed[p]) return;
-        if (dist(p * 4) <= thr) { removed[p] = 1; queue[qt++] = p; }
-      };
-      for (let x = 0; x < W; x++) { consider(x); consider((H - 1) * W + x); }
-      for (let y = 1; y < H - 1; y++) { consider(y * W); consider(y * W + W - 1); }
-      while (qh < qt) {
-        const p = queue[qh++];
-        const x = p % W, y = (p / W) | 0;
-        if (x > 0) consider(p - 1);
-        if (x < W - 1) consider(p + 1);
-        if (y > 0) consider(p - W);
-        if (y < H - 1) consider(p + W);
+    const alpha = new Float32Array(W * H);
+
+    if (S.bg.mode === 'ai' && it._aiMask && it._aiMask.alpha) {
+      const mask = it._aiMask;
+      const mc = document.createElement('canvas'); mc.width = mask.w; mc.height = mask.h;
+      const mCtx = mc.getContext('2d');
+      const mImg = mCtx.createImageData(mask.w, mask.h);
+      for (let i = 0; i < mask.w * mask.h; i++) {
+        const a = mask.alpha[i];
+        mImg.data[i * 4] = a; mImg.data[i * 4 + 1] = a; mImg.data[i * 4 + 2] = a; mImg.data[i * 4 + 3] = 255;
+      }
+      mCtx.putImageData(mImg, 0, 0);
+      const sc = document.createElement('canvas'); sc.width = W; sc.height = H;
+      const sCtx = sc.getContext('2d', { willReadFrequently: true });
+      sCtx.imageSmoothingEnabled = true; sCtx.imageSmoothingQuality = 'high';
+      sCtx.drawImage(mc, 0, 0, W, H);
+      const sd = sCtx.getImageData(0, 0, W, H).data;
+      const bias = Number(S.bg.aiBias) || 0;
+      for (let p = 0; p < W * H; p++) {
+        const rawA = sd[p * 4];
+        const shifted = ((rawA - 128) * 1.12) + 128 + (bias * 2.4);
+        alpha[p] = Math.max(0, Math.min(255, shifted));
       }
     } else {
-      for (let p = 0; p < W * H; p++) if (dist(p * 4) <= thr) removed[p] = 1;
-    }
-    // alpha mask with soft edge for boundary pixels that still carry background colour
-    const alpha = new Float32Array(W * H);
-    for (let p = 0; p < W * H; p++) alpha[p] = removed[p] ? 0 : 255;
-    if (S.bg.edge) {
-      const band = Math.max(4, thr * 0.45);
-      for (let y = 1; y < H - 1; y++) {
-        for (let x = 1; x < W - 1; x++) {
-          const p = y * W + x;
-          if (removed[p]) continue;
-          let near = removed[p - 1] || removed[p + 1] || removed[p - W] || removed[p + W]
-            || removed[p - W - 1] || removed[p - W + 1] || removed[p + W - 1] || removed[p + W + 1];
-          if (!near) continue;
-          const dd = dist(p * 4);
-          const a = Math.max(0, Math.min(1, (dd - thr) / Math.max(1, band)));
-          alpha[p] = 255 * a;
+      const colorHex = S.bg.color || '#ffffff';
+      const bg = hexRgb(colorHex);
+      const thr = Math.max(0, Number(S.bg.tolerance) || 0) * 2.35;
+      // Perceptual luminance-weighted color distance preserves low-saturation subject details
+      const dist = (i) => {
+        const dr = d[i] - bg.r, dg = d[i + 1] - bg.g, db = d[i + 2] - bg.b;
+        const rMean = (d[i] + bg.r) * 0.5;
+        return Math.sqrt(((2 + rMean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rMean) / 256) * db * db) / 9);
+      };
+      const removed = new Uint8Array(W * H);
+      if (S.bg.edge) {
+        const queue = new Int32Array(W * H);
+        let qh = 0, qt = 0;
+        const consider = (p) => {
+          if (removed[p]) return;
+          if (dist(p * 4) <= thr) { removed[p] = 1; queue[qt++] = p; }
+        };
+        for (let x = 0; x < W; x++) { consider(x); consider((H - 1) * W + x); }
+        for (let y = 1; y < H - 1; y++) { consider(y * W); consider(y * W + W - 1); }
+        while (qh < qt) {
+          const p = queue[qh++];
+          const x = p % W, y = (p / W) | 0;
+          if (x > 0) consider(p - 1);
+          if (x < W - 1) consider(p + 1);
+          if (y > 0) consider(p - W);
+          if (y < H - 1) consider(p + W);
+        }
+      } else {
+        for (let p = 0; p < W * H; p++) if (dist(p * 4) <= thr) removed[p] = 1;
+      }
+      for (let p = 0; p < W * H; p++) alpha[p] = removed[p] ? 0 : 255;
+      if (S.bg.edge) {
+        const band = Math.max(5, thr * 0.48);
+        for (let y = 1; y < H - 1; y++) {
+          for (let x = 1; x < W - 1; x++) {
+            const p = y * W + x;
+            if (removed[p]) continue;
+            const near = removed[p - 1] || removed[p + 1] || removed[p - W] || removed[p + W]
+              || removed[p - W - 1] || removed[p - W + 1] || removed[p + W - 1] || removed[p + W + 1];
+            if (!near) continue;
+            const dd = dist(p * 4);
+            alpha[p] = 255 * Math.max(0, Math.min(1, (dd - thr) / Math.max(1, band)));
+          }
         }
       }
     }
+
     const radius = Math.max(0, Math.min(3, Math.round(Number(S.bg.feather) || 0)));
     if (radius > 0) {
       const tmp = new Float32Array(alpha);
@@ -582,10 +789,24 @@ const ImageStudioUI = (function () {
       }
       alpha.set(tmp);
     }
+
+    if (S.bg.defringe) defringeForeground(d, alpha, W, H);
+
     let minX = W, minY = H, maxX = -1, maxY = -1;
+    const solidFill = S.bg.backdrop === 'solid' ? hexRgb(S.bg.backdropColor || '#ffffff') : null;
     for (let p = 0; p < W * H; p++) {
-      d[p * 4 + 3] = Math.round(alpha[p]);
-      if (alpha[p] > 8) {
+      const a = Math.round(alpha[p]);
+      if (solidFill) {
+        const t = a / 255;
+        const i = p * 4;
+        d[i] = Math.round(d[i] * t + solidFill.r * (1 - t));
+        d[i + 1] = Math.round(d[i + 1] * t + solidFill.g * (1 - t));
+        d[i + 2] = Math.round(d[i + 2] * t + solidFill.b * (1 - t));
+        d[i + 3] = 255;
+      } else {
+        d[p * 4 + 3] = a;
+      }
+      if (a > 8) {
         const x = p % W, y = (p / W) | 0;
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
@@ -1302,20 +1523,50 @@ const ImageStudioUI = (function () {
         ${formatRow('stitch', st)}`;
     }
     if (t === 'bg') {
-      if (!it) return `<p class="ig-opt-note">Add a photo. The tool samples the background, removes connected pixels, and keeps soft edges.</p>`;
-      return `<div class="ig-opt-note">Click the photo to pick a background colour. Edge-connected removal follows the subject outline. Export keeps alpha transparency.</div>
-        <div class="ig-row">
-          ${field('Background colour', `<span class="ig-color-wrap"><input type="color" data-ig-color="bg-color" value="${esc(S.bg.color || '#ffffff')}" /><button class="btn mini ${S.bg.pick ? 'primary' : ''}" type="button" data-ig-action="bg-pick">${S.bg.pick ? 'Click photo…' : 'Pick'}</button></span>`)}
+      if (!it) return `<p class="ig-opt-note">Add a photo. Uses open-source AI cutout (@imgly ISNet + RMBG-1.4 fallback) in this browser to preserve fine edges &amp; hair.</p>`;
+      const isAi = S.bg.mode === 'ai';
+      return `<div class="ig-seg" role="tablist" aria-label="Background removal mode">
+          <button type="button" class="${isAi ? 'on' : ''}" data-ig-action="bg-mode" data-mode="ai">${ic('sparkle')} AI Subject</button>
+          <button type="button" class="${!isAi ? 'on' : ''}" data-ig-action="bg-mode" data-mode="color">Solid Color</button>
         </div>
-        <div class="ig-row">
-          <button class="btn mini" type="button" data-ig-action="bg-auto">${ic('sparkle')} Auto corners</button>
-          <button class="btn mini ghost" type="button" data-ig-action="bg-reset">Reset</button>
-        </div>
-        ${rangeRow('Tolerance', 'bg-tolerance', 1, 100, 1, S.bg.tolerance, S.bg.tolerance)}
-        ${rangeRow('Edge softness', 'bg-feather', 0, 3, 1, S.bg.feather, S.bg.feather + ' px')}
-        <label class="check ig-check"><input type="checkbox" data-ig-check="bg-edge" ${S.bg.edge ? 'checked' : ''} /> <span>Only remove colours connected to the border</span></label>
+        ${isAi ? `
+          <div class="ig-opt-note">Runs open-source neural matting privately in your browser (WebGPU/WASM worker) with foreground colour decontamination.</div>
+          ${S.bg.aiBusy ? `<div class="ig-ai-prog">
+            <span data-bg-ai-stage>${esc(S.bg.aiStage || 'Processing cutout…')} ${Number(S.bg.aiPct || 0)}%</span>
+            <div class="ig-ai-bar"><i data-bg-ai-bar style="width:${Math.max(4, Number(S.bg.aiPct || 0))}%"></i></div>
+          </div>` : ''}
+          ${S.bg.aiError ? `<p class="ig-info">${esc(S.bg.aiError)}</p>` : ''}
+          ${field('AI Model precision', `<select data-ig-select="bg-ai-quality">
+            <option value="isnet_fp16" ${S.bg.aiQuality === 'isnet_fp16' ? 'selected' : ''}>High detail (ISNet FP16)</option>
+            <option value="isnet_quint8" ${S.bg.aiQuality === 'isnet_quint8' ? 'selected' : ''}>Fast &amp; compact (ISNet Quantized)</option>
+          </select>`)}
+          <div class="ig-row">
+            <button class="btn mini primary" type="button" data-ig-action="bg-ai-run" ${S.bg.aiBusy ? 'disabled' : ''}>${ic('sparkle')} ${it._aiMask ? 'Re-run AI cutout' : 'Remove background (AI)'}</button>
+            <button class="btn mini ghost" type="button" data-ig-action="bg-reset">Reset</button>
+          </div>
+          ${rangeRow('Subject preservation', 'bg-ai-bias', -30, 30, 1, S.bg.aiBias, (S.bg.aiBias > 0 ? '+' : '') + S.bg.aiBias)}
+          ${rangeRow('Edge softness', 'bg-feather', 0, 3, 1, S.bg.feather, S.bg.feather + ' px')}
+          <label class="check ig-check"><input type="checkbox" data-ig-check="bg-defringe" ${S.bg.defringe ? 'checked' : ''} /> <span>De-halo / remove edge colour spill</span></label>
+        ` : `
+          <div class="ig-opt-note">Click the photo to pick a background colour. Perceptual border flood-fill preserves low-contrast subject edges.</div>
+          <div class="ig-row">
+            ${field('Background colour', `<span class="ig-color-wrap"><input type="color" data-ig-color="bg-color" value="${esc(S.bg.color || '#ffffff')}" /><button class="btn mini ${S.bg.pick ? 'primary' : ''}" type="button" data-ig-action="bg-pick">${S.bg.pick ? 'Click photo…' : 'Pick'}</button></span>`)}
+          </div>
+          <div class="ig-row">
+            <button class="btn mini" type="button" data-ig-action="bg-auto">${ic('sparkle')} Auto corners</button>
+            <button class="btn mini ghost" type="button" data-ig-action="bg-reset">Reset</button>
+          </div>
+          ${rangeRow('Tolerance', 'bg-tolerance', 1, 100, 1, S.bg.tolerance, S.bg.tolerance)}
+          ${rangeRow('Edge softness', 'bg-feather', 0, 3, 1, S.bg.feather, S.bg.feather + ' px')}
+          <label class="check ig-check"><input type="checkbox" data-ig-check="bg-edge" ${S.bg.edge ? 'checked' : ''} /> <span>Only remove colours connected to the border</span></label>
+        `}
+        ${field('Backdrop', `<select data-ig-select="bg-backdrop">
+          <option value="transparent" ${S.bg.backdrop === 'transparent' ? 'selected' : ''}>Transparent (PNG)</option>
+          <option value="solid" ${S.bg.backdrop === 'solid' ? 'selected' : ''}>Solid colour fill</option>
+        </select>`)}
+        ${S.bg.backdrop === 'solid' ? field('Backdrop colour', `<input type="color" data-ig-color="bg-backdrop-color" value="${esc(S.bg.backdropColor || '#ffffff')}" />`) : ''}
         <label class="check ig-check"><input type="checkbox" data-ig-check="bg-trim" ${S.bg.trim ? 'checked' : ''} /> <span>Trim transparent edges</span></label>
-        <p class="ig-opt-foot">${ic('shield')} The photo stays local. PNG export keeps transparency.</p>`;
+        <p class="ig-opt-foot">${ic('shield')} Stays 100% local in this browser. ${S.bg.backdrop === 'solid' ? 'Exports solid-filled PNG.' : 'Exports transparent PNG.'}</p>`;
     }
     if (t === 'crop') {
       if (!it) return `<p class="ig-opt-note">Add photos. Each photo in the strip keeps its own crop box.</p>`;
@@ -1632,7 +1883,13 @@ const ImageStudioUI = (function () {
       if (!S.railOpen && window.innerWidth > 760) S.railOpen = true;
       if (id === 'crop') { initCrops(); S.crop.ratio = 'free'; }
       if (id === 'stitch') { S.stitch.auto = null; S.stitch.dirChosen = false; prepareStitch(); }
-      if (id === 'bg') { const it = activeImage(); if (it) it._bgCache = null; }
+      if (id === 'bg') {
+        const it = activeImage();
+        if (it) {
+          it._bgCache = null;
+          if (S.bg.mode === 'ai' && !it._aiMask && !it._aiAttempted) setTimeout(() => runAiBgRemoval(it), 30);
+        }
+      }
       if (id === 'resize') {
         const it = activeImage();
         if (it) { const r = S.resize; if (!r.width) { r.width = it.w; r.height = it.h; } }
@@ -1655,7 +1912,13 @@ const ImageStudioUI = (function () {
       }
     }
     if (S.tool === 'compress') { S.compress.result = null; S.compress.key = ''; }
-    if (S.tool === 'bg') { const it = activeImage(); if (it) { if (it.bgColor) { S.bg.color = it.bgColor; S.bg.auto = false; } else { S.bg.auto = true; } } }
+    if (S.tool === 'bg') {
+      const it = activeImage();
+      if (it) {
+        if (it.bgColor) { S.bg.color = it.bgColor; S.bg.auto = false; } else { S.bg.auto = true; }
+        if (S.bg.mode === 'ai' && !it._aiMask && !it._aiAttempted) setTimeout(() => runAiBgRemoval(it), 30);
+      }
+    }
     render();
   }
   function removeImage(index) {
@@ -2128,12 +2391,27 @@ const ImageStudioUI = (function () {
       it.y = Math.round((it.y || 0) + Number(btn.dataset.dy || 0));
       render(); return;
     }
+    if (act === 'bg-mode') {
+      S.bg.mode = btn.dataset.mode === 'color' ? 'color' : 'ai';
+      const it = activeImage();
+      if (it) {
+        it._bgCache = null;
+        if (S.bg.mode === 'ai' && !it._aiMask) runAiBgRemoval(it);
+      }
+      render(); return;
+    }
+    if (act === 'bg-ai-run') { const it = activeImage(); if (it) runAiBgRemoval(it, { force: true }); return; }
     if (act === 'bg-pick') { S.bg.pick = !S.bg.pick; render(); return; }
     if (act === 'bg-auto') {
       const it = activeImage(); if (!it) return;
       S.bg.auto = true; S.bg.pick = false; it.bgColor = null; it._bgCache = null; render(); return;
     }
-    if (act === 'bg-reset') { S.bg = defaultState().bg; const it = activeImage(); if (it) { it._bgCache = null; it.bgColor = null; } render(); return; }
+    if (act === 'bg-reset') {
+      S.bg = defaultState().bg;
+      const it = activeImage();
+      if (it) { it._bgCache = null; it.bgColor = null; it._aiMask = null; it._aiAttempted = ''; }
+      render(); return;
+    }
     if (act === 'crop-ratio') {
       S.crop.ratio = btn.dataset.ratio || 'free';
       const it = activeImage(); if (it && ratioVal(S.crop.ratio)) applyRatioToImage(it, S.crop.ratio);
@@ -2178,6 +2456,7 @@ const ImageStudioUI = (function () {
       const span = t.closest('.ig-range-row') && t.closest('.ig-range-row').querySelector('[data-out]');
       const setOut = (txt) => { if (span) span.textContent = txt; };
       if (key === 'bg-tolerance') { S.bg.tolerance = val; setOut(String(val)); const it = activeImage(); if (it) it._bgCache = null; paint(); }
+      else if (key === 'bg-ai-bias') { S.bg.aiBias = val; setOut((val > 0 ? '+' : '') + val); const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'bg-feather') { S.bg.feather = val; setOut(val + ' px'); const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'pad-blur') { S.pad.blur = val; setOut(val + ' px'); paint(); }
       else if (key === 'passport-gap') { S.passport.gap = val; setOut(val + ' px'); paint(); }
@@ -2297,11 +2576,19 @@ const ImageStudioUI = (function () {
       else if (key === 'watermark-quality') S.watermark.quality = Number(val);
       else if (key === 'metadata-format') S.metadata.format = val;
       else if (key === 'metadata-quality') S.metadata.quality = Number(val);
+      else if (key === 'bg-ai-quality') {
+        S.bg.aiQuality = val === 'isnet_quint8' ? 'isnet_quint8' : 'isnet_fp16';
+        const it = activeImage();
+        if (it && S.bg.mode === 'ai') runAiBgRemoval(it, { force: true });
+        return;
+      }
+      else if (key === 'bg-backdrop') { S.bg.backdrop = val === 'solid' ? 'solid' : 'transparent'; const it = activeImage(); if (it) it._bgCache = null; render(); return; }
       return;
     }
     if (t.matches('[data-ig-color]')) {
       const key = t.dataset.igColor, val = t.value || '#ffffff';
       if (key === 'bg-color') { S.bg.color = val; S.bg.auto = false; S.bg.pick = false; const it = activeImage(); if (it) { it.bgColor = val; it._bgCache = null; } const swatch = t.closest('.ig-color-wrap')?.querySelector('.ig-color-swatch'); if (swatch) swatch.style.background = val; paint(); }
+      else if (key === 'bg-backdrop-color') { S.bg.backdropColor = val; const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'pad-color') { S.pad.color = val; paint(); }
       else if (key === 'passport-bg') { S.passport.bg = val; paint(); }
       else if (key === 'collage-bg') { S.collage.bg = val; paint(); }
@@ -2314,6 +2601,7 @@ const ImageStudioUI = (function () {
     if (t.matches('[data-ig-check]')) {
       const key = t.dataset.igCheck, on = !!t.checked;
       if (key === 'bg-edge') { S.bg.edge = on; const it = activeImage(); if (it) it._bgCache = null; paint(); }
+      else if (key === 'bg-defringe') { S.bg.defringe = on; const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'bg-trim') { S.bg.trim = on; const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'resize-lock') { S.resize.lock = on; render(); }
       else if (key === 'passport-guides') { S.passport.guides = on; paint(); }
@@ -2541,7 +2829,13 @@ const ImageStudioUI = (function () {
     if (route.sub && !TOOLS[route.sub]) { location.replace('#/imagestudio/stitch'); return; }
     if (!route.sub) { location.replace('#/imagestudio/stitch'); return; }
     if (toolId === 'stitch' && S.images.length >= 2 && !S.stitch.auto) prepareStitch();
-    if (toolId === 'bg') { const it = activeImage(); if (it) { if (it.bgColor) { S.bg.color = it.bgColor; S.bg.auto = false; } else S.bg.auto = true; } }
+    if (toolId === 'bg') {
+      const it = activeImage();
+      if (it) {
+        if (it.bgColor) { S.bg.color = it.bgColor; S.bg.auto = false; } else S.bg.auto = true;
+        if (S.bg.mode === 'ai' && !it._aiMask && !it._aiAttempted) setTimeout(() => runAiBgRemoval(it), 30);
+      }
+    }
     if (toolId === 'crop') initCrops();
     document.body.dataset.view = 'imagestudio';
     render();

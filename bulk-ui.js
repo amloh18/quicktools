@@ -3,8 +3,8 @@
     ? escapeHtml(s)
     : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 
-  const pipHero = (say) => (typeof window.mascotSvg === 'function' ? window.mascotSvg('', say || '') : '<span class="bulk-pip-fallback">Pip</span>');
-  const pipMini = () => (typeof window.mascotSvg === 'function' ? window.mascotSvg('bulk-pip-mini', '') : '<span class="bulk-pip-fallback">Pip</span>');
+  const pipHero = (say) => (typeof window.mascotSvg === 'function' ? window.mascotSvg('', say || '') : '<span class="bulk-pip-fallback">Quik</span>');
+  const pipMini = () => (typeof window.mascotSvg === 'function' ? window.mascotSvg('bulk-pip-mini', '') : '<span class="bulk-pip-fallback">Quik</span>');
   const ico = (name) => (typeof window.icon === 'function' ? window.icon(name) : '');
 
   const ui = {
@@ -189,12 +189,12 @@
           </div>
           ${ui.mode !== 'files_to_csv' && ui.dataset ? `
             <button class="btn mini ghost" type="button" data-ai-map-cols>
-              ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Auto-Map' : 'Pip ' + ui.aiState + '…'}</span>
+              ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Auto-Map' : 'Quik ' + ui.aiState + '…'}</span>
             </button>
           ` : ''}
           ${ui.mode === 'files_to_csv' && ui.files.length ? `
             <button class="btn mini ghost" type="button" data-ai-clean-files>
-              ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Clean Rows' : 'Pip ' + ui.aiState + '…'}</span>
+              ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Clean Rows' : 'Quik ' + ui.aiState + '…'}</span>
             </button>
           ` : ''}
           <button class="btn mini ghost" type="button" data-back-hub>Hub</button>
@@ -237,7 +237,7 @@
               <span class="bulk-tile-tag">Generator + Sequence</span>
             </div>
             <strong>Records &amp; People → Documents</strong>
-            <p>Upload CSV/TSV/XLSX/JSON, paste rows, or pick QuickDoc People (${teamCount} ready). Auto-map fields, generate serials, or use custom <code>{{tokens}}</code>.</p>
+            <p>Upload CSV/TSV/XLSX/JSON, paste rows, or pick QuikTools People (${teamCount} ready). Auto-map fields, generate serials, or use custom <code>{{tokens}}</code>.</p>
             <div class="bulk-tile-foot">
               <span>CSV · People · 0001 → PDF / ZIP</span>
               <span class="bulk-tile-go">Open →</span>
@@ -426,7 +426,7 @@
               </div>
               <div class="bulk-row-btns">
                 <button class="btn mini primary" type="button" data-ai-clean-files ${doneFiles.length ? '' : 'disabled'}>
-                  ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Find Pattern & Fill CSV' : 'Pip ' + ui.aiState + '…'}</span>
+                  ${ico('spark')}<span>${ui.aiState === 'idle' ? 'AI Find Pattern & Fill CSV' : 'Quik ' + ui.aiState + '…'}</span>
                 </button>
                 <div class="bulk-seg">
                   <button type="button" class="${ui.extractPreviewTab === 'grid' ? 'on' : ''}" data-ext-tab="grid">CSV Cells</button>
@@ -549,7 +549,7 @@
                   <small>Spreadsheet or JSON</small>
                 </button>
 
-                <button type="button" class="bulk-opt-tile ${ui.dataset && ui.dataset.name === 'QuickDoc People Roster' ? 'on' : ''}" data-load-roster ${teamCount ? '' : 'disabled'}>
+                <button type="button" class="bulk-opt-tile ${ui.dataset && ui.dataset.name === 'QuikTools People Roster' ? 'on' : ''}" data-load-roster ${teamCount ? '' : 'disabled'}>
                   <span class="bot-ico">${ico('users') || ico('user')}</span>
                   <b>People Roster</b>
                   <small>${teamCount ? teamCount + ' person(s)' : 'No saved people'}</small>
@@ -835,7 +835,7 @@
               <p class="hint">${esc(ui.dataset.name)} · ${ui.dataset.rows.length} rows × ${ui.dataset.headers.length} columns · ${unmappedCount} column(s) need review</p>
             </div>
             <div class="bulk-row-btns">
-              <button class="btn mini ghost" type="button" data-ai-map-cols>${ui.aiState === 'idle' ? 'AI Auto-Map' : 'Pip ' + ui.aiState + '…'}</button>
+              <button class="btn mini ghost" type="button" data-ai-map-cols>${ui.aiState === 'idle' ? 'AI Auto-Map' : 'Quik ' + ui.aiState + '…'}</button>
               <button class="btn mini ghost" type="button" data-close-map-modal aria-label="Close mapping popup">×</button>
             </div>
           </div>
@@ -1077,7 +1077,7 @@
     if (!list.length) return;
     const headers = ['name', 'code', 'designation', 'department', 'email', 'phone', 'doj'];
     const rows = list.map((p) => headers.map((h) => String(p[h] || '')));
-    ui.dataset = { name: 'QuickDoc People Roster', encoding: 'utf-8', delimiter: ',', headers, rows, raggedRowIndices: [] };
+    ui.dataset = { name: 'QuikTools People Roster', encoding: 'utf-8', delimiter: ',', headers, rows, raggedRowIndices: [] };
     ui.mappingOverrides = {};
     refreshMappings();
     render();
