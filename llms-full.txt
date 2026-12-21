@@ -1,0 +1,97 @@
+# QuikTools — Complete Technical & Feature Reference
+
+> QuikTools (`https://thequiktools.com`) is a free, zero-upload browser office suite providing PDF editing and compression, AI background removal, payslip and GST/VAT invoice generation, 312 printable document templates, bulk CSV automation, offline AI writing utilities, HTML email signatures, OCR scanning, metadata/AES-256 PDF security, and on-device WebGPU/WASM LLM chat (Quik).
+
+## 1. Core Principles & Privacy Architecture
+
+- **100% Client-Side File Processing:** PDFs, images, scanned documents, CSVs, payslips, invoices, and Local AI prompts execute inside the browser via Canvas, WebAssembly, WebGPU, IndexedDB, and Cache Storage.
+- **No Watermarks & Zero Mandatory Sign-up:** Guest mode unlocks full creation and exports (PDF, PNG, JPG, WebP, HTML, CSV, ZIP, DOCX) immediately without account walls.
+- **Browser Persistence Keys:**
+  - `quickdoc-workspace-v1`: Organization branding, roster, stamps, signatures, and saved document instances.
+  - `quickdoc-invoicing-v1`: Invoices, purchase bills, customers, payments, tax presets, and bank reconciliations.
+  - `quickdoc-emailsig-v1`: Visual email signature configuration and contact details.
+  - `quiktools-local-ai-prefs-v1`: Preferred Local AI model, output length, tone, style, and WebGPU/CPU setting.
+- **Optional Cloud Sync:** When self-hosted with `server/index.js` and PostgreSQL, users can optionally enable passkey authentication (`@simplewebauthn/server`) and multi-device workspace sync.
+
+---
+
+## 2. Quik Local AI Chat (`https://thequiktools.com/local-ai`)
+
+- **Hybrid On-Device Engine (`ai-worker.js`):** Runs WebLLM (`@mlc-ai/web-llm`) with WebGPU acceleration for higher-parameter models (`Qwen3 1.7B`, `Qwen2.5 3B`, `Qwen3 4B`, `Qwen2.5 7B`) alongside Transformers.js ONNX (WASM/WebGPU) models (`Qwen3 0.6B`), with device RAM/storage safety checks and automatic CPU fallback.
+- **Conversational Document Creation:** Users can ask Quik to create an invoice, purchase bill, payslip, joining letter, NDA, email signature, or PDF directly inside chat (one active document session at a time), edit letter body copy inline, draw signatures in chat, switch templates/branding/stamps in the sidebar, and export directly.
+- **Modes:** General Q&A (`ask`), Summarize (`summarize`), Draft letter/email (`draft`), Clean OCR text (`clean`), Extract JSON/CSV fields (`extract`), and Document superpowers.
+
+---
+
+## 3. Document Generator (`https://thequiktools.com/services`) — 312 Templates
+
+Covers **312 printable templates** organized across **14 functional categories**:
+1. **Hiring & onboarding:** Offer letters, appointment/joining letters, employment contracts, NDA/confidentiality, probation confirmations, background check consent.
+2. **Employee relations:** Relieving letters, experience certificates, promotion letters, warning letters, transfer orders, resignation acceptance, termination notices.
+3. **Pay & benefits:** Monthly payslips (with breakdown & net pay), salary certificates, annual CTC salary structures, bonus/increment letters, reimbursement claims.
+4. **Tax & filing:** Form 16/tax summaries, investment declarations, tax compliance letters.
+5. **Finance & accounts:** Commercial quotations, proforma invoices, purchase orders, payment receipts, credit/debit notes, no-objection certificates (NOC).
+6. **Legal & compliance:** Mutual NDAs, service agreements, vendor/client contracts, affidavits, indemnity bonds, formal legal notices, rent agreements.
+7. **Sales & customers:** Proposals, order confirmations, warranty certificates, renewal notices.
+8. **Procurement:** Vendor onboarding, RFQs, inspection certificates, rate contracts.
+9. **Projects & operations:** Project charters, meeting minutes, sign-off sheets, delivery challans.
+10. **Academics & training:** Degree/course completion certificates, marksheets, bonafide student certificates, transfer certificates.
+11. **Immigration & travel:** Visa cover letters, invitation letters, sponsorship letters, NOC for travel, secondment letters.
+12. **Health & insurance:** Medical fitness certificates, insurance claim letters.
+13. **Personal & individual:** Rent receipts, personal affidavits, NOC for vehicles, formal applications.
+14. **Notices & circulars:** Office announcements, holiday notices, policy circulars.
+
+Every template supports shared organization branding, 10 letterhead designs, fillable custom fields, custom round/rectangular seals, QR verification badges, custom signatures, multi-page A4/A5/Letter print output, and realistic paper filters (`Clean paper`, `Photocopied`, `Aged`, `Water damaged`, `Coffee ring`, etc.) exported to PDF, PNG, JPG, WebP, or standalone HTML.
+
+---
+
+## 4. PDF Studio (`https://thequiktools.com/pdftools`) — 27 Tools
+
+All tools process PDFs locally without upload or watermarks (up to 120 MB per file):
+- **Edit & Sign:** PDF Editor (`/pdftools/editor`), Add Signature & Fill (`/pdftools/fillsign`), Create Fillable Forms (`/pdftools/forms`), Page Stamp & Watermarks (`/pdftools/stamp`), Real Permanent Redactor (`/pdftools/redact` — flattens pages to pixels so redacted text cannot be copied).
+- **Compress & Size:** Compress PDF (`/pdftools/compress`), Fit To Exact Size in KB/MB (`/pdftools/targetcompress`).
+- **Merge, Split & Organize:** Merge PDFs (`/pdftools/merge`), Alternate & Mix (`/pdftools/alternate`), Organize Pages (`/pdftools/organize`), Rotate Pages (`/pdftools/rotate`), Delete Pages (`/pdftools/delete`), Crop Margins (`/pdftools/crop`), Clean Blank & Duplicate Pages (`/pdftools/cleanpages`), Split by Range (`/pdftools/split`), Split by Pages (`/pdftools/split-pages`), Split by Bookmarks (`/pdftools/split-bookmarks`), Split Two-Up Scans in Half (`/pdftools/split-half`), Split by Target Size (`/pdftools/split-size`), Split by Text Marker (`/pdftools/split-text`), Extract Pages (`/pdftools/extract`).
+- **Convert, Archive & Legal Proof:** PDF to Word/DOCX (`/pdftools/toword`), PDF to PNG/JPG Images (`/pdftools/toimages`), Accessible Tagged PDF (`/pdftools/a11y`), Archive PDF/A Metadata & Color Profile (`/pdftools/pdfa`), SHA-256 Evidence Packet (`/pdftools/evidence`), Legal Clause Diff Comparison (`/pdftools/clausediff`).
+
+---
+
+## 5. Image Studio (`https://thequiktools.com/imagestudio`) — 15 Tools
+
+Runs locally in browser Canvas + WebAssembly / WebGPU workers:
+- **AI Background Remover (`/imagestudio/bg`):** Uses `@imgly/background-removal` (ISNet FP16/Quantized) + solid flood-fill mode, edge de-halo decontamination, foreground bias tuning, and transparent PNG or colored backdrop export.
+- **Compress & Resize:** Compress to Exact KB/MB (`/imagestudio/compress`), Resize in px/cm/in/% with 72/300 DPI (`/imagestudio/resize`), Convert JPG/PNG/WebP & Decode iPhone HEIC (`/imagestudio/convert`), Pad to Aspect Ratio (`/imagestudio/pad`).
+- **Print & ID Photo Utilities:** Passport Photo Sheet Maker (`35x45mm`, `US 2x2in`, 4x6 or A4 with cut guides — `/imagestudio/passport`), Front+Back ID Card A4/Letter Sheet (`/imagestudio/idsheet`), Document Perspective Flattening (`/imagestudio/perspective`).
+- **Layout, Mockups & Privacy:** Auto Screenshot Stitcher (`/imagestudio/stitch`), Grid Splitter (`/imagestudio/split`), Multi-Photo Collage (`/imagestudio/collage`), Realistic Phone UI Mockups (iPhone 15/16 Pro Max, Galaxy S24/S25 Ultra, Pixel 8/9 Pro — `/imagestudio/mockup`), Crop (`/imagestudio/crop`), Batch Text/Date Watermark (`/imagestudio/watermark`), and EXIF/GPS Metadata Stripper (`/imagestudio/metadata`).
+
+---
+
+## 6. AI Writing Studio (`https://thequiktools.com/writing`) — 8 Tools
+
+Powered by Local AI (100% offline in browser once model is cached):
+- **Paraphraser (`/writing/paraphraser`):** 10 rewrite styles (`Standard`, `Fluency`, `Humanize`, `Formal`, `Academic`, `Simple`, `Creative`, `Expand`, `Shorten`, `Custom`) with synonym strength control.
+- **Grammar Checker (`/writing/grammar`):** Spelling, punctuation, clarity, and passive-to-active voice fixes (US/UK dialects).
+- **AI Content Detector (`/writing/ai_detector`):** Sentence burstiness, phrase cliché highlighting, and academic/forensic scan modes.
+- **AI Humanizer (`/writing/humanizer`):** Rewrites stiff AI prose into natural human cadence across 5 modes.
+- **Plagiarism & Originality Checker (`/writing/plagiarism`):** N-gram overlap audit against local workspace documents plus unattributed claim detection.
+- **Translator (`/writing/translate`):** Local translation across 11 languages (`Natural`, `Formal`, `Casual` registers).
+- **Summarizer (`/writing/summarizer`):** Bullet takeaways, narrative paragraph, executive brief, and action items.
+- **Citation Generator (`/writing/citation`):** Instant APA 7, MLA 9, Chicago 17, IEEE, Harvard, and BibTeX citation formatting.
+
+---
+
+## 7. Invoicing, Bulk CSV, Email Signatures, Scan & Security
+
+- **Region-Aware Invoicing (`/invoices`, `/bills`, `/statement`, `/reconcile`):** Tax rules across 47 jurisdictions (India GST CGST/SGST/IGST & TDS/TCS, US sales tax, Canada GST/HST/PST, UK/EU VAT, UAE, Singapore, Australia), receivables/payables ageing, and CSV/TXT/PDF bank statement reconciliation.
+- **Bulk CSV Studio (`/bulk`):** Upload CSV or Excel rosters to generate batches of certificates, payslips, or custom HTML documents with sequential ID rules into a ZIP or print grid (`1up`, `2up`, `4up`); or extract structured CSV rows from PDFs and scanned images via OCR.
+- **Email Signature Studio (`/emailsig`):** 26 responsive HTML table layouts (`Classic`, `Card`, `Modern`, `Gradient`, `Corporate`, `Sidebar`, etc.) with one-click rich-HTML clipboard copy for Gmail and Outlook.
+- **Scan & OCR (`/scan`):** Capture via camera or image upload, enhance contrast/perspective, extract text via client-side Tesseract OCR, and attach scanned pages directly to documents.
+- **File Metadata & Protection (`/filetools`):** Edit or wipe PDF info dictionaries and PNG text chunks, clone PDF metadata, add AES-256 / AES-128 encryption with granular print/copy/edit permissions, or run local dictionary/PIN recovery.
+- **Guided Setup (`/guide`):** Issuing-country and destination-country document checklist builder for visas, travel, HR onboarding, and tax filings.
+
+---
+
+## 8. Frequently Asked Questions
+
+- **Does QuikTools upload my PDFs, images, or payslip data to a server?** No. All PDF editing, OCR, AI background removal, image compression, invoicing calculations, and Local AI inference run in your browser tab.
+- **Does QuikTools add watermarks or limit exports?** No. PDF, PNG, JPG, WebP, HTML, CSV, and ZIP downloads export cleanly without watermarks or mandatory paywalls.
+- **Can I use QuikTools offline?** Yes. Static assets and local workspace state operate without uploads, and Local AI models + Tesseract OCR / background-removal weights cache in browser storage after first load.

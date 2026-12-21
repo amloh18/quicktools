@@ -1,0 +1,494 @@
+/* ============================================================
+   QuikTools — Isomorphic SEO & Structured Data Registry
+   Shared between server/index.js (SSR head metadata injection)
+   and app.js (client route canonical, meta & JSON-LD updates).
+   ============================================================ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.QDSeo = api;
+}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const SITE_URL = 'https://thequiktools.com';
+  const SITE_NAME = 'QuikTools';
+  const LOGO_URL = `${SITE_URL}/logo.png`;
+
+  const DEFAULT_META = {
+    path: '/',
+    title: 'QuikTools — Free Online PDF Editor, Invoice & Payslip Generator, AI Background Remover & Local AI',
+    description: 'Free online PDF editor, compressor, merger & e-sign tool (no watermark), AI background remover, invoice & payslip generator, bulk CSV maker, email signature builder, OCR scanner, and private Local AI chat running 100% in your browser. Zero uploads.',
+    keywords: 'free online PDF editor no watermark, compress PDF online free, free invoice generator, payslip generator free download, free AI background remover, HTML email signature generator, online OCR image to text converter, AI paraphraser free, bulk CSV generator, private local AI browser',
+    category: 'UtilitiesApplication, BusinessApplication',
+    indexable: true,
+    features: [
+      'Free online PDF editor, compressor, permanent redactor, merger, splitter & signature tool',
+      'Free AI background remover, image compressor to exact KB, passport & ID card print sheets',
+      'Free payslip generator, offer letters & 312 printable document templates across 14 categories',
+      'Region-aware GST, VAT & sales tax invoice generator across 47 jurisdictions',
+      'Free offline AI paraphraser, grammar checker, AI humanizer & citation generator',
+      'Free HTML email signature generator for Gmail and Outlook',
+      'Bulk CSV to PDF generator, Tesseract OCR scanner, EXIF stripper & AES-256 PDF encryption',
+      'Private WebGPU & WebAssembly Local AI assistant (Quik) with zero file uploads',
+    ],
+  };
+
+  const ROUTE_META = {
+    home: DEFAULT_META,
+    'local-ai': {
+      path: '/local-ai',
+      title: 'Quik Local AI Chat — Private In-Browser AI & Document Assistant | QuikTools',
+      description: 'Chat with private offline AI in your browser via WebGPU & WebAssembly. Draft letters, create invoices, payslips, and email signatures, edit copy inline, and draw signatures with zero uploads.',
+      keywords: 'local AI chat in browser, WebGPU LLM online free, private AI document assistant, offline AI chatbot, create invoice with AI, draft business letters AI',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    services: {
+      path: '/services',
+      title: 'Free Document & Payslip Generator — 312 Printable Templates | QuikTools',
+      description: 'Online payslip generator, salary slip maker, offer letter, joining letter, relieving letter, NDA, rent agreement, and 312 printable PDF templates across 14 categories. Free download, no watermark.',
+      keywords: 'online payslip generator free download, salary slip maker, free offer letter generator, joining letter template PDF, NDA generator online, free document templates',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    pdftools: {
+      path: '/pdftools',
+      title: 'Free Online PDF Editor, Compressor, Merger & Sign Tool (No Watermark) | QuikTools',
+      description: 'Best free PDF editor with no watermark: compress PDF to target KB/MB, permanently redact text, merge, split, crop, rotate, fill & sign PDF, or convert PDF to Word locally in your browser.',
+      keywords: 'free online PDF editor no watermark, compress PDF online free, fill and sign PDF online free, merge PDF free, permanent PDF redactor, PDF to Word converter free',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/editor': {
+      path: '/pdftools/editor',
+      title: 'Free Online PDF Editor (Edit Text, Whiteout & Images, No Watermark) | QuikTools',
+      description: 'Edit PDF text online free without watermarks or uploads. Add text boxes, whiteout annotations, stamps, images, and handwritten signatures, then export a clean flat PDF.',
+      keywords: 'edit PDF text online free, free online PDF editor no watermark, annotate PDF in browser, whiteout PDF free',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/compress': {
+      path: '/pdftools/compress',
+      title: 'Compress PDF Online Free Without Losing Quality | QuikTools',
+      description: 'Reduce PDF file size cleanly right in your browser without uploading private documents. Compress PDFs for email, government portals, and job applications.',
+      keywords: 'compress PDF online free, reduce PDF file size without losing quality, shrink PDF browser tool',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/targetcompress': {
+      path: '/pdftools/targetcompress',
+      title: 'Compress PDF to Exact KB or MB Size Online Free | QuikTools',
+      description: 'Fit any PDF under an exact size limit such as 200 KB, 500 KB, or 2 MB automatically. Runs offline in your browser with zero uploads.',
+      keywords: 'compress PDF to 200kb, compress PDF to 2mb online, fit PDF to size limit free',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/redact': {
+      path: '/pdftools/redact',
+      title: 'Permanent PDF Redactor — Black Out Text Securely Offline | QuikTools',
+      description: 'Permanently black out confidential names, IDs, and figures in PDF files. Flattens pages to pixels so hidden text can never be selected or recovered.',
+      keywords: 'permanent PDF redactor online free, black out text in PDF securely, redact PDF client side',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
+    'pdftools/merge': {
+      path: '/pdftools/merge',
+      title: 'Merge PDF Online Free — Combine Multiple PDF Files in Browser | QuikTools',
+      description: 'Combine and reorder multiple PDF documents into one clean file instantly in your browser. Unlimited pages, no watermarks, zero server uploads.',
+      keywords: 'merge PDF online free, combine PDF files no upload, join PDF pages free',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/split': {
+      path: '/pdftools/split',
+      title: 'Split PDF Online Free — Extract Pages by Range, Bookmark or Size | QuikTools',
+      description: 'Split PDF files by page range, bookmarks, A3 two-up scan halves, file size, or marker text directly in your browser.',
+      keywords: 'split PDF online free, extract PDF pages free, split PDF by size browser',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/fillsign': {
+      path: '/pdftools/fillsign',
+      title: 'Fill and Sign PDF Online Free — Electronic Signature Tool | QuikTools',
+      description: 'Draw, type, or place saved signatures and fill dates or form text onto any PDF online for free with no account required.',
+      keywords: 'fill and sign PDF online free, e-sign PDF without account, add signature to PDF browser',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    'pdftools/toword': {
+      path: '/pdftools/toword',
+      title: 'PDF to Word Converter Free — Editable DOCX in Browser | QuikTools',
+      description: 'Extract PDF content into an editable Word document directly in your browser with zero file uploads or email sign-up.',
+      keywords: 'PDF to Word converter free, convert PDF to editable DOCX online, extract PDF to Word no upload',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    imagestudio: {
+      path: '/imagestudio',
+      title: 'Free AI Background Remover, Image Compressor & Passport Photo Maker | QuikTools',
+      description: 'Free online image studio with 15 browser tools: AI background remover, compress image to exact KB, 35x45mm & 2x2 passport photo sheets, ID card sheets, HEIC converter, and EXIF stripper.',
+      keywords: 'free AI background remover, compress image to under 50kb, passport photo maker online free, ID card print sheet, HEIC to JPG, strip EXIF GPS metadata',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/bg': {
+      path: '/imagestudio/bg',
+      title: 'Free AI Background Remover — Transparent PNG Maker Online | QuikTools',
+      description: 'Remove image backgrounds automatically with open-source AI inside your browser. Fine edge de-halo cleanup, transparent PNG or custom backdrop export, zero uploads.',
+      keywords: 'free AI background remover, remove background from image online free, transparent PNG maker AI, erase photo background in seconds',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/compress': {
+      path: '/imagestudio/compress',
+      title: 'Compress Image to Exact KB / MB Free (JPG, PNG, WebP) | QuikTools',
+      description: 'Reduce image file size to under 50 KB, 100 KB, or any custom KB/MB limit without losing sharpness. Batch compress client-side.',
+      keywords: 'compress image to under 50kb, compress JPEG PNG online free, reduce image size to specific KB',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'imagestudio/passport': {
+      path: '/imagestudio/passport',
+      title: 'Passport Photo Maker Free — Printable 35x45mm & 2x2 Inch Sheets | QuikTools',
+      description: 'Create printable 4x6 or A4 passport photo sheets with 35x45mm, US 2x2 inch, and 50x70mm visa sizes plus cut guides locally in your browser.',
+      keywords: 'passport photo maker free, 35x45mm visa photo sheet, US 2x2 passport photo printable',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/idsheet': {
+      path: '/imagestudio/idsheet',
+      title: 'ID Card Front & Back Print Sheet Maker (A4 / Letter) | QuikTools',
+      description: 'Place front and back photos of any ID card, driver license, or health card onto one clean printable A4 or US Letter page with alignment guides.',
+      keywords: 'ID card front and back A4 print sheet, print both sides of ID card on one page free',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'imagestudio/resize': {
+      path: '/imagestudio/resize',
+      title: 'Resize Image in Pixels, cm, Inches & 300 DPI Free | QuikTools',
+      description: 'Resize photos cleanly to exact pixels, millimeters, centimeters, inches, or percentage presets at 72 or 300 DPI offline.',
+      keywords: 'resize image pixels cm inches DPI free, bulk photo resizer online',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/metadata': {
+      path: '/imagestudio/metadata',
+      title: 'EXIF Metadata Stripper — Remove GPS & Camera Data From Photos | QuikTools',
+      description: 'Strip hidden GPS coordinates, camera model, and timestamps from JPG, PNG, and WebP photos cleanly in your browser before sharing.',
+      keywords: 'EXIF metadata stripper online free, remove GPS location from photo, clear camera metadata',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
+    writing: {
+      path: '/writing',
+      title: 'Free AI Paraphraser, Grammar Checker, Humanizer & Summarizer | QuikTools',
+      description: '8 offline AI writing tools inside your browser: paraphraser (10 modes), grammar checker, AI content detector, AI humanizer, plagiarism checker, translator, summarizer, and APA/MLA/IEEE citations.',
+      keywords: 'AI text paraphraser free, humanize AI text tool, free grammar checker offline, AI content detector online, APA MLA citation generator',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'writing/paraphraser': {
+      path: '/writing/paraphraser',
+      title: 'Free AI Paraphraser Online (10 Rewrite Modes) | QuikTools',
+      description: 'Paraphrase essays, emails, and articles offline across 10 modes including Standard, Fluency, Humanize, Formal, Academic, Simple, and Shorten.',
+      keywords: 'AI text paraphraser free, sentence rephraser online, paragraph rewriter tool',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'writing/humanizer': {
+      path: '/writing/humanizer',
+      title: 'Free AI Humanizer — Make Stiff AI Text Sound Natural | QuikTools',
+      description: 'Rewrite robotic AI drafts into natural human cadence across Natural, Conversational, Editorial, Academic, and Concise modes right in your browser.',
+      keywords: 'humanize AI text tool free, rewrite AI text to sound human, natural cadence paraphraser',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'writing/grammar': {
+      path: '/writing/grammar',
+      title: 'Free Offline Grammar, Spelling & Passive Voice Checker | QuikTools',
+      description: 'Fix grammar, spelling, punctuation, clarity, and passive voice locally with zero word caps or cloud tracking.',
+      keywords: 'free grammar checker online, spelling and passive voice fixer, proofread text offline',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'writing/ai_detector': {
+      path: '/writing/ai_detector',
+      title: 'Free AI Content Detector — Scan Burstiness & Synthetic Patterns | QuikTools',
+      description: 'Analyze writing for sentence uniformity, AI cliché markers, and likelihood indicators across Standard, Forensic, and Academic modes offline.',
+      keywords: 'free AI detector online, check text for AI patterns offline, sentence burstiness analyzer',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'writing/summarizer': {
+      path: '/writing/summarizer',
+      title: 'Free AI Text Summarizer — Bullet Takeaways & Executive Briefs | QuikTools',
+      description: 'Distill articles, reports, and meeting notes into scannable bullets, executive briefs, or action items locally in your browser.',
+      keywords: 'free text summarizer online, summarize notes into bullet points offline',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    invoices: {
+      path: '/invoices',
+      title: 'Free Online Invoice Generator with GST, VAT & Tax Calculation | QuikTools',
+      description: 'Create professional PDF invoices with automatic tax calculation across 47 jurisdictions (India GST/TDS, US sales tax, EU/UK VAT, UAE, Singapore), track receivables, and export clean PDFs.',
+      keywords: 'free online invoice generator, invoice generator with tax calculation, PDF invoice creator GST VAT, simple invoice generator for freelancers',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    bills: {
+      path: '/bills',
+      title: 'Purchase Bills & Accounts Payable Tracker | QuikTools',
+      description: 'Record vendor purchase bills, track due dates and payable ageing, and keep tax ledgers organized locally in your browser.',
+      keywords: 'purchase bill tracker free, accounts payable ledger in browser',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    statement: {
+      path: '/statement',
+      title: 'Customer Statement of Account & Ageing Generator | QuikTools',
+      description: 'Generate print-ready customer and vendor statements of account with running balances and ageing summaries.',
+      keywords: 'statement of account generator PDF, customer ledger statement free',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    reconcile: {
+      path: '/reconcile',
+      title: 'Free Bank Statement Reconciliation Tool (CSV / TXT / PDF) | QuikTools',
+      description: 'Match imported bank statement rows against your invoices and purchase bills client-side without uploading financial records.',
+      keywords: 'free bank reconciliation tool, match bank CSV against invoices offline',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    bulk: {
+      path: '/bulk',
+      title: 'Bulk CSV to PDF Generator & Batch File Data Extractor | QuikTools',
+      description: 'Upload a CSV or Excel sheet to batch-generate numbered payslips, certificates, and custom PDFs into a ZIP—or extract structured CSVs from folders of PDFs and scans.',
+      keywords: 'bulk CSV data generator, CSV to PDF batch certificate generator, extract PDFs to CSV spreadsheet, generate numbered certificates ZIP',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    emailsig: {
+      path: '/emailsig',
+      title: 'Free HTML Email Signature Generator for Gmail & Outlook | QuikTools',
+      description: 'Build responsive HTML email signatures across 26 inline-CSS layouts with logo, headshot, social icons, and CTA button. Copy formatted signatures directly into Gmail and Outlook.',
+      keywords: 'free email signature generator, HTML email signature maker Gmail Outlook, create custom email signature with logo',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    scan: {
+      path: '/scan',
+      title: 'Free Online OCR — Image to Text Converter & Document Scanner | QuikTools',
+      description: 'Extract editable text from images, screenshots, and scanned pages using offline Tesseract OCR. Clean contrast and attach scans directly to your documents.',
+      keywords: 'free online OCR converter, image to text converter no upload, extract text from screenshot online, scanned PDF OCR browser',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    filetools: {
+      path: '/filetools',
+      title: 'PDF & PNG Metadata Editor, EXIF Stripper & AES-256 Password Protect | QuikTools',
+      description: 'Inspect, edit, clone, or wipe PDF and PNG metadata, encrypt PDFs with AES-256 permissions, or run local PDF password recovery directly in your browser.',
+      keywords: 'PDF metadata editor free, strip EXIF PNG metadata, AES-256 password protect PDF online, recover PDF password locally',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
+    guide: {
+      path: '/guide',
+      title: 'Guided Document Checklists — Visa, HR, Travel & Tax Packs | QuikTools',
+      description: 'Country-aware document checklists for visas, relocation, HR onboarding, and tax filing. Generate complete ordered document packs with sample data ready to edit.',
+      keywords: 'visa document checklist generator, onboarding document pack builder, country tax document checklist',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    terms: {
+      path: '/terms',
+      title: 'Terms & Zero-Upload Browser Privacy Architecture | QuikTools',
+      description: 'Learn how QuikTools processes PDFs, images, AI models, and documents offline in your browser and what stays strictly on your device.',
+      keywords: 'QuikTools privacy policy, zero upload browser tools terms',
+      category: 'WebApplication',
+      indexable: true,
+    },
+    /* Private / user-session / transient routes stay noindex */
+    login: { path: '/login', title: 'Log in — QuikTools', description: 'Sign in to sync your QuikTools workspace across devices.', indexable: false },
+    signup: { path: '/signup', title: 'Create account — QuikTools', description: 'Create an optional passkey account for QuikTools sync.', indexable: false },
+    account: { path: '/account', title: 'Account — QuikTools', description: 'Manage passkeys, password, and synced teams in QuikTools.', indexable: false },
+    sessions: { path: '/sessions', title: 'Sessions & Backups — QuikTools', description: 'Inspect and restore local browser backups.', indexable: false },
+    share: { path: '/', title: 'Shared Document — QuikTools', description: 'View and sign a shared document copy.', indexable: false },
+    join: { path: '/', title: 'Join Shared Workspace — QuikTools', description: 'Join a shared QuikTools team workspace.', indexable: false },
+  };
+
+  function resolveSeoMeta(routeOrPath) {
+    let key = 'home';
+    let cleanPath = '/';
+    if (typeof routeOrPath === 'string') {
+      const cleaned = routeOrPath.split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '');
+      if (!cleaned || cleaned === 'index.html') key = 'home';
+      else if (ROUTE_META[cleaned]) key = cleaned;
+      else {
+        const first = cleaned.split('/')[0];
+        key = ROUTE_META[first] ? first : 'home';
+      }
+      cleanPath = cleaned ? `/${cleaned}` : '/';
+    } else if (routeOrPath && typeof routeOrPath === 'object') {
+      const view = String(routeOrPath.view || 'home');
+      const sub = String(routeOrPath.sub || '');
+      const joined = sub ? `${view}/${sub}` : view;
+      key = ROUTE_META[joined] ? joined : (ROUTE_META[view] ? view : 'home');
+      cleanPath = ROUTE_META[key] ? ROUTE_META[key].path : '/';
+    }
+
+    const base = ROUTE_META[key] || DEFAULT_META;
+    const isIndexable = base.indexable !== false;
+    const canonicalPath = base.path || cleanPath || '/';
+    const canonicalUrl = canonicalPath === '/' ? `${SITE_URL}/` : `${SITE_URL}${canonicalPath}`;
+
+    return {
+      key,
+      siteUrl: SITE_URL,
+      siteName: SITE_NAME,
+      logoUrl: LOGO_URL,
+      title: base.title || DEFAULT_META.title,
+      description: base.description || DEFAULT_META.description,
+      keywords: base.keywords || DEFAULT_META.keywords,
+      category: base.category || DEFAULT_META.category,
+      indexable: isIndexable,
+      robots: isIndexable
+        ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+        : 'noindex, nofollow',
+      canonicalUrl,
+      features: base.features || DEFAULT_META.features,
+    };
+  }
+
+  function buildJsonLd(meta) {
+    const m = meta || resolveSeoMeta('home');
+    const graph = [
+      {
+        '@type': 'Organization',
+        '@id': `${SITE_URL}/#organization`,
+        name: SITE_NAME,
+        url: `${SITE_URL}/`,
+        logo: {
+          '@type': 'ImageObject',
+          url: LOGO_URL,
+        },
+        sameAs: ['https://buymeacoffee.com/quiktools'],
+      },
+      {
+        '@type': 'WebSite',
+        '@id': `${SITE_URL}/#website`,
+        url: `${SITE_URL}/`,
+        name: SITE_NAME,
+        description: DEFAULT_META.description,
+        publisher: { '@id': `${SITE_URL}/#organization` },
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: `${SITE_URL}/services?q={search_term_string}`,
+          },
+          'query-input': 'required name=search_term_string',
+        },
+      },
+      {
+        '@type': 'SoftwareApplication',
+        '@id': `${m.canonicalUrl}#app`,
+        name: m.key === 'home' ? SITE_NAME : m.title.replace(/\s*\|\s*QuikTools$/, ''),
+        url: m.canonicalUrl,
+        applicationCategory: m.category,
+        operatingSystem: 'Any (Web Browser: Chrome, Edge, Firefox, Safari)',
+        isAccessibleForFree: true,
+        browserRequirements: 'Requires JavaScript, HTML5 Canvas, WebAssembly; WebGPU optional for Local AI acceleration',
+        description: m.description,
+        featureList: m.features,
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+          availability: 'https://schema.org/InStock',
+        },
+        publisher: { '@id': `${SITE_URL}/#organization` },
+      },
+    ];
+
+    if (m.key !== 'home' && m.indexable) {
+      const crumbs = [
+        { '@type': 'ListItem', position: 1, name: 'QuikTools', item: `${SITE_URL}/` },
+      ];
+      const parts = m.canonicalUrl.replace(SITE_URL, '').split('/').filter(Boolean);
+      let acc = SITE_URL;
+      parts.forEach((seg, idx) => {
+        acc += `/${seg}`;
+        crumbs.push({
+          '@type': 'ListItem',
+          position: idx + 2,
+          name: seg.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+          item: acc,
+        });
+      });
+      graph.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: crumbs,
+      });
+    } else if (m.key === 'home') {
+      graph.push({
+        '@type': 'ItemList',
+        name: 'QuikTools Free Browser Utilities',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Free Online PDF Editor & Compressor', url: `${SITE_URL}/pdftools` },
+          { '@type': 'ListItem', position: 2, name: 'AI Background Remover & Image Studio', url: `${SITE_URL}/imagestudio` },
+          { '@type': 'ListItem', position: 3, name: 'Payslip & 312 Document Templates', url: `${SITE_URL}/services` },
+          { '@type': 'ListItem', position: 4, name: 'GST & VAT Invoice Generator', url: `${SITE_URL}/invoices` },
+          { '@type': 'ListItem', position: 5, name: 'Offline AI Paraphraser & Humanizer', url: `${SITE_URL}/writing` },
+          { '@type': 'ListItem', position: 6, name: 'HTML Email Signature Generator', url: `${SITE_URL}/emailsig` },
+          { '@type': 'ListItem', position: 7, name: 'Bulk CSV to PDF Generator', url: `${SITE_URL}/bulk` },
+          { '@type': 'ListItem', position: 8, name: 'Online OCR Image to Text Converter', url: `${SITE_URL}/scan` },
+          { '@type': 'ListItem', position: 9, name: 'Quik Private Local AI Chat', url: `${SITE_URL}/local-ai` },
+        ],
+      });
+    }
+
+    return {
+      '@context': 'https://schema.org',
+      '@graph': graph,
+    };
+  }
+
+  function escAttr(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function safeJsonLdString(schema) {
+    return JSON.stringify(schema).replace(/<\/script/gi, '<\\/script');
+  }
+
+  function injectIntoHtml(html, reqPath) {
+    const meta = resolveSeoMeta(reqPath);
+    const jsonLd = safeJsonLdString(buildJsonLd(meta));
+    return String(html || '')
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escAttr(meta.title)}</title>`)
+      .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escAttr(meta.description)}" />`)
+      .replace(/<meta name="keywords" content="[^"]*"\s*\/?>/i, `<meta name="keywords" content="${escAttr(meta.keywords)}" />`)
+      .replace(/<meta name="robots" content="[^"]*"\s*\/?>/i, `<meta name="robots" content="${escAttr(meta.robots)}" />`)
+      .replace(/<meta name="googlebot" content="[^"]*"\s*\/?>/i, `<meta name="googlebot" content="${escAttr(meta.robots)}" />`)
+      .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${escAttr(meta.canonicalUrl)}" />`)
+      .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${escAttr(meta.title)}" />`)
+      .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${escAttr(meta.description)}" />`)
+      .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${escAttr(meta.canonicalUrl)}" />`)
+      .replace(/<meta name="twitter:title" content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${escAttr(meta.title)}" />`)
+      .replace(/<meta name="twitter:description" content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${escAttr(meta.description)}" />`)
+      .replace(/<script type="application\/ld\+json" id="qdRouteSchema">[\s\S]*?<\/script>/i, `<script type="application/ld+json" id="qdRouteSchema">${jsonLd}</script>`);
+  }
+
+  return {
+    SITE_URL,
+    SITE_NAME,
+    ROUTE_META,
+    resolveSeoMeta,
+    buildJsonLd,
+    injectIntoHtml,
+  };
+}));

@@ -670,7 +670,7 @@
     if (worker && !workerFailed) return worker;
     workerFailed = false;
     try {
-      worker = new Worker('ai-worker.js?v=20261221z10');
+      worker = new Worker('/ai-worker.js?v=20261221z10');
       worker.onmessage = onWorkerMessage;
       worker.onerror = (ev) => {
         workerFailed = true;

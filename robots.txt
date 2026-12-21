@@ -1,0 +1,100 @@
+# Robots directives for QuikTools (https://thequiktools.com)
+# Static assets (.js, .css, images, fonts) remain crawlable so Googlebot and AI
+# search crawlers can render every single-page application tool route cleanly.
+
+User-agent: Googlebot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+Disallow: /login
+Disallow: /signup
+Disallow: /account
+Disallow: /sessions
+Disallow: /new/
+Disallow: /doc/
+
+User-agent: Googlebot-Image
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: Bingbot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+Disallow: /login
+Disallow: /signup
+Disallow: /account
+Disallow: /sessions
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /server/
+Disallow: /share/
+Disallow: /join/
+Disallow: /login
+Disallow: /signup
+Disallow: /account
+Disallow: /sessions
+Disallow: /new/
+Disallow: /doc/
+
+Sitemap: https://thequiktools.com/sitemap.xml
+# LLM Discovery: https://thequiktools.com/llms.txt
+# Complete LLM Reference: https://thequiktools.com/llms-full.txt

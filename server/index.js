@@ -6,8 +6,10 @@
 'use strict';
 
 const path = require('node:path');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
+const QDSeo = require('../seo-routes');
 const {
   generateRegistrationOptions,
   verifyRegistrationResponse,
@@ -2259,9 +2261,23 @@ if (SERVE_STATIC) {
     return next();
   });
   app.use(express.static(ROOT, { index: 'index.html', maxAge: 0 }));
+  let cachedIndexHtml = null;
+  function readIndexHtml() {
+    if (!cachedIndexHtml || process.env.NODE_ENV !== 'production') {
+      cachedIndexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    }
+    return cachedIndexHtml;
+  }
   app.get('*', (req, res, next) => {
     if (!req.accepts('html')) return next();
-    res.sendFile(path.join(ROOT, 'index.html'));
+    try {
+      const html = QDSeo.injectIntoHtml(readIndexHtml(), req.path);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.send(html);
+    } catch (err) {
+      return res.sendFile(path.join(ROOT, 'index.html'));
+    }
   });
 }
 

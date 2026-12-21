@@ -1,0 +1,39 @@
+# QuikTools
+
+> Free, zero-upload browser office and AI utility suite at https://thequiktools.com — edit & compress PDFs without watermarks, remove image backgrounds with AI, generate payslips and GST/VAT invoices, paraphrase and humanize writing offline, build HTML email signatures, extract OCR text, and chat with Quik Local AI directly on your device.
+
+QuikTools runs completely client-side inside the user's browser tab using WebGPU, WebAssembly, Canvas, and browser storage (`localStorage`, IndexedDB, Cache Storage). Files never leave the device in guest mode, and no registration is required to create or export documents. An optional self-hosted Node.js + PostgreSQL + WebAuthn passkey sync backend adds team collaboration when enabled.
+
+## Core Studios & High-Traffic Tools
+
+- [QuikTools Overview](https://thequiktools.com/): Landing suite overview covering free online PDF, image, document, invoice, bulk CSV, writing, and Local AI tools.
+- [Quik Local AI Chat & Document Assistant](https://thequiktools.com/local-ai): Private in-browser AI assistant (WebLLM WebGPU + Transformers.js ONNX WASM) with conversational document creation, inline signature pad, and text editing.
+- [Document & Template Generator (312 Templates)](https://thequiktools.com/services): Free printable payslip generator, offer letter, joining letter, relieving letter, NDA, rent agreement, and certificate maker across 14 categories with PDF/PNG/JPG/HTML export.
+- [PDF Studio (27 PDF Tools)](https://thequiktools.com/pdftools): Free online PDF editor without watermarks, PDF compressor, exact KB/MB fit-to-size, permanent pixel-flattened redactor, merger, splitter, cropper, form creator, and PDF-to-Word converter.
+- [Image Studio & AI Background Remover (15 Tools)](https://thequiktools.com/imagestudio): Open-source AI background remover (`@imgly/background-removal`), target-KB image compressor, passport & ID card print sheet maker, image stitcher, HEIC converter, UI phone mockups, and EXIF stripper.
+- [AI Writing Tools (8 Offline Utilities)](https://thequiktools.com/writing): Free offline paraphraser (10 modes), grammar checker, AI content detector, AI humanizer, plagiarism/originality checker, translator (11 languages), summarizer, and APA/MLA/Chicago/IEEE/BibTeX citation generator.
+- [Invoice Generator & Tax Books (47 Jurisdictions)](https://thequiktools.com/invoices): Free GST, VAT, and sales tax invoice creator, purchase bills, receivables/payables ageing, statement of account, and CSV/PDF bank reconciliation.
+- [Bulk CSV to PDF & Extractor Studio](https://thequiktools.com/bulk): Generate hundreds of numbered PDFs, payslips, or certificates in one ZIP from CSV/Excel, or extract structured CSV tables from folders of files.
+- [Email Signature Generator (26 Layouts)](https://thequiktools.com/emailsig): Free responsive inline-CSS HTML email signature maker with one-click rich copy for Gmail and Outlook.
+- [Scan & Online OCR Converter](https://thequiktools.com/scan): Free client-side Tesseract OCR image-to-text extractor, page perspective cleanup, and document attachment workflow.
+- [File Metadata & AES-256 PDF Protection](https://thequiktools.com/filetools): Inspect, edit, or strip PDF and PNG metadata, clone metadata blocks, protect PDFs with AES-256 encryption and permissions, or run local password recovery.
+- [Guided Country Document Setup](https://thequiktools.com/guide): Country-aware document checklists and curated visa, immigration, HR onboarding, and tax packs.
+
+## Popular Single-Purpose Tool Pages
+
+- [Free Online PDF Editor](https://thequiktools.com/pdftools/editor): Add text, whiteout, images, shapes, and handwritten signatures to any PDF locally.
+- [Compress PDF Online Free](https://thequiktools.com/pdftools/compress): Shrink PDF file size without watermarks or server uploads.
+- [Fit PDF to Exact Size (KB / MB)](https://thequiktools.com/pdftools/targetcompress): Automatically compress PDF pages to meet government or portal upload limits like 200 KB or 2 MB.
+- [Permanent PDF Redactor](https://thequiktools.com/pdftools/redact): Black out sensitive details and flatten pages into clean raster PDFs so redacted text cannot be copied.
+- [Merge & Split PDF](https://thequiktools.com/pdftools/merge): Combine, reorder, split by pages, bookmarks, size, or text markers in the browser.
+- [Fill & Sign PDF Free](https://thequiktools.com/pdftools/fillsign): Draw, type, or place saved signatures and dates onto PDFs with instant download.
+- [Free AI Background Remover](https://thequiktools.com/imagestudio/bg): Erase image backgrounds cleanly with edge de-halo and export transparent PNGs or solid studio backdrops.
+- [Passport Photo & ID Card Sheet Maker](https://thequiktools.com/imagestudio/passport): Lay out 35x45mm, US 2x2 inch passport photos, and front/back ID cards onto printable 4x6 or A4 sheets.
+- [Compress Image to Exact KB](https://thequiktools.com/imagestudio/compress): Compress JPG, PNG, and WebP photos to exact KB/MB portal targets offline.
+- [Free AI Paraphraser](https://thequiktools.com/writing/paraphraser): Rewrite sentences across Standard, Fluency, Humanize, Formal, Academic, Simple, Creative, Expand, and Shorten modes.
+- [Free AI Humanizer & Detector](https://thequiktools.com/writing/humanizer): Reduce robotic AI phrasing and scan text burstiness locally.
+
+## Documentation & Reference
+
+- [Full LLM Reference (Markdown)](https://thequiktools.com/llms-full.txt): Detailed inventory of all QuikTools modules, 312 templates, export formats, Local AI models, and browser-native privacy architecture.
+- [Terms & Zero-Upload Privacy Policy](https://thequiktools.com/terms): Plain-language explanation of browser storage, optional WebAuthn passkeys, and file handling.

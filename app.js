@@ -720,7 +720,13 @@ function safeName(s) {
    Router
    ============================================================ */
 function parseRoute() {
-  const raw = location.hash.replace(/^#\/?/, '');
+  const hasHashRoute = location.hash && location.hash.startsWith('#/');
+  const raw = hasHashRoute
+    ? location.hash.slice(2)
+    : (() => {
+        const p = location.pathname.replace(/^\/+|\/+$/g, '');
+        return p && p !== 'index.html' ? p : '';
+      })();
   const parts = raw.split('/').filter(Boolean);
   if (!parts.length) return { view: 'home' };
   if (parts[0] === 'landing' || parts[0] === 'overview') return { view: 'home' };
@@ -732,6 +738,30 @@ function parseRoute() {
   if (parts[0] === 'guide') return { view: 'guide', service: parts[1] || '', journey: parts[2] || '' };
   if (parts[0] === 'documents') return { view: 'documents' };
   return { view: parts[0], sub: parts[1] || '' };
+}
+
+function syncRouteSeo(route) {
+  if (!window.QDSeo || typeof window.QDSeo.resolveSeoMeta !== 'function') return;
+  const meta = window.QDSeo.resolveSeoMeta(route);
+  document.title = meta.title;
+  const setMeta = (selector, attr, val) => {
+    const el = document.head && document.head.querySelector(selector);
+    if (el && val != null) el.setAttribute(attr, val);
+  };
+  setMeta('meta[name="description"]', 'content', meta.description);
+  setMeta('meta[name="keywords"]', 'content', meta.keywords);
+  setMeta('meta[name="robots"]', 'content', meta.robots);
+  setMeta('meta[name="googlebot"]', 'content', meta.robots);
+  setMeta('link[rel="canonical"]', 'href', meta.canonicalUrl);
+  setMeta('meta[property="og:title"]', 'content', meta.title);
+  setMeta('meta[property="og:description"]', 'content', meta.description);
+  setMeta('meta[property="og:url"]', 'content', meta.canonicalUrl);
+  setMeta('meta[name="twitter:title"]', 'content', meta.title);
+  setMeta('meta[name="twitter:description"]', 'content', meta.description);
+  const schemaEl = document.getElementById('qdRouteSchema');
+  if (schemaEl && typeof window.QDSeo.buildJsonLd === 'function') {
+    schemaEl.textContent = JSON.stringify(window.QDSeo.buildJsonLd(meta));
+  }
 }
 
 function navigate(hash) {
@@ -751,6 +781,7 @@ function render() {
 
 function renderRoute() {
   const route = parseRoute();
+  syncRouteSeo(route);
   const app = $('#app');
   document.body.classList.remove('switcher-open');
   document.body.dataset.view = route.view;
@@ -884,6 +915,14 @@ function renderRoute() {
   const fn = views[route.view] || viewHome;
   app.innerHTML = fn();
   if (fn === viewHome) setupLandingSnap();
+  if (route.view === 'services') {
+    const qParam = new URLSearchParams(location.search || '').get('q');
+    const svcInput = $('#svcSearch');
+    if (qParam && svcInput) {
+      svcInput.value = qParam;
+      filterServices(qParam);
+    }
+  }
   if (route.view === 'scan' && window.ScanView) window.ScanView.mount();
   window.scrollTo(0, 0);
 }
@@ -2121,7 +2160,7 @@ function viewHome() {
     <!-- Brand logo & login floating inside full-bleed landing content -->
     <div class="qd-land-float-bar">
       <a class="brand qd-land-brand-link" href="#/" aria-label="QuikTools home">
-        <img class="mark" src="logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
+        <img class="mark" src="/logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
         <span class="brand-text"><strong>Quik<span>Tools</span></strong></span>
       </a>
       <a class="btn primary qd-land-login" href="${loggedIn ? '#/documents' : '#/login'}">${loggedIn ? 'My documents' : 'Log in'}</a>
@@ -2144,7 +2183,7 @@ function viewHome() {
         <div class="qd-snap-inner qd-land-hero">
           <div class="qd-land-grid">
             <div class="qd-land-lead">
-              <span class="qd-land-kicker">100% in your browser · Zero uploads</span>
+              <span class="qd-land-kicker">Free · No watermark · 100% in your browser</span>
               <h1>
                 <span class="qd-mask-line"><span style="--stagger:0">create documents,</span></span>
                 <span class="qd-mask-line"><span style="--stagger:1">edit PDFs &amp; images,</span></span>
@@ -2152,7 +2191,7 @@ function viewHome() {
               </h1>
             </div>
             <div class="qd-land-copy">
-              <p>QuikTools lets you make payslips, invoices, and letters, batch-convert files, write with Local AI, and edit PDFs or photos—without sending anything to a server.</p>
+              <p>Free online PDF editor &amp; compressor (no watermark), AI background remover, invoice &amp; payslip generator, HTML email signature maker, bulk CSV tools, OCR, and private Local AI—with zero server uploads.</p>
               <div class="qd-land-ctas">
                 <button type="button" class="btn qd-cta" data-snap-jump="1">See all tools ↓</button>
                 <a class="btn primary qd-cta" href="#/local-ai">${hasSavedWork() ? 'Open AI & Studio' : 'Open studio'}</a>
@@ -2193,57 +2232,57 @@ function viewHome() {
           <div class="qd-3d-stage">
             <a class="qd-3d-card" href="#/services" data-tilt-3d style="--tz:0px">
               <div class="qd-3d-depth-layer">
-                <h3>Document Generator</h3>
-                <p>Create payslips, invoices, resumes, offer letters &amp; certificates as print-ready PDFs.</p>
+                <h3>Payslip &amp; Document Generator</h3>
+                <p>Free online payslip generator, offer letters, NDAs, rent receipts &amp; 312 print-ready PDF templates.</p>
               </div>
               <span class="qd-3d-go">Open docs →</span>
             </a>
             <a class="qd-3d-card" href="#/local-ai" data-tilt-3d style="--tz:10px">
               <div class="qd-3d-depth-layer">
-                <h3>Local AI</h3>
-                <p>Ask questions, summarize notes, draft emails &amp; pull out facts on your device. No API keys.</p>
+                <h3>Quik Local AI Chat</h3>
+                <p>Private in-browser AI chatbot via WebGPU &amp; WASM. Summarize, draft &amp; build docs offline.</p>
               </div>
               <span class="qd-3d-go">Open Local AI →</span>
             </a>
             <a class="qd-3d-card" href="#/bulk" data-tilt-3d style="--tz:6px">
               <div class="qd-3d-depth-layer">
-                <h3>Bulk Tools</h3>
-                <p>Turn folders of files into clean CSVs, or create hundreds of numbered PDFs at once.</p>
+                <h3>Bulk CSV &amp; Batch Generator</h3>
+                <p>Extract structured CSV tables from PDFs, or turn spreadsheets into numbered PDF ZIP batches.</p>
               </div>
               <span class="qd-3d-go">Open bulk →</span>
             </a>
             <a class="qd-3d-card" href="#/writing" data-tilt-3d style="--tz:12px">
               <div class="qd-3d-depth-layer">
-                <h3>Writing Tools</h3>
-                <p>Paraphrase, fix grammar, humanize tone, check AI risk, translate &amp; cite offline.</p>
+                <h3>AI Paraphraser &amp; Writing</h3>
+                <p>Free offline paraphraser, grammar checker, AI humanizer, detector, translator &amp; APA citations.</p>
               </div>
               <span class="qd-3d-go">Open writing →</span>
             </a>
             <a class="qd-3d-card" href="#/pdftools" data-tilt-3d style="--tz:8px">
               <div class="qd-3d-depth-layer">
-                <h3>PDF Studio</h3>
-                <p>Merge, split, compress, sign, run OCR, and permanently redact sensitive PDFs.</p>
+                <h3>PDF Editor &amp; Compressor</h3>
+                <p>Edit PDF text no watermark, compress to exact KB/MB, merge, split, e-sign, PDF to Word &amp; redact.</p>
               </div>
               <span class="qd-3d-go">Open PDFs →</span>
             </a>
             <a class="qd-3d-card" href="#/imagestudio" data-tilt-3d style="--tz:14px">
               <div class="qd-3d-depth-layer">
-                <h3>Image Studio</h3>
-                <p>Crop ID &amp; passport sheets, remove backgrounds, stitch screenshots &amp; strip GPS data.</p>
+                <h3>AI Background Remover &amp; Images</h3>
+                <p>Remove photo backgrounds to transparent PNG, make passport &amp; ID sheets, compress &amp; strip EXIF.</p>
               </div>
               <span class="qd-3d-go">Open images →</span>
             </a>
-            <a class="qd-3d-card" href="#/guide" data-tilt-3d style="--tz:6px">
+            <a class="qd-3d-card" href="#/invoices" data-tilt-3d style="--tz:6px">
               <div class="qd-3d-depth-layer">
-                <h3>Guided Setup</h3>
-                <p>Step-by-step checklists for visa, travel, hiring &amp; tax packs with official form links.</p>
+                <h3>GST &amp; VAT Invoice Generator</h3>
+                <p>Create free tax invoices across 47 countries, purchase bills, statements &amp; bank reconciliation.</p>
               </div>
-              <span class="qd-3d-go">Open setup →</span>
+              <span class="qd-3d-go">Open invoicing →</span>
             </a>
             <a class="qd-3d-card" href="#/filetools" data-tilt-3d style="--tz:10px">
               <div class="qd-3d-depth-layer">
-                <h3>Scan &amp; Security</h3>
-                <p>Edit or clear hidden file metadata, lock PDFs with AES-256, or unlock files you own.</p>
+                <h3>Metadata, OCR &amp; AES-256 Lock</h3>
+                <p>Edit or strip PDF &amp; PNG metadata, convert scans with OCR, or encrypt PDFs with AES-256.</p>
               </div>
               <span class="qd-3d-go">Open security →</span>
             </a>
@@ -2362,10 +2401,22 @@ function viewHome() {
           <div class="qd-land-ctas qd-center-ctas">
             <a class="btn primary qd-cta" href="#/services">Launch studio</a>
             <a class="btn qd-cta" href="#/local-ai">Local AI</a>
-            <a class="btn qd-cta" href="#/bulk">Bulk tools</a>
+            <a class="btn qd-cta" href="#/pdftools">PDF studio</a>
             <a class="btn qd-cta" href="#/writing">Writing tools</a>
             <a class="btn qd-cta" href="#/imagestudio">Image studio</a>
           </div>
+          <nav class="qd-seo-tool-links" aria-label="Popular direct tools">
+            <a href="/pdftools/editor">PDF Editor</a>
+            <a href="/pdftools/compress">Compress PDF</a>
+            <a href="/pdftools/fillsign">Fill &amp; Sign PDF</a>
+            <a href="/imagestudio/bg">AI Background Remover</a>
+            <a href="/imagestudio/passport">Passport Photos</a>
+            <a href="/services">Payslip Generator</a>
+            <a href="/invoices">Invoice Maker</a>
+            <a href="/writing/paraphraser">AI Paraphraser</a>
+            <a href="/emailsig">Email Signature</a>
+            <a href="/scan">Online OCR</a>
+          </nav>
           <p class="qd-launch-legal"><a href="#/terms">Terms &amp; Conditions · How we keep your data private →</a></p>
         </div>
       </section>
@@ -9983,7 +10034,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const userReset = $('#userReset');
   if (userReset) userReset.addEventListener('click', resetDemo);
 
-  window.addEventListener('hashchange', () => {
+  const handleRouteTransition = () => {
     closeModal();
     closeMenu();
     closeNavMenus();
@@ -10015,6 +10066,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const q = $('#svcSearch');
     if (q) q.focus();
+  };
+  window.addEventListener('hashchange', handleRouteTransition);
+  window.addEventListener('popstate', handleRouteTransition);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest ? e.target.closest('.qd-seo-tool-links a[href^="/"]') : null;
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const href = a.getAttribute('href');
+    if (!href) return;
+    e.preventDefault();
+    if (history.pushState) {
+      history.pushState(null, '', href);
+      if (location.hash) history.replaceState(null, '', href);
+      handleRouteTransition();
+    } else {
+      location.hash = '#' + href;
+    }
   });
 
   // hub search exists only after render; bind once here too

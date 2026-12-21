@@ -105,6 +105,11 @@
     const head = page.querySelector(':scope > .page-head') || page.querySelector(':scope > .page-head.bulk-head');
     const actions = head && head.querySelector('.page-actions');
     const lede = head && head.querySelector('.lede');
+    const rawH1 = head && head.querySelector('h1');
+    const h1Text = labelOf(rawH1 && rawH1.textContent)
+      || (window.QDSeo && typeof window.QDSeo.resolveSeoMeta === 'function'
+        ? window.QDSeo.resolveSeoMeta({ view, sub: (location.pathname.split('/')[2] || location.hash.split('/')[2] || '') }).title.replace(/\s*\|\s*QuikTools$/, '')
+        : '');
 
     const toolbar = document.createElement('div');
     toolbar.className = 'page-toolbar';
@@ -117,6 +122,8 @@
 
     while (page.firstChild) surface.appendChild(page.firstChild);
 
+    if (head) head.remove();
+
     if (lede) {
       const intro = document.createElement('p');
       intro.className = 'page-intro';
@@ -124,7 +131,13 @@
       surface.insertBefore(intro, surface.firstChild);
     }
 
-    if (head) head.remove();
+    if (h1Text && !surface.querySelector('h1')) {
+      const srH1 = document.createElement('h1');
+      srH1.className = 'sr-only';
+      srH1.textContent = h1Text;
+      surface.insertBefore(srH1, surface.firstChild);
+    }
+
     surface.insertBefore(toolbar, surface.firstChild);
 
     const withRail = RAIL_VIEWS.includes(view) && !surface.querySelector(LIST_MARKERS.join(','));

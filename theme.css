@@ -6447,6 +6447,29 @@ body[data-view="home"] .shell-main > #app {
   color: #F5F4ED;
 }
 
+.qd-seo-tool-links {
+  margin: 18px auto 0;
+  max-width: 780px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  font-size: 12px;
+}
+
+.qd-seo-tool-links a {
+  color: rgba(245, 244, 237, 0.72);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(245, 244, 237, 0.22);
+  padding-bottom: 1px;
+  transition: color .18s ease, border-color .18s ease;
+}
+
+.qd-seo-tool-links a:hover {
+  color: #F5F4ED;
+  border-color: rgba(245, 244, 237, 0.7);
+}
+
 /* Terms & Privacy Page (#/terms) */
 .terms-wrap {
   display: grid;
