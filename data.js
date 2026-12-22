@@ -435,6 +435,9 @@ This certificate is issued at the request of the employee {{purpose}} and does n
   },
 };
 
+/* Custom documents built by the Universal Document Engine (not shown in the catalogue grid). */
+DOC_TYPES.custom = { label: 'Custom document', layout: 'letter', fields: [], body: '', subject: '' };
+
 const TYPE_ORDER = ['payslip', 'joining', 'relieving', 'experience', 'termination',
   'employmentCertificate', 'bonafide', 'salaryCertificate', 'marksheet', 'degree'];
 

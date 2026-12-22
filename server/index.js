@@ -19,6 +19,7 @@ const {
 const { query, pool, withTransaction } = require('./db');
 const { prune } = require('./prune');
 const { mergeWorkspace } = require('./workspace-merge');
+const { createWebToolHandlers } = require('./web-tools');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 8080);
@@ -225,6 +226,11 @@ setInterval(() => {
 
 app.use('/api/auth', rateLimit('auth', 40, 600000));
 app.use('/api/session/guest', rateLimit('guest', 30, 600000));
+
+/* Web tools: SSRF-hardened page fetch and web search (top 5 results). */
+const webToolHandlers = createWebToolHandlers(process.env);
+app.get('/api/search', rateLimit('websearch', 30, 600000), webToolHandlers.search);
+app.post('/api/fetch', rateLimit('webfetch', 30, 600000), webToolHandlers.fetch);
 
 /* ---------------- sessions ---------------- */
 async function loadSession(req) {

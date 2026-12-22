@@ -586,6 +586,25 @@ window.QDDocStudio = {
     syncDocsCount();
     return doc;
   },
+  createCustomDoc(blueprint) {
+    if (isReadOnly()) return null;
+    if (!blueprint || typeof blueprint !== 'object') return null;
+    let bp;
+    try { bp = JSON.parse(JSON.stringify(blueprint)); } catch (err) { return null; }
+    const doc = makeDoc('custom', '', { subject: bp.title || 'Custom document' });
+    doc.type = 'custom';
+    doc.subject = bp.title || doc.subject;
+    doc.blueprint = bp;
+    if (bp.values && bp.values.date) doc.date = bp.values.date;
+    if (bp.values && bp.values.place) doc.place = bp.values.place;
+    if (bp.values && bp.values.refNo) doc.refNo = bp.values.refNo;
+    if (bp.templateId) doc.template = bp.templateId;
+    ws.docs.push(doc);
+    ws.activeDocId = doc.id;
+    scheduleSave();
+    syncDocsCount();
+    return doc;
+  },
   getDoc: (id) => ws.docs.find((d) => d.id === id) || null,
   docTitle: (doc) => docTypeTitle(doc),
   templatesFor: (type) => templatesFor(type),

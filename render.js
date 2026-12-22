@@ -2365,6 +2365,12 @@ function templateFor(doc) {
    Document assembly
    ============================================================ */
 function renderDocument(ws, rawDoc) {
+  // Custom documents made by the Universal Document Engine use the shared blueprint renderer.
+  if (rawDoc && rawDoc.type === 'custom' && rawDoc.blueprint && window.QuikHarness && window.QuikHarness.documents) {
+    try {
+      return window.QuikHarness.documents.renderCustomDocHtml(rawDoc.blueprint, { brand: ws.brand, missingChips: true });
+    } catch (err) { /* fall through to the standard renderer */ }
+  }
   const emp = (rawDoc.employeeData && Object.keys(rawDoc.employeeData).length)
     ? rawDoc.employeeData
     : (ws.team.find((e) => e.id === rawDoc.employeeId) || { name: '', designation: '' });
@@ -2465,6 +2471,10 @@ function renderDocCard(ws, doc, opts = {}) {
 }
 
 function docTypeTitle(doc) {
+  if (doc && doc.type === 'custom') {
+    if (doc.blueprint && doc.blueprint.title) return doc.blueprint.title;
+    return doc.subject || 'Custom document';
+  }
   const t = typeDef(doc.type);
   return doc.type === 'payslip' ? `${t.label} · ${monthLabel(doc.period)}` : t.label;
 }

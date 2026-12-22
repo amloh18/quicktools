@@ -1476,10 +1476,31 @@
     render();
   }
 
+  /** Cross-tool bridge: load rows from the Spreadsheet Studio into Create in Bulk. */
+  function openDataset(input) {
+    const src = input || {};
+    const headers = (Array.isArray(src.headers) ? src.headers : []).map((h) => String(h == null ? '' : h).trim()).filter((h, i, all) => h !== '' || all.indexOf(h) === i);
+    const rawRows = Array.isArray(src.rows) ? src.rows : [];
+    if (!headers.length || !rawRows.length) return false;
+    const rows = rawRows.map((r) => {
+      if (Array.isArray(r)) return headers.map((_h, i) => (r[i] == null ? '' : String(r[i])));
+      return headers.map((h) => (r && r[h] != null ? String(r[h]) : ''));
+    });
+    ui.dataset = { name: String(src.name || 'Spreadsheet rows'), encoding: 'utf-8', delimiter: ',', headers, rows, raggedRowIndices: [] };
+    ui.selectedFileId = null;
+    ui.mode = 'records_to_docs';
+    ui.previewIndex = 0;
+    ui.pasteOpen = false;
+    try { refreshMappings(); } catch (err) { /* mappings refresh is best-effort */ }
+    if (rootEl) render();
+    return true;
+  }
+
   window.QDBulkUI = {
     handles(view) { return view === 'bulk'; },
     mount,
     onAction() { return false; },
+    openDataset,
     _state: () => ui,
     _exportZip: () => exportDocsBatch('zip'),
   };

@@ -424,6 +424,7 @@
     if (stage != null) state.stage = stage;
     if (ui.mascotIco) ui.mascotIco.dataset.state = status;
     syncFloatProgress();
+    try { syncMascotFromStatus(status); } catch (err) { /* mascot is decorative */ }
     emit();
   }
 
@@ -450,6 +451,22 @@
   function hideProgress() {
     if (ui.progress) ui.progress.classList.remove('is-on');
     syncFloatProgress();
+  }
+
+  /** Keeps the mascot state in sync with inference state (respecting an open sidebar form). */
+  function syncMascotFromStatus(status) {
+    if (!qhMascot || !qhMascot()) return;
+    if (status === 'downloading' || status === 'loading') { dsSetMascot('waking_model'); return; }
+    if (status === 'thinking' || status === 'writing' || status === 'running') { dsSetMascot('thinking'); return; }
+    if (status === 'error') { dsSetMascot('recovering'); return; }
+    if (status === 'idle' || status === 'ready') {
+      let formOpen = false;
+      try {
+        formOpen = !!((laiState.docSession && laiState.docSession.active) || (qhSheets() && qhSheets().session && qhSheets().session.hasActive()));
+      } catch (err) { formOpen = false; }
+      if (formOpen && !laiState.running) dsSetMascot('waiting_for_user');
+      else if (!laiState.running) dsSetMascot('idle');
+    }
   }
 
   function ensureLoaded(opts) {
@@ -670,7 +687,10 @@
     if (worker && !workerFailed) return worker;
     workerFailed = false;
     try {
-      worker = new Worker('/ai-worker.js?v=20261221z10');
+      // The harness facade speaks the same protocol as ai-worker.js, but runs the
+      // model inside the resource scheduler (Web Locks, offload-not-delete, quota checks).
+      const harness = window.QuikHarness;
+      worker = (harness && typeof harness.createChatWorker === 'function' && harness.createChatWorker()) || new Worker('/ai-worker.js?v=20261221z10');
       worker.onmessage = onWorkerMessage;
       worker.onerror = (ev) => {
         workerFailed = true;
@@ -795,6 +815,7 @@
     if (ticker) { clearInterval(ticker); ticker = 0; }
     hideProgress();
     setStatus('idle', 'Memory freed. Cached files stay on this device.');
+    try { dsSetMascot('offloaded'); } catch (err2) { /* ignore */ }
     if (ui.error) ui.error.textContent = '';
     const lbl = $('#qdAiModelLabel');
     if (lbl) lbl.textContent = 'Private helper · ready to type';
@@ -805,6 +826,7 @@
   }
 
   function hardResetWorker() {
+    if (laiAgentAbort) { try { laiAgentAbort.abort(); } catch (err) { /* ignore */ } laiAgentAbort = null; }
     activeRunCallbacks = null;
     if (ticker) { clearInterval(ticker); ticker = 0; }
     state.pending = '';
@@ -1249,6 +1271,7 @@
     get ready() { return !!state.ready; },
     get device() { return state.device; },
     ask,
+    get models() { return LAI_MODELS; },
     checkOfflineReady,
     parseJsonRows,
     cleanModelText,
@@ -1354,20 +1377,33 @@
 
   function readLaiPrefs() {
     try {
+      const harness = window.QuikHarness;
+      if (harness && harness.prefs && typeof harness.prefs.get === 'function') {
+        const saved = harness.prefs.get('localAi', null);
+        return saved && typeof saved === 'object' ? saved : {};
+      }
       const raw = JSON.parse(localStorage.getItem(LAI_PREFS_KEY) || '{}');
       return raw && typeof raw === 'object' ? raw : {};
     } catch (err) { return {}; }
   }
 
   function saveLaiPrefs() {
+    const payload = {
+      modelId: laiState.modelId,
+      preferDevice: laiState.preferDevice,
+      length: laiState.length,
+      tone: laiState.tone,
+      creativity: laiState.creativity,
+      webMode: laiState.webMode,
+    };
     try {
-      localStorage.setItem(LAI_PREFS_KEY, JSON.stringify({
-        modelId: laiState.modelId,
-        preferDevice: laiState.preferDevice,
-        length: laiState.length,
-        tone: laiState.tone,
-        creativity: laiState.creativity,
-      }));
+      const harness = window.QuikHarness;
+      if (harness && harness.prefs && typeof harness.prefs.set === 'function') {
+        // Guest prefs go to the ephemeral store (sessionStorage); logged-in prefs persist to the account store.
+        harness.prefs.setMany({ localAi: payload, modelId: payload.modelId, preferDevice: payload.preferDevice, length: payload.length, tone: payload.tone, creativity: payload.creativity });
+        return;
+      }
+      localStorage.setItem(LAI_PREFS_KEY, JSON.stringify(payload));
     } catch (err) { /* ignore */ }
   }
 
@@ -1379,6 +1415,7 @@
     length: LENGTH_OPTS.some((l) => l.id === initPrefs.length) ? initPrefs.length : 'balanced',
     tone: TONE_OPTS.some((t) => t.id === initPrefs.tone) ? initPrefs.tone : 'natural',
     creativity: TEMP_OPTS.some((c) => c.id === initPrefs.creativity) ? initPrefs.creativity : 'precise',
+    webMode: ['auto', 'on', 'off'].includes(initPrefs.webMode) ? initPrefs.webMode : 'auto',
     prompt: '',
     context: '',
     showContext: false,
@@ -1391,6 +1428,11 @@
     error: '',
     banner: null,
     docSession: null,
+    lastFinished: null,
+    sheetSel: null,
+    sheetMsg: '',
+    sheetMsgKind: 'ok',
+    sheetRowDraft: {},
     stampDraft: null,
     confirmedWarnModelId: '',
     deviceCap: {
@@ -2025,6 +2067,52 @@
     return '';
   }
 
+  /* ---------------- Client-side live web lookup (keyless, zero-server) ---------------- */
+  function laiPrivacyMode() {
+    try {
+      const h = window.QuikHarness;
+      if (h && h.privacy && typeof h.privacy.get === 'function') return h.privacy.get();
+    } catch (err) { /* ignore */ }
+    return 'local-first';
+  }
+
+  /** Air-gapped privacy mode always forces web lookup Off. */
+  function laiWebModeEffective() {
+    if (laiPrivacyMode() === 'air-gapped') return 'off';
+    return ['auto', 'on', 'off'].includes(laiState.webMode) ? laiState.webMode : 'auto';
+  }
+
+  function laiWebPillHtml() {
+    const air = laiPrivacyMode() === 'air-gapped';
+    const mode = laiWebModeEffective();
+    const label = mode === 'on' ? 'On' : mode === 'off' ? 'Off' : 'Auto';
+    const titles = {
+      auto: 'Web: Auto — fetch live web data when the question needs it. Sends only the short search query.',
+      on: 'Web: On — always check live web data for questions. Sends only the short search query.',
+      off: 'Web: Off — answer from the local model only. No internet requests.',
+    };
+    const title = air ? 'Web: Off (forced) — Privacy Mode is Air-gapped. No internet requests.' : titles[mode];
+    return `<button class="btn mini ghost lai-web-pill" type="button" data-lai="web-toggle" data-web-mode="${mode}" ${air ? 'disabled' : ''} aria-label="Web lookup: ${label}. Click to change." title="${escHtml(title)}"><span class="lai-web-dot" data-mode="${mode}" aria-hidden="true"></span>Web: ${label}</button>`;
+  }
+
+  function renderWebExtrasHtml(msg) {
+    if (!msg || msg.streaming) return '';
+    const note = msg.webNote ? `<div class="lai-web-note" role="note">${escHtml(msg.webNote)}</div>` : '';
+    const list = Array.isArray(msg.sources) ? msg.sources : [];
+    if (!list.length) return note;
+    const chips = list.map((s, i) => {
+      const url = /^https?:\/\//i.test(String((s && s.url) || '')) ? String(s.url) : '';
+      if (!url) return '';
+      const n = Number(s.index) || i + 1;
+      let domain = String((s && s.domain) || '');
+      if (!domain) { try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch (err) { domain = url; } }
+      const title = String((s && s.title) || domain || url);
+      return `<a class="lai-web-source" href="${escHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escHtml(title)}"><span class="lai-web-source-n">[${n}]</span><span class="lai-web-source-d">${escHtml(domain)}</span></a>`;
+    }).join('');
+    if (!chips) return note;
+    return `${note}<div class="lai-web-sources" aria-label="Live web sources"><span class="lai-web-sources-label">Live sources</span>${chips}</div>`;
+  }
+
   function renderMessageBubbleHtml(msg, idx, mod) {
     const isEditing = laiState.editingIdx === idx;
     if (msg.role === 'user') {
@@ -2070,7 +2158,7 @@
             <button type="button" class="btn mini primary" data-lai="save-edit">Save</button>
             <button type="button" class="btn mini ghost" data-lai="cancel-edit">Cancel</button>
           </div>
-        </div>` : `<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'))}</div>${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}`}
+        </div>` : `${chatExtrasHtml(msg)}${msg.webStatus ? `<div class="lai-web-status" role="status" aria-live="polite"><span class="lai-web-spinner" aria-hidden="true"></span><span>${escHtml(msg.webStatus)}</span></div>` : ''}<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'))}</div>${renderWebExtrasHtml(msg)}${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}`}
       </div>
     </div>`;
   }
@@ -2126,6 +2214,10 @@
       const host = $('#docsSidebar');
       if (host) host.setAttribute('aria-hidden', 'true');
     }
+    try {
+      const sheetOpen = qhSheets && qhSheets() && qhSheets().session && qhSheets().session.hasActive();
+      if (!sheetOpen && !laiState.running) dsSetMascot('idle');
+    } catch (err) { /* ignore */ }
     const page = activeChatHost();
     if (page && !laiState.running && laiState.editingIdx < 0 && !page.querySelector('.lai-sign-pad-box, .lai-text-edit-box')) {
       renderLocalAiPage(page);
@@ -2154,6 +2246,7 @@
     laiState.messages.push(msg);
     const page = activeChatHost();
     if (page) renderLocalAiPage(page);
+    persistChatState();
     return laiState.messages.length - 1;
   }
 
@@ -2166,9 +2259,851 @@
     return b ? b.docTitle(rec.doc) : 'Document';
   }
 
+  /* ============================================================
+     Universal Document Engine + Spreadsheet Studio + Mascot glue
+     ============================================================ */
+  function qh() { return window.QuikHarness || null; }
+  function qhDocs() { const h = qh(); return h && h.documents ? h.documents : null; }
+  function qhSheets() { const h = qh(); return h && h.spreadsheets ? h.spreadsheets : null; }
+  function qhMascot() { const h = qh(); return h && h.mascot ? h.mascot : null; }
+  function dsSetMascot(state, opts) {
+    const m = qhMascot();
+    if (!m) return;
+    const fn = m.setState || m.setMascotState;
+    if (typeof fn === 'function') fn(state, opts || {});
+  }
+  function dsPulseMascot(state) {
+    const m = qhMascot();
+    if (!m) return;
+    const fn = m.pulse || m.pulseMascotState || m.setState || m.setMascotState;
+    if (typeof fn === 'function') fn(state, {});
+  }
+  function dsSyncMascot() {
+    const m = qhMascot();
+    if (!m) return;
+    const fn = m.sync || m.syncMascotHosts;
+    if (typeof fn === 'function') fn();
+  }
+
+  function dsEnsureSessionExtras(sess) {
+    if (!sess) return null;
+    if (!Array.isArray(sess.touched)) sess.touched = [];
+    if (!Array.isArray(sess.aiFilled)) sess.aiFilled = [];
+    if (!Array.isArray(sess.conflicts)) sess.conflicts = [];
+    if (!sess.undo) {
+      const docs = qhDocs();
+      if (docs && typeof docs.UndoStack === 'function') {
+        try { sess.undo = new docs.UndoStack(10); } catch (err) { sess.undo = null; }
+      }
+    }
+    return sess;
+  }
+
+  function dsCanonicalCtx() {
+    const rec = dsResolveRecord();
+    const b = dsBridge();
+    const ws = b ? b.ws() : null;
+    const brand = (ws && ws.brand) || {};
+    let person = {};
+    try {
+      if (rec && rec.engine === 'doc' && ws) {
+        const team = ws.team || [];
+        person = team.find((p) => p.id === rec.doc.employeeId) || team[0] || {};
+      } else if (rec && rec.engine === 'invoice' && rec.st) {
+        person = InvoiceEngine.customerById(rec.st, rec.inv.customerId) || {};
+      }
+    } catch (err) { person = {}; }
+    return { brand, person };
+  }
+
+  function dsBrandKeyToBp(brandKey) {
+    const map = {
+      name: 'issuer.name', legalName: 'issuer.legalName', address: 'issuer.address', city: 'issuer.city',
+      email: 'issuer.email', phone: 'issuer.phone', website: 'issuer.website', gstin: 'issuer.gstin',
+      pan: 'issuer.pan', cin: 'issuer.cin', signatoryName: 'issuer.signatory', signatoryRole: 'issuer.signatoryRole',
+    };
+    return map[brandKey] || '';
+  }
+
+  /** Wraps the active document / invoice in the shared DocumentBlueprint schema. */
+  function dsBlueprint() {
+    const sess = dsEnsureSessionExtras(laiState.docSession);
+    const rec = dsResolveRecord();
+    const docs = qhDocs();
+    if (!sess || !rec || !docs || rec.engine === 'emailsig') return null;
+    const ctx = dsCanonicalCtx();
+    let bp = null;
+    try {
+      if (rec.engine === 'invoice') {
+        bp = docs.blueprintFromInvoice(rec.inv, InvoiceEngine.customerById(rec.st, rec.inv.customerId) || null, ctx);
+      } else if (rec.doc.type === 'custom' && rec.doc.blueprint) {
+        const v = docs.validateDocumentBlueprint(rec.doc.blueprint);
+        bp = v.ok ? v.blueprint : docs.buildDocumentBlueprint({
+          id: rec.doc.id, docType: 'custom', title: (rec.doc.blueprint && rec.doc.blueprint.title) || rec.doc.subject || 'Custom document',
+          fields: (rec.doc.blueprint && rec.doc.blueprint.fields) || [], values: (rec.doc.blueprint && rec.doc.blueprint.values) || {},
+          sections: (rec.doc.blueprint && rec.doc.blueprint.sections) || [],
+        }, ctx);
+      } else {
+        const b = dsBridge();
+        bp = docs.blueprintFromLegacyDoc(rec.doc, b ? b.findType(rec.doc.type) : null, ctx);
+      }
+    } catch (err) { bp = null; }
+    if (bp) bp.userTouchedFields = Array.from(new Set([].concat(bp.userTouchedFields || [], sess.touched || [])));
+    return bp;
+  }
+
+  function dsNoteFieldTouched(key) {
+    const sess = dsEnsureSessionExtras(laiState.docSession);
+    if (!sess || !key) return;
+    if (!sess.touched.includes(key)) sess.touched.push(key);
+  }
+
+  function dsMissingItems(bp) {
+    const docs = qhDocs();
+    if (!bp || !docs) return [];
+    let out = [];
+    try { out = (docs.validateForExport(bp).missing || []).slice(); } catch (err) { out = []; }
+    try {
+      (docs.missingPlaceholders(bp) || []).forEach((m) => { if (!out.some((x) => x.key === m.key)) out.push(m); });
+    } catch (err) { /* ignore */ }
+    return out;
+  }
+
+  function dsConflictBannerHtml(sess) {
+    const list = (sess && sess.conflicts) || [];
+    if (!list.length) return '';
+    const esc = (x) => escHtml(String(x == null ? '' : x));
+    return `<div class="ds-sec ds-conflict-sec">
+      <h4>Your edits are protected (${list.length})</h4>
+      <p class="ds-hint">You edited ${list.length === 1 ? 'this field' : 'these fields'} in the sidebar. Choose which value to keep.</p>
+      ${list.map((c) => `<div class="ds-conflict-row">
+        <div class="ds-conflict-info"><b>${esc(c.label || c.key)}</b><small>Yours: ${esc(c.current)} · AI: ${esc(c.proposed)}</small></div>
+        <span class="ds-conflict-toggle">
+          <button type="button" class="btn mini primary" data-ds-conflict="${esc(c.key)}" data-ds-choice="mine">Keep mine</button>
+          <button type="button" class="btn mini" data-ds-conflict="${esc(c.key)}" data-ds-choice="ai">Use AI</button>
+        </span>
+      </div>`).join('')}
+    </div>`;
+  }
+
+  /** Details form for a custom document blueprint (same chrome as catalogue docs). */
+  function dsCustomDetailsHtml(doc, bp) {
+    const esc = (x) => escHtml(String(x == null ? '' : x));
+    const fields = (bp.fields || []).filter((f) => f.tab !== 'branding' && f.tab !== 'stamp');
+    const sections = bp.sections || [];
+    const bodyTpl = sections.map((s) => s.bodyTemplate || '').join('\n\n');
+    const fieldHtml = fields.map((f) => {
+      const val = bp.values && bp.values[f.key] != null ? bp.values[f.key] : '';
+      const req = f.required ? ' <em class="ds-req">*</em>' : '';
+      const label = `<span>${esc(f.label)}${req}</span>`;
+      if (f.type === 'textarea' || f.type === 'table') {
+        const rows = Math.min(8, Math.max(2, String(val || '').split('\n').length + 1));
+        return `<label class="field span2">${label}<textarea rows="${rows}" data-ds-bp="${esc(f.key)}" placeholder="${esc(f.label)}">${esc(val)}</textarea></label>`;
+      }
+      const inputType = f.type === 'date' ? 'date' : (f.type === 'number' || f.type === 'currency' ? 'number' : 'text');
+      const step = f.type === 'currency' ? ' step="any"' : '';
+      return `<label class="field ${f.type === 'textarea' ? 'span2' : ''}">${label}<input type="${inputType}"${step} data-ds-bp="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.label)}" /></label>`;
+    }).join('');
+    const bodyField = `<label class="field span2"><span>Body text (optional override)</span>
+      <textarea rows="5" class="ds-body-ta" data-ds-bp-body placeholder="Leave blank to use the generated sections above.">${esc(doc.body || '')}</textarea></label>`;
+    return `
+      <div class="ds-sec">
+        <h4>${esc(bp.title || 'Custom document')}</h4>
+        <p class="ds-hint">Fill these fields in. Values you type here are kept safe from AI overwrites. You can also type details in chat, for example "set ${esc((fields[0] && fields[0].label) || 'field')} to …".</p>
+        <div class="grid2">${fieldHtml || '<p class="ds-hint">This document has no extra fields. Edit the body text below.</p>'}${bodyField}</div>
+      </div>
+      <div class="ds-sec">
+        <h4>Sections <small>${sections.length} block${sections.length === 1 ? '' : 's'}</small></h4>
+        <p class="ds-hint">Missing fields show as clickable [+ Add field] chips in Preview. Placeholders look like {{field_key}}.</p>
+        <pre class="ds-sections-pre">${esc(bodyTpl.slice(0, 600))}</pre>
+      </div>
+      <div class="ds-foot-cta">
+        <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; view preview →</button>
+      </div>`;
+  }
+
+  /** Adds data-field-key attributes plus AI filled / user touched ring classes after a sidebar paint. */
+  function dsDecorateSidebar(host, bp) {
+    const sess = dsEnsureSessionExtras(laiState.docSession);
+    if (!host || !sess) return;
+    const ai = new Set(sess.aiFilled || []);
+    const touched = new Set([].concat(sess.touched || [], (bp && bp.userTouchedFields) || []));
+    const mark = (el, key) => {
+      if (!el || !key) return;
+      if (!el.dataset.fieldKey) el.dataset.fieldKey = key;
+      const isAi = ai.has(key);
+      el.classList.toggle('ds-field-ai', isAi);
+      el.classList.toggle('ds-field-touched', touched.has(key) && !isAi);
+      const wrap = el.closest('.field') || el.closest('label');
+      if (wrap && wrap !== el) {
+        wrap.classList.toggle('ds-field-ai', isAi);
+        wrap.classList.toggle('ds-field-touched', touched.has(key) && !isAi);
+      }
+    };
+    host.querySelectorAll('[data-ds-doc]').forEach((el) => mark(el, el.dataset.dsDoc));
+    host.querySelectorAll('[data-ds-field]').forEach((el) => mark(el, el.dataset.dsField));
+    host.querySelectorAll('[data-ds-person]').forEach((el) => mark(el, 'recipient.' + el.dataset.dsPerson));
+    host.querySelectorAll('[data-ds-bp]').forEach((el) => mark(el, el.dataset.dsBp));
+    host.querySelectorAll('[data-ds-brand]').forEach((el) => mark(el, dsBrandKeyToBp(el.dataset.dsBrand)));
+    if (ai.size) {
+      const body = host.querySelector('.ds-body');
+      if (body && !body.querySelector('.ds-ai-note')) {
+        body.insertAdjacentHTML('afterbegin', `<div class="ds-ai-note">${icoSvg('spark', '')} <span><b>AI filled ${ai.size} field${ai.size === 1 ? '' : 's'}</b> — give ${ai.size === 1 ? 'it' : 'them'} a quick check, then Save &amp; continue.</span></div>`);
+      }
+    }
+  }
+
+  function dsSnapshotRecord() {
+    const rec = dsResolveRecord();
+    if (!rec) return null;
+    try {
+      if (rec.engine === 'invoice') return JSON.stringify({ engine: 'invoice', id: rec.inv.id, inv: rec.inv, customers: rec.st.customers || [] });
+      if (rec.engine === 'doc') return JSON.stringify({ engine: 'doc', id: rec.doc.id, doc: rec.doc });
+    } catch (err) { /* ignore unserializable */ }
+    return null;
+  }
+
+  function dsPushUndo() {
+    const sess = dsEnsureSessionExtras(laiState.docSession);
+    if (!sess || !sess.undo) return;
+    const snap = dsSnapshotRecord();
+    if (snap) sess.undo.push(snap);
+  }
+
+  function dsRestoreSnapshot(snapStr) {
+    const rec = dsResolveRecord();
+    if (!rec || !snapStr) return false;
+    try {
+      const snap = JSON.parse(snapStr);
+      if (snap.engine === 'invoice' && rec.engine === 'invoice') {
+        if (!snap.inv || snap.inv.id !== rec.inv.id) return false;
+        Object.keys(rec.inv).forEach((k) => { if (!(k in snap.inv)) delete rec.inv[k]; });
+        Object.assign(rec.inv, snap.inv);
+        if (Array.isArray(snap.customers)) rec.st.customers = snap.customers;
+        InvoiceEngine.persist();
+        return true;
+      }
+      if (snap.engine === 'doc' && rec.engine === 'doc') {
+        const b = dsBridge();
+        if (!b || !snap.doc || snap.doc.id !== rec.doc.id) return false;
+        const doc = b.getDoc(rec.doc.id);
+        if (!doc) return false;
+        Object.keys(doc).forEach((k) => { if (!(k in snap.doc)) delete doc[k]; });
+        Object.assign(doc, JSON.parse(JSON.stringify(snap.doc)));
+        b.save();
+        return true;
+      }
+    } catch (err) { /* ignore corrupt snapshot */ }
+    return false;
+  }
+
+  function dsUndoDoc() {
+    const sess = dsEnsureSessionExtras(laiState.docSession);
+    if (!sess || !sess.undo || !sess.undo.canUndo()) {
+      if (typeof toast === 'function') toast('Nothing to undo yet.');
+      return false;
+    }
+    const snap = sess.undo.pop();
+    if (!dsRestoreSnapshot(snap)) return false;
+    sess.aiFilled = [];
+    sess.conflicts = [];
+    if (typeof toast === 'function') toast('Undone.');
+    const host = $('#docsSidebar');
+    if (host) dsRenderSidebar(host);
+    dsRefreshPreviewIfOpen();
+    return true;
+  }
+
+  /** Writes blueprint value changes back to the legacy document / invoice / Branding / People stores. */
+  function dsWriteBlueprint(bp, changedKeys) {
+    const rec = dsResolveRecord();
+    const docs = qhDocs();
+    const b = dsBridge();
+    if (!rec || !docs) return;
+    const keys = (changedKeys || []).slice();
+    if (!keys.length) return;
+    if (rec.engine === 'invoice') {
+      keys.forEach((key) => {
+        const f = (bp.fields || []).find((x) => x.key === key);
+        if (!f) return;
+        const v = bp.values ? bp.values[key] : '';
+        const ck = f.canonicalKey || '';
+        if (ck.indexOf('invoice.') === 0) { rec.inv[ck.slice(8)] = v; rec.inv.updatedAt = new Date().toISOString(); return; }
+        if (ck.indexOf('customer.') === 0) {
+          let cust = InvoiceEngine.customerById(rec.st, rec.inv.customerId);
+          if (!cust) {
+            cust = { id: 'cust_' + Date.now().toString(36), name: '', taxId: '', email: '', phone: '', address: '', city: '', state: '', postal: '' };
+            rec.st.customers.push(cust);
+            rec.inv.customerId = cust.id;
+          }
+          cust[ck.slice(9)] = v;
+        }
+      });
+      const up = docs.splitBlueprintUpdates(bp, keys, bp.values || bp.values);
+      if (Object.keys(up.brand || {}).length && b) b.applyBrand(up.brand);
+      InvoiceEngine.persist();
+      return;
+    }
+    const up = docs.splitBlueprintUpdates(bp, keys, bp.values);
+    Object.assign(rec.doc, up.record || {});
+    if (up.fields && Object.keys(up.fields).length) rec.doc.fields = Object.assign({}, rec.doc.fields || {}, up.fields);
+    if (up.brand && Object.keys(up.brand).length && b) b.applyBrand(up.brand);
+    if (up.person && Object.keys(up.person).length && b) {
+      const ws = b.ws();
+      const team = (ws && ws.team) || [];
+      let person = team.find((p) => p.id === rec.doc.employeeId) || team[0];
+      if (person) Object.assign(person, up.person);
+    }
+    rec.doc.updatedAt = new Date().toISOString();
+    if (b) b.save();
+  }
+
+  /** Zero-token chat -> form auto-fill. Returns true when the message carried field values. */
+  function dsTryChatAutofill(text) {
+    const sess = dsEnsureSessionExtras(laiState.docSession);
+    const rec = dsResolveRecord();
+    const docs = qhDocs();
+    if (!sess || !rec || !docs || rec.engine === 'emailsig') return false;
+    const bp = dsBlueprint();
+    if (!bp) return false;
+    let ext = null;
+    try { ext = docs.extractDocumentPatchFromText(text, bp); } catch (err) { ext = null; }
+    if (!ext || !ext.patch) return false;
+    dsPushUndo();
+    const res = docs.applyDocumentPatch(bp, ext.patch, { force: false });
+    const conflicts = res.conflicts || [];
+    if (!res.ok || (!res.changedFields.length && !res.changedSections.length && !conflicts.length)) return false;
+    const nextBp = res.blueprint;
+    if (rec.engine === 'doc' && rec.doc.type === 'custom') {
+      const b = dsBridge();
+      rec.doc.blueprint = nextBp;
+      rec.doc.blueprint.userTouchedFields = Array.from(new Set([].concat(nextBp.userTouchedFields || [], sess.touched || [])));
+      rec.doc.subject = nextBp.values.subject || nextBp.title || rec.doc.subject;
+      rec.doc.updatedAt = new Date().toISOString();
+      if (b) b.save();
+    } else {
+      dsWriteBlueprint(nextBp, res.changedFields);
+    }
+    sess.aiFilled = Array.from(new Set([].concat(sess.aiFilled || [], res.changedFields || [])));
+    conflicts.forEach((c) => {
+      if (!sess.conflicts.some((x) => x.key === c.key)) sess.conflicts.push(c);
+    });
+    const firstKey = res.changedFields[0] || (conflicts[0] && conflicts[0].key) || '';
+    const firstField = firstKey ? bp.fields.find((f) => f.key === firstKey) : null;
+    const tab = firstField ? (firstField.tab === 'body' ? 'details' : firstField.tab) : 'details';
+    dsOpenSidebar(tab || 'details');
+    dsPulseMascot('autofilled_review');
+    const bits = [];
+    if (res.changedFields.length) bits.push(`${res.changedFields.length} field${res.changedFields.length === 1 ? '' : 's'} filled from chat`);
+    if (conflicts.length) bits.push(`${conflicts.length} kept your value (choose below)`);
+    dsPostAssistant(`${bits.join(' · ') || 'Fields updated'} in the sidebar — check ${res.changedFields.length === 1 ? 'it' : 'them'} once before saving.`, {
+      widget: {
+        kind: 'action-chips',
+        chips: [
+          { label: 'Review in sidebar', act: 'open-sidebar', val: tab || 'details', primary: true, icon: 'sliders' },
+          { label: 'Preview', act: 'open-sidebar', val: 'preview', icon: 'doc' },
+        ],
+      },
+    });
+    return true;
+  }
+
+  /** Export validation guard: jumps to the first missing required field instead of exporting blanks. */
+  function dsGuardExport() {
+    const rec = dsResolveRecord();
+    const docs = qhDocs();
+    if (!rec || rec.engine !== 'doc' || !docs) return true;
+    const bp = dsBlueprint();
+    if (!bp) return true;
+    let v = null;
+    try { v = docs.validateForExport(bp); } catch (err) { return true; }
+    if (!v || v.ok) return true;
+    const first = v.first || (v.missing && v.missing[0]);
+    if (!first) return true;
+    if (laiState.docSession) {
+      laiState.docSession.sidebarPanel = first.tab === 'branding' ? 'branding' : (first.tab === 'stamp' ? 'stamp' : 'details');
+    }
+    dsOpenSidebar(laiState.docSession ? laiState.docSession.sidebarPanel : 'details');
+    if (typeof toast === 'function') toast(`Add "${first.label}" before exporting.`, 'bad');
+    dsSetMascot('waiting_for_user');
+    setTimeout(() => {
+      const host = document.getElementById('docsSidebar');
+      if (!host) return;
+      let el = null;
+      try { el = host.querySelector(`[data-field-key="${String(first.key).replace(/"/g, '')}"]`); } catch (err) { el = null; }
+      if (!el) el = host.querySelector('.ds-body input, .ds-body textarea, .ds-body select');
+      if (el) {
+        try { el.scrollIntoView({ block: 'center' }); } catch (err) { /* ignore */ }
+        el.focus();
+        if (el.select) { try { el.select(); } catch (err) { /* ignore */ } }
+      }
+    }, 70);
+    return false;
+  }
+
+  function dsPostPostFinishChips() {
+    const docs = qhDocs();
+    if (!docs || typeof docs.postFinishChips !== 'function') return;
+    let chips = [];
+    try { chips = docs.postFinishChips(); } catch (err) { chips = []; }
+    if (!chips.length) return;
+    dsPostAssistant('Saved. What would you like to do next?', { widget: { kind: 'action-chips', chips } });
+  }
+
+  function dsFinishCurrentDocument() {
+    const rec = dsResolveRecord();
+    const title = dsRecordTitle();
+    if (rec && rec.engine === 'doc' && rec.doc) laiState.lastFinished = { engine: 'doc', id: rec.doc.id, type: rec.doc.type, title };
+    else if (rec && rec.engine === 'invoice' && rec.inv) laiState.lastFinished = { engine: 'invoice', id: rec.inv.id, title };
+    dsCloseSidebar();
+    laiState.docSession = null;
+    document.body.dataset.studioKind = 'doc';
+    dsSetMascot('idle');
+    const docs = qhDocs();
+    let chips = [];
+    try { chips = docs ? docs.postFinishChips() : []; } catch (err) { chips = []; }
+    dsPostAssistant(`Finished ${title} and saved it to your workspace. What next?`, { widget: { kind: 'action-chips', chips } });
+  }
+
+  function dsLastFinishedBlueprint() {
+    const b = dsBridge();
+    const docs = qhDocs();
+    const lf = laiState.lastFinished;
+    if (!b || !docs || !lf || lf.engine !== 'doc') return { doc: null, bp: null };
+    const doc = b.getDoc(lf.id);
+    if (!doc) return { doc: null, bp: null };
+    const ws = b.ws();
+    const ctx = { brand: (ws && ws.brand) || {}, person: ((ws && ws.team) || [])[0] || {} };
+    let bp = null;
+    try {
+      if (doc.type === 'custom' && doc.blueprint) bp = doc.blueprint;
+      else bp = docs.blueprintFromLegacyDoc(doc, b.findType(doc.type), ctx);
+    } catch (err) { bp = null; }
+    return { doc, bp, ctx };
+  }
+
+  function dsDownloadDataUrl(dataUrl, name) {
+    try {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = name || 'download';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) { if (typeof toast === 'function') toast('The download could not start.', 'bad'); }
+  }
+
+  function openSheetPrintWindow(html) {
+    try {
+      const w = window.open('', '_blank');
+      if (w) {
+        w.document.open();
+        w.document.write(html);
+        w.document.close();
+        w.focus();
+        setTimeout(() => { try { w.print(); } catch (err) { /* ignore */ } }, 250);
+        return;
+      }
+    } catch (err) { /* fall back to printRoot below */ }
+    const root = document.getElementById('printRoot');
+    if (root) {
+      root.innerHTML = html;
+      document.body.classList.add('printing');
+      window.print();
+      setTimeout(() => { document.body.classList.remove('printing'); root.innerHTML = ''; }, 800);
+    }
+  }
+
+  async function sheetExportAction(format) {
+    const api = qhSheets();
+    if (!api || !api.session || !api.session.hasActive()) return;
+    const snap = api.session.snapshot();
+    const bp = snap.active;
+    if (format === 'bulk') {
+      const table = api.activeTable(bp);
+      if (!table) { if (typeof toast === 'function') toast('The active sheet has no rows to send.', 'bad'); return; }
+      try { if (window.QDBulkUI && typeof window.QDBulkUI.openDataset === 'function') window.QDBulkUI.openDataset({ name: table.name, headers: table.headers, rows: table.rows }); } catch (err) { /* ignore */ }
+      if (location.hash !== '#/bulk') location.hash = '#/bulk';
+      dsPostAssistant(`Sent ${table.rows.length} rows from "${bp.title}" to Create in Bulk. Pick a document template there to generate one document per row.`);
+      return;
+    }
+    let res = null;
+    try { res = await api.io.buildSheetExport(bp, format); } catch (err) { res = { ok: false, error: String((err && err.message) || err || 'Export failed.') }; }
+    if (!res || !res.ok) { if (typeof toast === 'function') toast((res && res.error) || 'Export failed.', 'bad'); return; }
+    if (format === 'pdf') {
+      openSheetPrintWindow(res.text || '');
+      dsPostAssistant('Opened a print-ready page for "' + bp.title + '". Use Print → Save as PDF.');
+      return;
+    }
+    if (res.dataUrl) dsDownloadDataUrl(res.dataUrl, res.name);
+    if (typeof toast === 'function') toast(`Downloaded ${res.name}.`);
+    dsPostAssistant(`Exported "${bp.title}" as ${res.name}.`);
+  }
+
+  function bindSheetSidebarEvents(host) {
+    const apiNow = () => qhSheets();
+    const afterChange = () => dsSyncMascot();
+
+    host.addEventListener('keydown', (e) => {
+      if (e.target && e.target.id === 'ssFormulaInput' && e.key === 'Enter') {
+        e.preventDefault();
+        const btn = host.querySelector('[data-ss-act="commit-cell"]');
+        if (btn) btn.click();
+      }
+    });
+
+    host.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!el || !el.dataset || !el.dataset.ssRowField) return;
+      laiState.sheetRowDraft = Object.assign({}, laiState.sheetRowDraft || {}, { [el.dataset.ssRowField]: el.value });
+    });
+
+    host.addEventListener('change', (e) => {
+      const api = apiNow();
+      if (!api || !api.session || !api.session.hasActive()) return;
+      if (!host.querySelector('.ss-panel')) return;
+      const el = e.target;
+      if (!el || !el.dataset) return;
+      const sess = api.session;
+      const snap = sess.snapshot();
+      const bp = snap.active;
+      const sheet = api.engine.resolveSheet(bp, bp.activeSheetId);
+      const say = (m, kind) => { laiState.sheetMsg = m; laiState.sheetMsgKind = kind || 'ok'; dsRenderSidebar(host); };
+      if (el.id === 'ssImportFile' && el.files && el.files[0]) {
+        const file = el.files[0];
+        laiState.sheetMsg = `Importing ${file.name}…`;
+        laiState.sheetMsgKind = 'ok';
+        dsRenderSidebar(host);
+        void api.importFile(file).then((res) => {
+          laiState.sheetSel = null;
+          if (res && res.ok) { laiState.sheetMsg = `Imported ${file.name}. Formulas and values were read on this device.`; laiState.sheetMsgKind = 'ok'; }
+          else { laiState.sheetMsg = (res && res.error) || 'The file could not be imported.'; laiState.sheetMsgKind = 'bad'; }
+          dsRenderSidebar(host);
+        });
+        return;
+      }
+      if (el.dataset.ssColHead && sheet) {
+        const res = sess.patch({ ops: [{ op: 'rename_column', column: el.dataset.ssColHead, header: el.value }] }, { source: 'user' });
+        if (!res.ok) say(res.error || 'Could not rename the column.', 'bad');
+        return;
+      }
+      if (el.dataset.ssColType && sheet) {
+        const res = sess.patch({ ops: [{ op: 'format_column', column: el.dataset.ssColType, type: el.value }] }, { source: 'user' });
+        if (!res.ok) say(res.error || 'Could not change the column type.', 'bad');
+        return;
+      }
+      if (el.dataset.ssColFormat && sheet) {
+        const res = sess.patch({ ops: [{ op: 'format_column', column: el.dataset.ssColFormat, format: el.value }] }, { source: 'user' });
+        if (!res.ok) say(res.error || 'Could not set the column format.', 'bad');
+        return;
+      }
+      if (el.dataset.ssColWidth && sheet) {
+        const w = Number(el.value);
+        if (!Number.isFinite(w)) return;
+        const res = sess.patch({ ops: [{ op: 'format_column', column: el.dataset.ssColWidth, width: Math.max(30, Math.min(600, w)) }] }, { source: 'user' });
+        if (!res.ok) say(res.error || 'Could not set the column width.', 'bad');
+      }
+    });
+
+    host.addEventListener('click', (e) => {
+      const api = apiNow();
+      if (!api || !api.session || !api.session.hasActive()) return;
+      if (!host.querySelector('.ss-panel')) return;
+      const sess = api.session;
+      const t = e.target;
+      const tab = t.closest('[data-ss-tab]');
+      if (tab) { laiState.sheetMsg = ''; sess.setPanel(tab.dataset.ssTab); return; }
+      const sheetBtn = t.closest('[data-ss-sheet]');
+      if (sheetBtn) { laiState.sheetSel = null; sess.setSheet(sheetBtn.dataset.ssSheet); return; }
+      const cell = t.closest('[data-ss-cell]');
+      if (cell) {
+        const snap = sess.snapshot();
+        laiState.sheetSel = { sheetId: snap.active.activeSheetId, colKey: cell.dataset.ssCell, rowIdx: Number(cell.dataset.ssRow) };
+        laiState.sheetMsg = '';
+        dsRenderSidebar(host);
+        requestAnimationFrame(() => { const inp = host.querySelector('#ssFormulaInput'); if (inp && !inp.disabled) { try { inp.focus(); } catch (err) { /* ignore */ } } });
+        return;
+      }
+      const tpl = t.closest('[data-ss-tpl]');
+      if (tpl) {
+        laiState.sheetSel = null;
+        const opened = sess.openTemplate(tpl.dataset.ssTpl);
+        laiState.sheetMsg = opened ? 'Template loaded. The previous workbook is on the Undo stack.' : 'That template could not be opened.';
+        laiState.sheetMsgKind = opened ? 'ok' : 'bad';
+        dsRenderSidebar(host);
+        return;
+      }
+      const expBtn = t.closest('[data-ss-export]');
+      if (expBtn) { void sheetExportAction(expBtn.dataset.ssExport); return; }
+      const moveBtn = t.closest('[data-ss-col-move]');
+      if (moveBtn) {
+        const snap = sess.snapshot();
+        const next = api.engine.reorderSheetColumns(snap.active, snap.active.activeSheetId, moveBtn.dataset.ssColMove, Number(moveBtn.dataset.ssDir) < 0 ? -1 : 1);
+        sess.replaceActive(next);
+        return;
+      }
+      const ruleDel = t.closest('[data-ss-rule-del]');
+      if (ruleDel) {
+        const snap = sess.snapshot();
+        sess.replaceActive(api.engine.removeConditionalRule(snap.active, snap.active.activeSheetId, Number(ruleDel.dataset.ssRuleDel)));
+        return;
+      }
+      const actEl = t.closest('[data-ss-act]');
+      if (!actEl) return;
+      const act = actEl.dataset.ssAct;
+      const snap = sess.snapshot();
+      const bp = snap.active;
+      const sheet = api.engine.resolveSheet(bp, bp.activeSheetId);
+      const readVal = (sel) => { const el = host.querySelector(sel); return el ? el.value : ''; };
+      const say = (m, kind) => { laiState.sheetMsg = m; laiState.sheetMsgKind = kind || 'ok'; dsRenderSidebar(host); };
+      if (act === 'close') { sess.close(); return; }
+      if (act === 'undo') { if (!sess.undo() && typeof toast === 'function') toast('Nothing to undo yet.'); return; }
+      if (act === 'commit-cell') {
+        const input = host.querySelector('#ssFormulaInput');
+        if (!input || !laiState.sheetSel || input.disabled) return;
+        const sel = laiState.sheetSel;
+        const res = sess.setCell(sel.sheetId, sel.colKey, sel.rowIdx, input.value);
+        if (!res.ok && typeof toast === 'function') toast(res.error || 'Could not update the cell.', 'bad');
+        return;
+      }
+      if (act === 'add-sheet') {
+        const res = sess.patch({ ops: [{ op: 'add_sheet', name: `Sheet ${bp.sheets.length + 1}`, columns: [{ key: 'item', header: 'Item', type: 'text' }], rows: [] }] }, { source: 'user' });
+        if (res.ok) {
+          const added = res.blueprint.sheets[res.blueprint.sheets.length - 1];
+          laiState.sheetSel = null;
+          sess.setSheet(added.id);
+          laiState.sheetMsg = `Added sheet "${added.name}".`;
+          laiState.sheetMsgKind = 'ok';
+          dsRenderSidebar(host);
+        } else say(res.error || 'Could not add the sheet.', 'bad');
+        return;
+      }
+      if (act === 'new-blank') { laiState.sheetSel = null; laiState.sheetMsg = ''; api.openBlank('New spreadsheet'); return; }
+      if (act === 'add-column') {
+        const header = String(readVal('#ssAddColHeader') || '').trim();
+        if (!header) { say('Enter a column header first.', 'bad'); return; }
+        const type = readVal('#ssAddColType') || 'text';
+        const format = String(readVal('#ssAddColFormat') || '').trim();
+        const col = { key: api.engine.slugKey(header), header, type };
+        if (format) col.format = format;
+        const res = sess.patch({ ops: [{ op: 'add_column', column: col }] }, { source: 'user' });
+        if (res.ok) { laiState.sheetMsg = `Added column "${header}".`; laiState.sheetMsgKind = 'ok'; dsRenderSidebar(host); }
+        else say(res.error || 'Could not add the column.', 'bad');
+        return;
+      }
+      if (act === 'apply-col-formula') {
+        const colKey = actEl.dataset.ssCol;
+        const fxEl = host.querySelector(`[data-ss-col-fx="${colKey}"]`);
+        const formula = fxEl ? fxEl.value.trim() : '';
+        if (!/^=/.test(formula)) { say('Enter a formula that starts with "=" (use {row} for the row number).', 'bad'); return; }
+        const res = sess.patch({ ops: [{ op: 'set_column_formula', column: colKey, formula }] }, { source: 'user' });
+        if (res.ok) { laiState.sheetMsg = 'Column formula applied.'; laiState.sheetMsgKind = 'ok'; dsRenderSidebar(host); }
+        else say(res.error || 'The formula could not be applied.', 'bad');
+        return;
+      }
+      if (act === 'add-rule') {
+        const columnKey = readVal('#ssRuleColumn');
+        const operator = readVal('#ssRuleOperator');
+        const rawVal = readVal('#ssRuleValue');
+        const tone = readVal('#ssRuleTone') || 'accent';
+        const value = operator === 'empty' ? '' : (rawVal.trim() !== '' && Number.isFinite(Number(rawVal)) ? Number(rawVal) : rawVal);
+        const res = sess.patch({ ops: [{ op: 'add_conditional_rule', rule: { columnKey, operator, value, tone } }] }, { source: 'user' });
+        if (res.ok) { laiState.sheetMsg = 'Highlight rule added.'; laiState.sheetMsgKind = 'ok'; dsRenderSidebar(host); }
+        else say(res.error || 'Could not add the rule.', 'bad');
+        return;
+      }
+      if (act === 'add-row') {
+        const row = {};
+        sheet.columns.forEach((c) => { const inp = host.querySelector(`[data-ss-row-field="${c.key}"]`); if (inp) row[c.key] = inp.value; });
+        sheet.columns.forEach((c) => {
+          const raw = String(row[c.key] == null ? '' : row[c.key]);
+          if (raw.trim() === '' || /^=/.test(raw.trim())) return;
+          if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') {
+            const n = Number(raw.replace(/[,₹$%\s]/g, ''));
+            if (Number.isFinite(n)) row[c.key] = (c.type === 'percent' && raw.indexOf('%') >= 0) ? n / 100 : n;
+          }
+        });
+        if (!Object.values(row).some((v) => String(v == null ? '' : v).trim() !== '')) { say('Fill at least one field before adding the row.', 'bad'); return; }
+        const res = sess.patch({ ops: [{ op: 'append_rows', rows: [row] }] }, { source: 'user' });
+        laiState.sheetRowDraft = {};
+        laiState.sheetSel = null;
+        if (res.ok) { laiState.sheetMsg = 'Row added. Formulas recalculated.'; laiState.sheetMsgKind = 'ok'; dsRenderSidebar(host); }
+        else say(res.error || 'Could not add the row.', 'bad');
+        return;
+      }
+      if (act === 'clear-row') { laiState.sheetRowDraft = {}; dsRenderSidebar(host); return; }
+      if (act === 'paste-table') {
+        const area = host.querySelector('#ssPasteArea');
+        const text = area ? area.value : '';
+        if (!text.trim()) { say('Paste a CSV or TSV table first.', 'bad'); return; }
+        const hdrEl = host.querySelector('#ssPasteHeader');
+        const hasHeader = hdrEl ? hdrEl.checked : true;
+        const delim = text.indexOf('\t') >= 0 && text.indexOf(',') < 0 ? '\t' : undefined;
+        void api.io.parseCsvText(text, delim).then((rowsIn) => {
+          const rows = (rowsIn || []).filter((r) => Array.isArray(r) && r.some((c) => String(c == null ? '' : c).trim() !== ''));
+          if (!rows.length) { say('No rows found in the pasted text.', 'bad'); return; }
+          const headers = hasHeader ? rows[0].map((h, i) => String(h == null ? '' : h).trim() || `Column ${i + 1}`) : rows[0].map((_h, i) => `Column ${i + 1}`);
+          const bodyRows = (hasHeader ? rows.slice(1) : rows).slice(0, 500);
+          const fresh = sess.snapshot();
+          const sh = api.engine.resolveSheet(fresh.active, fresh.active.activeSheetId);
+          const ops = [];
+          const keys = [];
+          const taken = new Set(sh.columns.map((c) => c.key));
+          headers.forEach((h, i) => {
+            let col = sh.columns.find((c) => c.header.toLowerCase() === h.toLowerCase() || c.key.toLowerCase() === api.engine.slugKey(h).toLowerCase());
+            if (!col) {
+              const key = api.engine.uniqueKey(api.engine.slugKey(h), taken);
+              keys.push(key);
+              ops.push({ op: 'add_column', column: { key, header: h.slice(0, 120), type: api.engine.inferColumnType(bodyRows.map((r) => String(r[i] == null ? '' : r[i]))) } });
+            } else {
+              keys.push(col.key);
+            }
+          });
+          const mapped = bodyRows.map((r) => { const obj = {}; keys.forEach((k, i) => { const v = r[i]; obj[k] = v == null ? '' : String(v).trim(); }); return obj; });
+          if (mapped.length) ops.push({ op: 'append_rows', rows: mapped });
+          if (!ops.length) { say('Nothing to import.', 'bad'); return; }
+          const res = sess.patch({ ops }, { source: 'user' });
+          if (res.ok) { laiState.sheetSel = null; laiState.sheetMsg = `Imported ${mapped.length} pasted row${mapped.length === 1 ? '' : 's'}.`; laiState.sheetMsgKind = 'ok'; dsRenderSidebar(host); }
+          else say(res.error || 'Could not import the pasted table.', 'bad');
+        });
+      }
+    });
+    afterChange();
+  }
+
+  function tryHandleSheetPrompt(page, text, low) {
+    const api = qhSheets();
+    if (!api || !api.session || !api.templates) return false;
+    const active = api.session.hasActive();
+    const hasSheetWord = /\b(spreadsheet|sheet|sheets|excel|xlsx|workbook|tracker|ledger|budget|payroll|inventory|attendance|pipeline|expense tracker)\b/.test(low);
+    const createVerb = /\b(create|make|open|start|new|build|use|set\s*up|generate|show\s*me)\b/.test(low);
+    let tpl = null;
+    if (hasSheetWord) { try { tpl = api.templates.findSheetTemplate(text); } catch (err) { tpl = null; } }
+    const pushUser = () => { laiState.prompt = ''; laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: '', at: new Date().toISOString() }); };
+    if (tpl && createVerb) {
+      pushUser();
+      const bp = api.openTemplate(tpl.id);
+      if (bp) {
+        dsPostAssistant(`Created "${tpl.name}" spreadsheet in the sidebar with live formulas. Edit cells in Preview, or ask me to add rows, set formulas or audit it.`, {
+          widget: { kind: 'action-chips', chips: [{ label: 'Preview ready in sidebar →', act: 'open-sidebar', val: 'preview', primary: true, icon: 'doc' }, { label: 'Undo', act: 'sheet-undo' }] },
+        });
+        dsPulseMascot('preview_ready');
+      }
+      return true;
+    }
+    if (createVerb && /\b(spreadsheet|workbook|excel|sheet)\b/.test(low) && !/\b(import|upload|attach)\b/.test(low)) {
+      pushUser();
+      const bp = api.openBlank('New spreadsheet');
+      if (bp) {
+        dsPostAssistant('Created a blank spreadsheet in the sidebar. Use the Data tab to add rows, or ask me to add columns and formulas.', {
+          widget: { kind: 'action-chips', chips: [{ label: 'Open data form', act: 'open-sidebar', val: 'data', primary: true, icon: 'edit' }, { label: 'Undo', act: 'sheet-undo' }] },
+        });
+      }
+      return true;
+    }
+    if (!active) return false;
+    const snap = api.session.snapshot();
+    if (tpl && /\btemplate\b/.test(low)) {
+      pushUser();
+      laiState.sheetSel = null;
+      api.session.openTemplate(tpl.id);
+      dsPostAssistant(`Switched to the ${tpl.name} template in the sidebar. The previous workbook is on the Undo stack.`);
+      return true;
+    }
+    if (/\b(preview|show\s+(?:the\s+)?(?:sheet|spreadsheet)|show\s+preview)\b/.test(low)) {
+      pushUser();
+      api.session.setPanel('preview');
+      let pill = { text: api.pillText(snap.active), chips: [{ label: 'Preview ready in sidebar →', act: 'open-sidebar', val: 'preview', primary: true, icon: 'doc' }] };
+      dsPostAssistant(pill.text, { widget: { kind: 'action-chips', chips: pill.chips } });
+      dsPulseMascot('preview_ready');
+      return true;
+    }
+    if (/^\s*(undo|undo last change)\s*$/i.test(text) || /\bundo\b.*\b(sheet|spreadsheet|change|edit)\b/.test(low)) {
+      pushUser();
+      const ok = api.session.undo();
+      dsPostAssistant(ok ? 'Undid the last spreadsheet change.' : 'Nothing to undo in this sheet yet.');
+      return true;
+    }
+    if (/\baudit\b/.test(low) || /\b(check|find)\b.*\b(formula\s*errors?|errors?)\b/.test(low)) {
+      pushUser();
+      let summary = '';
+      try { summary = api.engine.auditSheet(snap.active).summary; } catch (err) { summary = 'Could not audit the sheet.'; }
+      dsPostAssistant(summary);
+      return true;
+    }
+    if (/\b(send|push|use|export)\b.*\b(create\s+in\s+bulk|bulk)\b/.test(low)) { pushUser(); void sheetExportAction('bulk'); return true; }
+    const exp = low.match(/\bexport\b.*\b(xlsx|excel|csv|pdf)\b/);
+    if (exp) { pushUser(); void sheetExportAction(exp[1] === 'excel' ? 'xlsx' : exp[1]); return true; }
+    return false;
+  }
+
+  // Keep the shared right sidebar in sync whenever the spreadsheet session changes (tools, templates, imports).
+  (function initSheetBridge() {
+    const api = qhSheets();
+    if (!api || !api.session || typeof api.session.subscribe !== 'function') return;
+    let wasActive = false;
+    api.session.subscribe((snap) => {
+      const isActive = !!(snap && snap.active);
+      if (isActive) {
+        wasActive = true;
+        document.body.dataset.studioKind = 'sheet';
+        if (window.QDRightSidebar && window.QDRightSidebar.getMode() !== 'doc-studio') {
+          window.QDRightSidebar.setMode('doc-studio');
+        } else {
+          const host = $('#docsSidebar');
+          if (host) dsRenderSidebar(host);
+        }
+        const page = activeChatHost();
+        if (page) renderLocalAiPage(page);
+      } else if (wasActive) {
+        wasActive = false;
+        laiState.sheetSel = null;
+        laiState.sheetMsg = '';
+        if (laiState.docSession && laiState.docSession.active) {
+          dsOpenSidebar(laiState.docSession.sidebarPanel || 'preview');
+        } else {
+          document.body.dataset.studioKind = 'doc';
+          if (window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio') window.QDRightSidebar.setMode('none');
+          dsSetMascot('idle');
+        }
+        const page = activeChatHost();
+        if (page) renderLocalAiPage(page);
+      }
+    });
+  })();
+
   function dsStartNewDocument(page, spec) {
     const isEmailSig = spec.engine === 'emailsig';
     const isInvoice = spec.engine === 'invoice';
+    if (spec.type === 'custom') {
+      const docs = qhDocs();
+      const b = dsBridge();
+      if (!docs || !b || typeof b.createCustomDoc !== 'function') { setLaiBanner('warn', 'Document engine is still initializing.'); return; }
+      const ws = b.ws();
+      const ctx = { brand: (ws && ws.brand) || {}, person: ((ws && ws.team) || [])[0] || {} };
+      let bp = null;
+      try { bp = docs.buildCustomBlueprintFromPrompt(spec.customPrompt || spec.prompt || spec.label || 'Custom document', ctx, { title: spec.label || undefined }); } catch (err) { bp = null; }
+      if (!bp) { setLaiBanner('warn', 'Could not build that document.'); return; }
+      const doc = b.createCustomDoc(bp);
+      if (!doc) return;
+      laiState.docSession = dsEnsureSessionExtras({
+        active: true, engine: 'doc', id: doc.id, type: 'custom', label: bp.title || 'Custom document',
+        sidebarPanel: 'details', step: 'edit', completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+      });
+      document.body.dataset.studioKind = 'doc';
+      dsOpenSidebar('details');
+      dsSetMascot('waiting_for_user');
+      dsPostAssistant(`Created "${dsRecordTitle()}" and opened the form in the sidebar. Fill the fields there, or type details in chat like "set ${(bp.fields.find((f) => f.tab === 'details' && !['subject', 'date', 'refNo', 'place'].includes(f.key)) || { label: 'client name' }).label.toLowerCase()} to …".`, {
+        widget: {
+          kind: 'action-chips',
+          chips: [
+            { label: 'Open form in sidebar', act: 'open-sidebar', val: 'details', primary: true, icon: 'sliders' },
+            { label: 'Show preview', act: 'open-sidebar', val: 'preview', icon: 'doc' },
+          ],
+        },
+      });
+      return;
+    }
     if (isEmailSig && window.EmailSigUI) {
       const sig = window.EmailSigUI.get();
       laiState.docSession = {
@@ -2349,9 +3284,42 @@
   }
 
   function dsRenderSidebar(host) {
+    host = host || $('#docsSidebar');
+    const sheetsApi = qhSheets();
+    if (sheetsApi && sheetsApi.session && typeof sheetsApi.session.hasActive === 'function' && sheetsApi.session.hasActive()) {
+      if (!host) return;
+      const snap = sheetsApi.session.snapshot();
+      if (!snap.active) return;
+      const prevBodyEl = host.querySelector('.ds-body');
+      const prevScroll = prevBodyEl ? prevBodyEl.scrollTop : 0;
+      if (laiState.sheetSel && laiState.sheetSel.sheetId !== snap.active.activeSheetId) laiState.sheetSel = null;
+      try {
+        host.innerHTML = sheetsApi.renderSidebar(snap, {
+          panel: snap.panel,
+          selected: laiState.sheetSel || null,
+          message: laiState.sheetMsg || '',
+          messageKind: laiState.sheetMsgKind || 'ok',
+          rowDraft: laiState.sheetRowDraft || {},
+        });
+      } catch (err) {
+        host.innerHTML = '<div class="rd-panel ds-panel ss-panel"><div class="ds-body"><p class="ds-hint">The spreadsheet panel could not be drawn. Close and reopen the sheet.</p></div></div>';
+      }
+      document.body.dataset.studioKind = 'sheet';
+      const nextBodyEl = host.querySelector('.ds-body');
+      if (nextBodyEl && prevScroll > 0) nextBodyEl.scrollTop = prevScroll;
+      if (!host.dataset.ssBound) {
+        host.dataset.ssBound = '1';
+        bindSheetSidebarEvents(host);
+      }
+      if (!laiState.running) dsSetMascot('waiting_for_user', { copy: 'Waiting on your sheet edits →' });
+      dsSyncMascot();
+      return;
+    }
     const sess = laiState.docSession;
     const rec = dsResolveRecord();
     if (!host || !sess || !rec) { dsCloseSidebar(); return; }
+    dsEnsureSessionExtras(sess);
+    document.body.dataset.studioKind = 'doc';
     const panel = sess.sidebarPanel || 'preview';
     const prevPanelEl = host.querySelector('.ds-panel');
     const samePanel = prevPanelEl && prevPanelEl.dataset.dsPanel === panel;
@@ -2718,12 +3686,31 @@
         <div class="ds-preview-holder" id="dsPreviewHolder"></div>`;
     }
 
+    // Universal document layer: custom docs share this sidebar; missing-field chips, conflicts and AI rings are layered on top.
+    const bpForSidebar = rec.engine === 'emailsig' ? null : dsBlueprint();
+    if (panel === 'details' && rec.engine === 'doc' && rec.doc.type === 'custom' && rec.doc.blueprint) {
+      bodyHtml = dsConflictBannerHtml(sess) + dsCustomDetailsHtml(rec.doc, bpForSidebar || rec.doc.blueprint);
+    } else if (panel === 'details' && rec.engine !== 'emailsig' && (sess.conflicts || []).length) {
+      bodyHtml = dsConflictBannerHtml(sess) + bodyHtml;
+    }
+    if (panel === 'preview' && rec.engine !== 'emailsig' && bpForSidebar) {
+      const miss = dsMissingItems(bpForSidebar);
+      const docsApi = qhDocs();
+      if (miss.length && docsApi) {
+        let chipsHtml = '';
+        try { chipsHtml = docsApi.missingChipsHtml(miss.slice(0, 8)); } catch (err) { chipsHtml = ''; }
+        if (chipsHtml) bodyHtml = '<div class="ds-missing-wrap">' + chipsHtml + '</div>' + bodyHtml;
+      }
+      if ((sess.conflicts || []).length) bodyHtml = dsConflictBannerHtml(sess) + bodyHtml;
+    }
+
     host.innerHTML = `
       <div class="rd-panel ds-panel" data-ds-panel="${escHtml(panel)}">
         <div class="rd-head ds-head">
           <div class="rd-title">
             <h2>${escHtml(titleText)}</h2>
           </div>
+          <button type="button" class="btn mini ghost ds-undo-btn" data-ds-act="undo" ${sess.undo && sess.undo.canUndo() ? '' : 'disabled'} title="Undo the last change (10 steps)">Undo</button>
           <button type="button" class="btn mini ghost" data-ds-act="back-to-chat" title="Back to Quik chat">Chat</button>
           <button type="button" class="icon-btn" data-ds-act="close" aria-label="Close panel">${icoSvg('close', '×')}</button>
         </div>
@@ -2749,6 +3736,10 @@
       const cv = host.querySelector('#dsStampPreviewCanvas');
       if (cv) b.drawStamp(cv, laiState.stampDraft || b.defaultStampDraft());
     }
+
+    dsDecorateSidebar(host, bpForSidebar);
+    if (!laiState.running) dsSetMascot('waiting_for_user', { copy: 'Waiting while you check the sidebar →' });
+    dsSyncMascot();
 
     if (!host.dataset.dsBound) {
       host.dataset.dsBound = '1';
@@ -2800,12 +3791,66 @@
         return;
       }
 
+      const missBtn = e.target.closest('[data-ds-missing]');
+      if (missBtn && laiState.docSession) {
+        const tab = missBtn.dataset.dsMissingTab || 'details';
+        laiState.docSession.sidebarPanel = tab === 'body' ? 'details' : tab;
+        dsRenderSidebar(host);
+        const wantKey = missBtn.dataset.dsMissing || '';
+        requestAnimationFrame(() => {
+          let el = null;
+          try { el = host.querySelector(`[data-field-key="${String(wantKey).replace(/"/g, '')}"]`); } catch (err) { el = null; }
+          if (!el) el = host.querySelector('.ds-body input, .ds-body textarea, .ds-body select');
+          if (el) {
+            try { el.scrollIntoView({ block: 'center' }); } catch (err) { /* ignore */ }
+            el.focus();
+            if (el.select) { try { el.select(); } catch (err) { /* ignore */ } }
+          }
+        });
+        return;
+      }
+
+      const conflictBtn = e.target.closest('[data-ds-conflict]');
+      if (conflictBtn && laiState.docSession) {
+        const sessC = dsEnsureSessionExtras(laiState.docSession);
+        const docsC = qhDocs();
+        const key = conflictBtn.dataset.dsConflict;
+        const choice = conflictBtn.dataset.dsChoice === 'ai' ? 'ai' : 'mine';
+        const item = (sessC.conflicts || []).find((c) => c.key === key);
+        const bpC = dsBlueprint();
+        if (item && bpC && docsC) {
+          const nextBp = docsC.resolvePatchConflict(bpC, key, choice, item.proposed);
+          if (rec && rec.engine === 'doc' && rec.doc.type === 'custom') {
+            rec.doc.blueprint = nextBp;
+            rec.doc.updatedAt = new Date().toISOString();
+            if (b) b.save();
+          } else {
+            dsWriteBlueprint(nextBp, [key]);
+          }
+          if (choice === 'ai' && !sessC.aiFilled.includes(key)) sessC.aiFilled.push(key);
+          if (choice === 'mine' && !sessC.touched.includes(key)) sessC.touched.push(key);
+        }
+        sessC.conflicts = (sessC.conflicts || []).filter((c) => c.key !== key);
+        if (typeof toast === 'function') toast(choice === 'ai' ? 'Kept the AI value for that field.' : 'Kept your value for that field.');
+        dsRenderSidebar(host);
+        return;
+      }
+
       const tplBtn = e.target.closest('[data-ds-tpl]');
       if (tplBtn && rec && rec.engine === 'doc' && b) {
-        rec.doc.template = tplBtn.dataset.dsTpl;
+        const tplId = tplBtn.dataset.dsTpl;
+        const sessT = dsEnsureSessionExtras(laiState.docSession);
+        dsPushUndo();
+        // Lossless switch: field values live outside the template, canonical Branding/People values stay bound.
+        rec.doc.template = tplId;
+        if (rec.doc.type === 'custom' && rec.doc.blueprint) {
+          rec.doc.blueprint = Object.assign({}, rec.doc.blueprint, { templateId: tplId, version: (rec.doc.blueprint.version || 0) + 1 });
+        }
         rec.doc.updatedAt = new Date().toISOString();
         b.save();
+        if (sessT && sessT.aiFilled) sessT.aiFilled = [];
         dsRenderSidebar(host);
+        if (typeof toast === 'function') toast('Template switched. Your filled fields and branding are kept.');
         return;
       }
 
@@ -2900,6 +3945,7 @@
       if (!actBtn) return;
       const act = actBtn.dataset.dsAct;
       if (act === 'close') { dsCloseSidebar(); return; }
+      if (act === 'undo') { dsUndoDoc(); return; }
       if (act === 'tpl-done') { dsOnTemplateChosen(); return; }
       if (act === 'brand-done') { dsOnBrandingCaptured(); return; }
       if (act === 'clear-logo' && b) { b.applyBrand({ logo: '' }); dsRenderSidebar(host); return; }
@@ -2911,8 +3957,19 @@
         return;
       }
       if (act === 'goto-preview') {
-        if (laiState.docSession) { laiState.docSession.completed.details = true; laiState.docSession.sidebarPanel = 'preview'; }
+        if (laiState.docSession) {
+          laiState.docSession.completed.details = true;
+          laiState.docSession.sidebarPanel = 'preview';
+          const sessG = dsEnsureSessionExtras(laiState.docSession);
+          if (sessG && sessG.aiFilled) sessG.aiFilled = [];
+        }
         dsRenderSidebar(host);
+        const panelEl = host.querySelector('.ds-panel');
+        if (panelEl) { panelEl.classList.remove('ds-pulse'); void panelEl.offsetWidth; panelEl.classList.add('ds-pulse'); setTimeout(() => panelEl.classList.remove('ds-pulse'), 360); }
+        dsPulseMascot('preview_ready');
+        dsPostAssistant(`Checkpoint saved · ${dsRecordTitle()} — Preview is open in the sidebar.`, {
+          widget: { kind: 'action-chips', chips: [{ label: 'Download PDF / Save', act: 'export-pdf', primary: true, icon: 'download' }, { label: 'Finish document', act: 'finish-doc' }] },
+        });
         return;
       }
       if (act === 'make-apply-stamp' && b && rec) {
@@ -2927,14 +3984,17 @@
         return;
       }
       if (act === 'export-pdf' && rec) {
+        if (!dsGuardExport(host)) return;
         if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
         else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
         else if (b) b.openPdfExport(rec.doc);
+        dsPostPostFinishChips();
         return;
       }
       if (act === 'es-copy-rich' && window.EmailSigUI) { window.EmailSigUI.copyRich(); return; }
       if (act === 'es-copy-html' && window.EmailSigUI) { window.EmailSigUI.copyHtml(); return; }
       if (act === 'print-doc' && rec) {
+        if (!dsGuardExport(host)) return;
         if (rec.engine === 'invoice') dsPrintOrPdfInvoice(rec.inv, rec.st);
         else if (b) b.printDoc(rec.doc);
         return;
@@ -2962,6 +4022,7 @@
       const rec = dsResolveRecord();
 
       if (el.dataset.dsBrand && b) {
+        dsNoteFieldTouched(dsBrandKeyToBp(el.dataset.dsBrand));
         b.applyBrand({ [el.dataset.dsBrand]: el.value });
         if (rec && rec.engine === 'emailsig' && window.EmailSigUI) {
           const map = { name: 'company', address: 'address', phone: 'phone', email: 'email', website: 'website', tagline: 'tagline', signatoryName: 'name', signatoryRole: 'role', accent: 'accent' };
@@ -2974,6 +4035,7 @@
         return;
       }
       if (el.dataset.dsInv && rec && rec.engine === 'invoice') {
+        if (['number', 'date', 'dueDate', 'poNumber', 'notes', 'terms'].includes(el.dataset.dsInv)) dsNoteFieldTouched('invoice.' + el.dataset.dsInv);
         rec.inv[el.dataset.dsInv] = el.value;
         rec.inv.updatedAt = new Date().toISOString();
         InvoiceEngine.persist();
@@ -3002,19 +4064,46 @@
         }
         return;
       }
+      if (el.dataset.dsBp && rec && rec.engine === 'doc' && rec.doc.blueprint) {
+        const keyBp = el.dataset.dsBp;
+        const bpDoc = rec.doc.blueprint;
+        bpDoc.values = bpDoc.values || {};
+        bpDoc.values[keyBp] = el.value;
+        if (!Array.isArray(bpDoc.userTouchedFields)) bpDoc.userTouchedFields = [];
+        if (!bpDoc.userTouchedFields.includes(keyBp)) bpDoc.userTouchedFields.push(keyBp);
+        dsNoteFieldTouched(keyBp);
+        const sessBp = dsEnsureSessionExtras(laiState.docSession);
+        if (sessBp && sessBp.aiFilled) sessBp.aiFilled = sessBp.aiFilled.filter((k) => k !== keyBp);
+        if (keyBp === 'subject' && el.value) { rec.doc.subject = el.value; bpDoc.title = bpDoc.title || el.value; }
+        if (keyBp === 'date') rec.doc.date = el.value;
+        if (keyBp === 'refNo') rec.doc.refNo = el.value;
+        if (keyBp === 'place') rec.doc.place = el.value;
+        rec.doc.updatedAt = new Date().toISOString();
+        if (b) b.save();
+        return;
+      }
+      if (el.hasAttribute('data-ds-bp-body') && rec && rec.engine === 'doc') {
+        rec.doc.body = el.value;
+        rec.doc.updatedAt = new Date().toISOString();
+        if (b) b.save();
+        return;
+      }
       if (el.dataset.dsDoc && rec && rec.engine === 'doc' && b) {
+        dsNoteFieldTouched(el.dataset.dsDoc);
         rec.doc[el.dataset.dsDoc] = el.value;
         rec.doc.updatedAt = new Date().toISOString();
         b.save();
         return;
       }
       if (el.dataset.dsPerson && rec && rec.engine === 'doc' && b) {
+        dsNoteFieldTouched('recipient.' + el.dataset.dsPerson);
         const ws = b.ws();
         const person = (ws.team || []).find((p) => p.id === rec.doc.employeeId) || ws.team[0];
         if (person) { person[el.dataset.dsPerson] = el.value; b.save(); }
         return;
       }
       if (el.dataset.dsField && rec && rec.engine === 'doc' && b) {
+        dsNoteFieldTouched(el.dataset.dsField);
         rec.doc.fields = rec.doc.fields || {};
         rec.doc.fields[el.dataset.dsField] = el.value;
         rec.doc.updatedAt = new Date().toISOString();
@@ -3216,30 +4305,37 @@
     }
   }
 
+  /** Idempotent repeat preview (0 LLM tokens): opens/focuses Preview, refreshes the live draft,
+      pulses the sidebar border for 300ms and posts only a compact pill in chat. */
   function dsAckPreviewInSidebar() {
     dsOpenSidebar('preview');
+    const host = $('#docsSidebar');
+    const panelEl = host && host.querySelector('.ds-panel');
+    if (panelEl) {
+      panelEl.classList.remove('ds-pulse');
+      void panelEl.offsetWidth;
+      panelEl.classList.add('ds-pulse');
+      setTimeout(() => panelEl.classList.remove('ds-pulse'), 360);
+    }
+    dsRefreshPreviewIfOpen();
+    dsPulseMascot('preview_ready');
+    const title = dsRecordTitle();
+    let text = `Preview ready in sidebar: ${title}.`;
+    let chips = [{ label: 'Preview ready in sidebar →', act: 'open-sidebar', val: 'preview', primary: true, icon: 'doc' }];
+    const docs = qhDocs();
+    if (docs && typeof docs.previewPillMessage === 'function') {
+      try { const pill = docs.previewPillMessage(title); text = pill.text; chips = pill.chips; } catch (err) { /* keep fallback */ }
+    }
     const last = laiState.messages[laiState.messages.length - 1];
     if (last && last.isPreviewAck) {
-      last.text = `Updated live preview for ${dsRecordTitle()} in the sidebar.`;
+      last.text = text;
+      last.widget = { kind: 'action-chips', chips };
       const page = activeChatHost();
       if (page) renderLocalAiPage(page);
+      persistChatState();
       return;
     }
-    dsPostAssistant(
-      `Opened live preview for ${dsRecordTitle()} in the sidebar.`,
-      {
-        isPreviewAck: true,
-        widget: {
-          kind: 'action-chips',
-          chips: [
-            { label: 'Download PDF / Save', act: 'export-pdf', primary: true, icon: 'download' },
-            { label: 'Edit details', act: 'open-sidebar', val: 'details' },
-            { label: 'Add signature', act: 'open-sign' },
-            { label: 'Add stamp', act: 'open-sidebar', val: 'stamp' },
-          ],
-        },
-      },
-    );
+    dsPostAssistant(text, { isPreviewAck: true, widget: { kind: 'action-chips', chips } });
   }
 
   /* Match all subtools and document types cleanly */
@@ -3295,6 +4391,12 @@
     if (best && bestScore >= 4) {
       return { engine: 'doc', type: best.id, label: best.label };
     }
+    // Unknown document type → build a custom DocumentBlueprint (same sidebar, same schema).
+    const docsApi = qhDocs();
+    if (docsApi && typeof docsApi.customDocTitleFromPrompt === 'function' && (createVerb || hasDocWord)
+      && /\b(checklist|handover|agreement|contract|mou|proposal|letter|memo|notice|policy|brief|report|minutes|schedule|summary|list|affidavit|declaration|undertaking|authorization|permission|receipt|estimate|job description|sop|handbook|invitation|announcement|plan)\b/i.test(low)) {
+      return { engine: 'doc', type: 'custom', label: docsApi.customDocTitleFromPrompt(text), customPrompt: text };
+    }
     return null;
   }
 
@@ -3320,15 +4422,23 @@
       }
     }
 
+    // Spreadsheet studio commands (template creation, preview, audit, export, bulk handoff)
+    if (tryHandleSheetPrompt(page, text, low)) return true;
+
     // Active-document actions before checking new doc creation
     if (sess) {
-      if (/^\s*(finish|done|complete|close doc|close document|exit document)\b/i.test(low)) {
+      // Chat-to-form auto-fill (0 LLM tokens): known field labels compile into a strict patch.
+      if (recHasChatFields(text)) {
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        if (dsTryChatAutofill(text)) return true;
+        laiState.messages.pop();
+      }
+      if (/^\s*(finish|done|complete|close doc|close document|exit document)\s*$/i.test(text) || /^\s*(finish|complete)\s+(the\s+)?(doc(ument)?|invoice|it)\s*$/i.test(text)) {
         laiState.prompt = '';
         laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
-        const finished = dsRecordTitle();
-        dsCloseSidebar();
-        laiState.docSession = null;
-        dsPostAssistant(`Finished ${finished} and saved it to your workspace. Ready whenever you want to create another document or ask anything.`);
+        dsFinishCurrentDocument();
         return true;
       }
 
@@ -3412,6 +4522,7 @@
         const rec = dsResolveRecord();
         const b = dsBridge();
         if (rec) {
+          if (!dsGuardExport()) { dsPostAssistant('Add the missing fields highlighted in the sidebar before exporting.'); return true; }
           if (rec.engine === 'invoice') {
             if (/\bprint\b/i.test(low)) dsPrintOrPdfInvoice(rec.inv, rec.st);
             else dsDownloadInvoiceHtml(rec.inv, rec.st);
@@ -3419,8 +4530,8 @@
             if (/\bprint\b/i.test(low)) b.printDoc(rec.doc);
             else b.openPdfExport(rec.doc);
           }
+          dsPostPostFinishChips();
         }
-        dsPostAssistant(`Triggered export for ${dsRecordTitle()}.`);
         return true;
       }
     }
@@ -3553,7 +4664,36 @@
     return out.toDataURL('image/png');
   }
 
+  function recHasChatFields(text) {
+    const docs = qhDocs();
+    if (!docs || !laiState.docSession || !laiState.docSession.active) return false;
+    const bp = dsBlueprint();
+    if (!bp) return false;
+    try { return !!docs.extractDocumentPatchFromText(text, bp); } catch (err) { return false; }
+  }
+
   function laiDocBarHtml() {
+    const sheetsApi = qhSheets();
+    if (sheetsApi && sheetsApi.session && sheetsApi.session.hasActive()) {
+      const snap = sheetsApi.session.snapshot();
+      const bpS = snap.active;
+      const spS = snap.panel || 'preview';
+      const sbOpenS = window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio';
+      const tabsS = [['preview', 'Preview'], ['templates', 'Templates'], ['structure', 'Structure'], ['data', 'Data'], ['export', 'Export']];
+      return `
+        <div class="lai-doc-bar" role="region" aria-label="Active spreadsheet studio">
+          <div class="lai-doc-bar-info">
+            <span class="lai-doc-bar-dot" aria-hidden="true"></span>
+            <b>${escHtml(bpS.title)}</b>
+            <small>1 active sheet</small>
+          </div>
+          <div class="lai-doc-bar-btns">
+            ${tabsS.map(([id, lbl]) => `<button type="button" class="btn mini ${sbOpenS && spS === id ? 'primary' : ''}" data-lai-doc-act="sheet-tab" data-lai-doc-val="${id}">${lbl}</button>`).join('')}
+            <button type="button" class="btn mini" data-lai-doc-act="sheet-undo">Undo</button>
+            <button type="button" class="btn mini ghost" data-lai-doc-act="sheet-close">Close</button>
+          </div>
+        </div>`;
+    }
     const sess = laiState.docSession;
     if (!sess || !sess.active) return '';
     const rec = dsResolveRecord();
@@ -3639,6 +4779,8 @@
     const needsCtxBox = m.id !== 'ask' || laiState.showContext || !!laiState.context;
     const composeHtml = `
       <div class="lai-compose-box ${active ? 'is-docked' : 'is-centered'}">
+        ${laiAttachBarHtml()}
+        <input type="file" id="laiAttachInput" multiple hidden accept=".pdf,.csv,.xlsx,.xls,.txt,.md,.json,image/*" />
         ${needsCtxBox ? `
           <div class="lai-ctx-wrap">
             <div class="lai-ctx-head">
@@ -3650,7 +4792,9 @@
         <div class="lai-compose-row">
           <textarea id="laiPrompt" class="lai-chat-input" rows="${active ? 2 : 3}" placeholder="${escHtml(m.placeholder)}">${escHtml(laiState.prompt)}</textarea>
           <div class="lai-compose-btns">
+            <button class="btn mini ghost" type="button" data-lai="attach" title="Attach a PDF, CSV, XLSX, text file or image (read on this device)">+ Attach</button>
             ${!needsCtxBox ? '<button class="btn mini ghost" type="button" data-lai="show-ctx" title="Paste source text or notes">+ Context</button>' : ''}
+            ${laiWebPillHtml()}
             ${!active ? '<button class="btn mini ghost" type="button" data-lai="sample">Example</button>' : ''}
             ${laiState.running
               ? '<button class="btn mini" type="button" data-lai="stop">Stop</button>'
@@ -3708,6 +4852,80 @@
     scrollChatToBottom(page);
   }
 
+  /* ---------------- Chat persistence boundary (guest ephemeral vs logged-in store) ---------------- */
+  function serializableChatMessages() {
+    return laiState.messages
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && !m.streaming && !(m.widget && (m.widget.kind === 'first-time-setup' || m.widget.downloading)))
+      .map((m) => ({
+        role: m.role,
+        text: m.text || '',
+        prompt: m.prompt || '',
+        context: m.context ? String(m.context).slice(0, 4000) : '',
+        mode: m.mode || '',
+        modelLabel: m.modelLabel || '',
+        activity: Array.isArray(m.activity) ? m.activity : undefined,
+        artifacts: Array.isArray(m.artifacts) ? m.artifacts : undefined,
+        sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
+        webNote: m.webNote || undefined,
+        at: m.at || new Date().toISOString(),
+      }));
+  }
+
+  function persistChatState() {
+    const h = window.QuikHarness;
+    if (!h || !h.chat || typeof h.chat.persist !== 'function') return;
+    try {
+      void h.chat.persist(serializableChatMessages()).catch(() => {});
+    } catch (err) { /* persistence must never break chat */ }
+  }
+
+  async function restoreChatState(page) {
+    const h = window.QuikHarness;
+    if (!h || !h.chat || typeof h.chat.load !== 'function') return;
+    try {
+      const saved = await h.chat.load();
+      if (!Array.isArray(saved) || !saved.length) return;
+      if (laiState.messages.length || laiState.running) return;
+      laiState.messages = saved.map((m) => ({ ...m, role: m.role === 'user' ? 'user' : 'assistant', streaming: false, widget: null }));
+      if (h.ui && typeof h.ui.registerStoredArtifacts === 'function') h.ui.registerStoredArtifacts(laiState.messages);
+      const target = page && document.contains(page) ? page : activeChatHost();
+      if (target) renderLocalAiPage(target);
+    } catch (err) { /* ignore restore errors */ }
+  }
+
+  document.addEventListener('quiktools:regenerate', (ev) => {
+    const prompt = ev && ev.detail && ev.detail.prompt;
+    if (!prompt || laiState.running) return;
+    const host = activeChatHost();
+    if (host) sendChatMessage(host, String(prompt), '');
+  });
+
+  try {
+    const privacyApi = window.QuikHarness && window.QuikHarness.privacy;
+    if (privacyApi && typeof privacyApi.subscribe === 'function') {
+      privacyApi.subscribe(() => {
+        const host = activeChatHost();
+        if (host) renderLocalAiPage(host);
+      });
+    }
+  } catch (err) { /* privacy pill sync is optional */ }
+
+  if (window.QuikHarness && typeof window.QuikHarness.onAuthChange === 'function') {
+    window.QuikHarness.onAuthChange(() => {
+      // Logout/login switches the storage adapter: clear the visible user chat, keep device-level models.
+      laiState.messages = [];
+      laiState.docSession = null;
+      laiState.lastFinished = null;
+      laiState.sheetSel = null;
+      laiState.sheetMsg = '';
+      laiState.error = '';
+      try { if (qhSheets && qhSheets() && qhSheets().session && qhSheets().session.hasActive()) qhSheets().session.clearView(); } catch (err) { /* ignore */ }
+      try { dsSetMascot('idle'); } catch (err) { /* ignore */ }
+      const host = activeChatHost();
+      if (host) renderLocalAiPage(host);
+    });
+  }
+
   function collectChatHistory(upToExclusive) {
     const end = typeof upToExclusive === 'number' ? upToExclusive : laiState.messages.length;
     const raw = [];
@@ -3722,6 +4940,219 @@
       }
     }
     return raw.slice(-6);
+  }
+
+  /* ---------------- Agentic chat harness (fast path + composite workflows + tool calling) ---------------- */
+  let laiAgentAbort = null;
+
+  function harnessAgentAvailable() {
+    const h = window.QuikHarness;
+    return !!(h && h.agent && typeof h.agent.run === 'function');
+  }
+
+  function harnessAttachments() {
+    const h = window.QuikHarness;
+    return h && h.attachments && typeof h.attachments.list === 'function' ? h.attachments : null;
+  }
+
+  function attachMetaText(m) {
+    if (m.error) return 'could not read';
+    if (m.kind === 'pdf') return (m.pages || 1) + (m.pages === 1 ? ' page' : ' pages') + (m.ocrPages && m.ocrPages.length ? ' · OCR' : '');
+    if (m.rows != null) return m.rows + (m.rows === 1 ? ' row' : ' rows');
+    if (m.width && m.height) return m.width + '×' + m.height;
+    return m.kind || 'file';
+  }
+
+  function laiAttachBarHtml() {
+    const api = harnessAttachments();
+    if (!api) return '';
+    let list = [];
+    try { list = api.list() || []; } catch (err) { list = []; }
+    if (!list.length) return '';
+    return `<div class="qt-attach-bar">${list.map((m) => `<span class="qt-attach-chip${m.error ? ' is-error' : ''}" title="${escHtml(m.error || m.name)}"><b>${escHtml(m.name)}</b><small>${escHtml(attachMetaText(m))}</small><button type="button" data-lai="detach" data-att-id="${escHtml(m.id)}" aria-label="Remove ${escHtml(m.name)}">✕</button></span>`).join('')}</div>`;
+  }
+
+  async function handleAttachFiles(page, files) {
+    const api = harnessAttachments();
+    if (!api) { toast('Attachments are not ready yet. Reload the page.', 'bad'); return; }
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    setLaiBanner('info', `Reading ${list.length === 1 ? list[0].name : list.length + ' files'} on this device…`);
+    renderLocalAiPage(page);
+    let records = [];
+    try {
+      records = await api.ingestFiles(list, {
+        onProgress: (p) => { if (p && p.stage && ui.state) ui.state.textContent = p.stage; },
+      });
+    } catch (err) {
+      toast(String((err && err.message) || err || 'The file could not be read.'), 'bad');
+    }
+    // Spreadsheet attachments (.csv / .xlsx / .tsv) open straight into the Spreadsheet Studio sidebar.
+    const sheetFile = list.find((f) => /\.(csv|tsv|xlsx|xls)$/i.test(f.name || ''));
+    if (sheetFile) {
+      const apiS = qhSheets();
+      if (apiS && typeof apiS.importFile === 'function') {
+        try {
+          const imported = await apiS.importFile(sheetFile);
+          if (imported && imported.ok) {
+            laiState.sheetMsg = `Opened ${sheetFile.name} in the spreadsheet sidebar.`;
+            laiState.sheetMsgKind = 'ok';
+            if (typeof toast === 'function') toast(`Opened ${sheetFile.name} in the sidebar. Ask me to sum, sort, audit or export it.`);
+            const hst = activeChatHost();
+            if (hst) persistChatState();
+          } else if (typeof toast === 'function') toast((imported && imported.error) || 'The spreadsheet could not be opened.', 'bad');
+        } catch (err) { /* keep the attachment flow working */ }
+      }
+    }
+    const bad = records.filter((r) => r && r.manifest && r.manifest.error);
+    const good = records.filter((r) => r && r.manifest && !r.manifest.error);
+    if (bad.length) setLaiBanner('warn', `${bad[0].manifest.name}: ${bad[0].manifest.error}`);
+    else if (good.length) setLaiBanner('ok', `Attached ${good.length === 1 ? good[0].manifest.name : good.length + ' files'}. They are read on this device only.`);
+    else setLaiBanner('', '');
+    if (document.contains(page)) renderLocalAiPage(page);
+  }
+
+  function chatExtrasHtml(msg) {
+    try {
+      const h = window.QuikHarness;
+      if (h && h.ui && typeof h.ui.renderMessageExtras === 'function') return h.ui.renderMessageExtras(msg.activity, msg.artifacts);
+    } catch (err) { /* ignore render errors */ }
+    return '';
+  }
+
+  async function runChatAgent(page, params) {
+    const { p, c, m, mod, history, len, tone, temp } = params;
+    const h = window.QuikHarness;
+    const controller = new AbortController();
+    laiAgentAbort = controller;
+    const msgIdx = laiState.activeMsgIdx;
+    const getMsg = () => laiState.messages[msgIdx];
+    const paintText = () => {
+      const msg = getMsg();
+      if (!msg) return;
+      const el = $(`[data-lai-msg-text="${msgIdx}"]`, page);
+      if (el) { el.innerHTML = formatChatHtml(msg.text || ''); scrollChatToBottom(page); }
+    };
+    const paintWebStatus = () => {
+      const msg = getMsg();
+      if (!msg || !page || !document.contains(page)) return;
+      const bubble = page.querySelector(`[data-lai-msg-idx="${msgIdx}"] .lai-bubble`);
+      if (!bubble) return;
+      let el = bubble.querySelector('.lai-web-status');
+      if (msg.webStatus) {
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'lai-web-status';
+          el.setAttribute('role', 'status');
+          el.setAttribute('aria-live', 'polite');
+          const anchor = bubble.querySelector('.lai-msg-text');
+          if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(el, anchor); else bubble.appendChild(el);
+        }
+        el.innerHTML = `<span class="lai-web-spinner" aria-hidden="true"></span><span>${escHtml(msg.webStatus)}</span>`;
+      } else if (el) {
+        el.remove();
+      }
+    };
+    const refresh = () => { if (page && document.contains(page)) renderLocalAiPage(page); };
+    let lastActivityKey = '';
+    try {
+      const result = await h.agent.run({
+        text: p,
+        contextText: c,
+        history: history || [],
+        mode: m.id,
+        modeHint: [len.hint, tone.hint].filter(Boolean).join(' '),
+        modelId: laiState.modelId,
+        modelParamB: mod.paramB,
+        webMode: laiWebModeEffective(),
+        runtime: mod.engine || 'onnx',
+        preferDevice: laiState.preferDevice || '',
+        fallbackModelId: mod.fallbackId || undefined,
+        maxTokens: len.tokens,
+        temperature: temp.temp,
+        doSample: temp.doSample,
+        signal: controller.signal,
+        callbacks: {
+          onDelta: (text) => {
+            const msg = getMsg();
+            if (!msg) return;
+            msg.text = text;
+            if (laiWatchRun) { laiWatchRun.gotToken = true; laiWatchRun.lastActivityAt = Date.now(); }
+            paintText();
+          },
+          onReset: () => {
+            const msg = getMsg();
+            if (msg) { msg.text = ''; paintText(); }
+          },
+          onActivity: (steps, artifacts) => {
+            const msg = getMsg();
+            if (!msg) return;
+            msg.activity = steps;
+            const serialized = h.ui && typeof h.ui.serializeArtifacts === 'function' ? h.ui.serializeArtifacts(artifacts) : [];
+            msg.artifacts = serialized && serialized.length ? serialized : undefined;
+            if (h.ui && typeof h.ui.registerArtifacts === 'function') h.ui.registerArtifacts(artifacts || []);
+            const key = steps.map((s) => `${s.label}:${s.status}`).join('|') + '#' + (artifacts ? artifacts.length : 0);
+            if (key !== lastActivityKey) { lastActivityKey = key; refresh(); }
+          },
+          onStatus: (_state, stage) => {
+            if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
+            if (ui.state && stage) ui.state.textContent = stage;
+          },
+          onWebStep: (line) => {
+            const msg = getMsg();
+            if (!msg) return;
+            msg.webStatus = line || '';
+            if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
+            try { dsSetMascot(line ? 'searching_web' : 'thinking'); } catch (err2) { /* mascot is decorative */ }
+            paintWebStatus();
+          },
+          onConfirm: (req) => (h.ui && typeof h.ui.confirm === 'function') ? h.ui.confirm(req) : Promise.resolve(false),
+        },
+      });
+      if (laiWatchRun) { laiWatchRun.gotToken = true; laiWatchRun.lastActivityAt = Date.now(); }
+      if (result && result.kind === 'error') throw new Error(result.error || 'The local AI could not complete this request.');
+      clearWatchdog();
+      laiState.running = false;
+      stopStreamingFlags();
+      const msg = getMsg();
+      if (msg) {
+        msg.streaming = false;
+        msg.webStatus = '';
+        msg.text = String((result && result.text) || msg.text || '').trim() || ((result && result.stopped) ? 'Stopped.' : 'Done.');
+        if (result && Array.isArray(result.steps) && result.steps.length) msg.activity = result.steps;
+        if (result && Array.isArray(result.sources) && result.sources.length) msg.sources = result.sources;
+        else delete msg.sources;
+        if (result && result.webNote) msg.webNote = result.webNote;
+        else delete msg.webNote;
+        const serialized = h.ui && typeof h.ui.serializeArtifacts === 'function' ? h.ui.serializeArtifacts((result && result.artifacts) || []) : [];
+        if (serialized.length) {
+          msg.artifacts = serialized;
+          if (h.ui && typeof h.ui.registerArtifacts === 'function') h.ui.registerArtifacts(result.artifacts);
+        }
+        if (result && Array.isArray(result.options) && result.options.length) msg.options = result.options;
+      }
+      try { syncMascotFromStatus('ready'); } catch (err3) { /* mascot is decorative */ }
+      persistChatState();
+      refresh();
+    } catch (err) {
+      clearWatchdog();
+      if (controller.signal.aborted) {
+        laiState.running = false;
+        stopStreamingFlags();
+        const msg = getMsg();
+        if (msg) { msg.streaming = false; msg.webStatus = ''; if (!msg.text) msg.text = 'Stopped.'; }
+        try { syncMascotFromStatus('ready'); } catch (err3) { /* ignore */ }
+        persistChatState();
+        refresh();
+      } else {
+        const errMsg = getMsg();
+        if (errMsg) errMsg.webStatus = '';
+        try { syncMascotFromStatus('ready'); } catch (err3) { /* ignore */ }
+        handleError('generate', String((err && err.message) || err || 'The local AI could not complete this request.'));
+      }
+    } finally {
+      if (laiAgentAbort === controller) laiAgentAbort = null;
+    }
   }
 
   async function sendChatMessage(page, promptOverride, contextOverride, opts) {
@@ -3743,7 +5174,9 @@
     const keepFixState = opts && opts.keepFixState;
     laiState.editingIdx = -1;
     if (!reuse && !keepFixState && !(opts && opts.skipSuperpower)) {
-      if (tryHandleSuperpowerPrompt(page, p, c)) return;
+      // When files are attached, let the agent harness route the request (it reads attachments and still has the fast path).
+      const attNow = harnessAttachments() ? harnessAttachments().list() : [];
+      if (!attNow.length && tryHandleSuperpowerPrompt(page, p, c)) return;
     }
     if (!keepFixState) {
       laiState.autoRetriedWasm = false;
@@ -3825,6 +5258,11 @@
     renderLocalAiPage(page);
     startWatchdog(page, { wasCachedOrReady: state.ready || state.offlineReady });
 
+    if (harnessAgentAvailable() && !(opts && opts.noAgent)) {
+      runChatAgent(page, { p, c, m, mod, history, len, tone, temp });
+      return;
+    }
+
     run(
       {
         prompt: promptText,
@@ -3866,6 +5304,7 @@
           if (laiState.banner && laiState.banner.kind === 'info') {
             setLaiBanner('ok', 'Recovered automatically — response complete.');
           }
+          persistChatState();
           const host = activeChatHost();
           if (host) renderLocalAiPage(host);
         },
@@ -3884,6 +5323,7 @@
           clearWatchdog();
           laiState.running = false;
           stopStreamingFlags();
+          persistChatState();
           const host = activeChatHost();
           if (host) renderLocalAiPage(host);
         },
@@ -3900,6 +5340,12 @@
     });
 
     page.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'laiAttachInput') {
+        const files = e.target.files;
+        try { e.target.value = ''; } catch (err) { /* ignore */ }
+        if (files && files.length) handleAttachFiles(page, files);
+        return;
+      }
       const opt = e.target.dataset && e.target.dataset.laiOpt;
       if (!opt) return;
       if (opt === 'model') {
@@ -3999,8 +5445,36 @@
         const sess = laiState.docSession;
         const rec = dsResolveRecord();
         const b = dsBridge();
-        if (dAct === 'open-sidebar') { dsOpenSidebar(val || 'preview'); renderLocalAiPage(page); return; }
+        const sheetsApi = qhSheets();
+        if (dAct.indexOf('sheet-') === 0 && sheetsApi && sheetsApi.session) {
+          if (dAct === 'sheet-tab') { sheetsApi.session.setPanel(val || 'preview'); if (window.QDRightSidebar && window.QDRightSidebar.getMode() !== 'doc-studio') window.QDRightSidebar.setMode('doc-studio'); }
+          else if (dAct === 'sheet-undo') { sheetsApi.session.undo(); }
+          else if (dAct === 'sheet-close') { sheetsApi.session.close(); }
+          renderLocalAiPage(page);
+          return;
+        }
+        if (dAct === 'open-sidebar') {
+          const shApi = qhSheets();
+          if (shApi && shApi.session && shApi.session.hasActive()) {
+            const map = { preview: 'preview', templates: 'templates', structure: 'structure', data: 'data', export: 'export', details: 'data', branding: 'preview', stamp: 'preview' };
+            laiState.sheetMsg = '';
+            shApi.session.setPanel(map[val] || 'preview');
+            if (window.QDRightSidebar && window.QDRightSidebar.getMode() !== 'doc-studio') window.QDRightSidebar.setMode('doc-studio');
+          } else dsOpenSidebar(val || 'preview');
+          renderLocalAiPage(page);
+          return;
+        }
         if (dAct === 'toggle-sidebar') {
+          const shApiT = qhSheets();
+          if (shApiT && shApiT.session && shApiT.session.hasActive()) {
+            const mapT = { preview: 'preview', templates: 'templates', structure: 'structure', data: 'data', export: 'export', details: 'data' };
+            const target = mapT[val] || 'preview';
+            const isOpenSame = window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio' && shApiT.session.getPanel() === target;
+            if (isOpenSame) { if (window.QDRightSidebar) window.QDRightSidebar.setMode('none'); }
+            else { laiState.sheetMsg = ''; shApiT.session.setPanel(target); if (window.QDRightSidebar && window.QDRightSidebar.getMode() !== 'doc-studio') window.QDRightSidebar.setMode('doc-studio'); }
+            renderLocalAiPage(page);
+            return;
+          }
           const isOpenSame = window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio' && sess && sess.sidebarPanel === val;
           if (isOpenSame) dsCloseSidebar();
           else dsOpenSidebar(val || 'preview');
@@ -4023,16 +5497,72 @@
           return;
         }
         if (dAct === 'export-pdf' && rec) {
+          if (!dsGuardExport()) return;
           if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
           else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
           else if (b) b.openPdfExport(rec.doc);
+          dsPostPostFinishChips();
           return;
         }
         if (dAct === 'finish-doc') {
-          const finished = dsRecordTitle();
-          dsCloseSidebar();
-          laiState.docSession = null;
-          dsPostAssistant(`Finished ${finished} and saved it in your workspace. Ask to create another document or open any tool anytime!`);
+          dsFinishCurrentDocument();
+          return;
+        }
+        if (dAct === 'post-download-pdf') {
+          const lf = laiState.lastFinished;
+          if (lf && b && lf.engine === 'doc') {
+            const d = b.getDoc(lf.id);
+            if (d) b.openPdfExport(d);
+          } else dsPostAssistant('Open a document first, then use Download PDF.');
+          return;
+        }
+        if (dAct === 'post-cover-email') {
+          const docsE = qhDocs();
+          const lfInfo = dsLastFinishedBlueprint();
+          if (docsE && lfInfo.bp) {
+            try {
+              const draft = docsE.coverEmailDraft(lfInfo.bp, lfInfo.ctx || {});
+              dsPostAssistant(`Cover email draft — ${lfInfo.bp.title}\n\nSubject: ${draft.subject}\n\n${draft.body}`);
+            } catch (err) { dsPostAssistant('Could not draft the cover email for that document.'); }
+          } else dsPostAssistant('Open a document first, then draft a cover email.');
+          return;
+        }
+        if (dAct === 'post-duplicate') {
+          const docsD = qhDocs();
+          const lfInfo = dsLastFinishedBlueprint();
+          if (docsD && lfInfo.doc) {
+            const srcDoc = lfInfo.doc;
+            if (srcDoc.type === 'custom' && srcDoc.blueprint) {
+              try {
+                const dupBp = docsD.duplicateBlueprintWithNewDetails(srcDoc.blueprint);
+                const newDoc = b.createCustomDoc(dupBp);
+                if (newDoc) {
+                  laiState.docSession = dsEnsureSessionExtras({
+                    active: true, engine: 'doc', id: newDoc.id, type: 'custom', label: dupBp.title || 'Custom document',
+                    sidebarPanel: 'preview', step: 'edit', completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+                  });
+                  dsOpenSidebar('preview');
+                  dsPulseMascot('preview_ready');
+                  dsPostAssistant(`Duplicated "${srcDoc.blueprint.title || srcDoc.subject}" with new details. Branding, template and contact details are kept; transaction fields are cleared.`);
+                }
+              } catch (err) { dsPostAssistant('Could not duplicate that document.'); }
+            } else {
+              const fresh = b.createDoc(srcDoc.type);
+              if (fresh) {
+                fresh.template = srcDoc.template || fresh.template;
+                fresh.templateOpts = JSON.parse(JSON.stringify(srcDoc.templateOpts || {}));
+                fresh.showHeader = srcDoc.showHeader;
+                fresh.showFooter = srcDoc.showFooter;
+                b.save();
+                laiState.docSession = dsEnsureSessionExtras({
+                  active: true, engine: 'doc', id: fresh.id, type: fresh.type, label: b.docTitle(fresh),
+                  sidebarPanel: 'details', step: 'edit', completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+                });
+                dsOpenSidebar('details');
+                dsPostAssistant('Created a fresh copy with the same template and branding. Fill the new details in the sidebar.');
+              }
+            }
+          } else dsPostAssistant('The last finished document is no longer available. Start a new document from the catalogue or chat.');
           return;
         }
         return;
@@ -4336,6 +5866,7 @@
       if (act === 'run') sendChatMessage(page);
       else if (act === 'stop') {
         clearWatchdog();
+        if (laiAgentAbort) { try { laiAgentAbort.abort(); } catch (err) { /* ignore */ } }
         stop();
         stopStreamingFlags();
         laiState.running = false;
@@ -4347,6 +5878,8 @@
         laiState.docSession = null;
         laiState.running = false;
         laiState.messages = [];
+        if (window.QuikHarness && window.QuikHarness.chat && typeof window.QuikHarness.chat.newChat === 'function') window.QuikHarness.chat.newChat();
+        if (harnessAttachments() && typeof window.QuikHarness.attachments.clear === 'function') window.QuikHarness.attachments.clear();
         laiState.activeMsgIdx = -1;
         laiState.editingIdx = -1;
         laiState.prompt = '';
@@ -4367,8 +5900,33 @@
         saveInlineEdit(page, false);
       } else if (act === 'save-edit-resend') {
         saveInlineEdit(page, true);
+      } else if (act === 'web-toggle') {
+        if (laiPrivacyMode() === 'air-gapped') {
+          if (typeof toast === 'function') toast('Web lookup is forced Off in Air-gapped privacy mode.', 'info');
+          return;
+        }
+        const order = ['auto', 'on', 'off'];
+        const next = order[(order.indexOf(laiState.webMode) + 1) % order.length];
+        laiState.webMode = next;
+        saveLaiPrefs();
+        renderLocalAiPage(page);
+        if (typeof toast === 'function') {
+          const msg = next === 'auto' ? 'Web: Auto — live lookup only when the question needs it.'
+            : next === 'on' ? 'Web: On — live lookup for every question (sends only the short query).'
+            : 'Web: Off — local model only, no internet requests.';
+          toast(msg, 'info');
+        }
       } else if (act === 'show-ctx') { laiState.showContext = true; renderLocalAiPage(page); }
       else if (act === 'hide-ctx') { laiState.showContext = false; laiState.context = ''; renderLocalAiPage(page); }
+      else if (act === 'attach') {
+        const inp = $('#laiAttachInput', page);
+        if (inp) inp.click();
+      } else if (act === 'detach') {
+        const id = btn.dataset.attId || '';
+        const api = harnessAttachments();
+        if (api && id) api.remove(id);
+        renderLocalAiPage(page);
+      }
       else if (act === 'sample') {
         const m = laiModeDef(laiState.mode);
         laiState.prompt = m.samplePrompt || '';
@@ -4841,6 +6399,7 @@ void main() {
       renderLocalAiPage(page);
       ensureDeviceAssessed(page);
       syncLaiScanner();
+      restoreChatState(page);
       if (laiState.landingPrompt) {
         const q = laiState.landingPrompt;
         laiState.landingPrompt = '';

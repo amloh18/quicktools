@@ -14,3 +14,9 @@ npm-debug.log*
 # Environment
 .env
 .env.local
+
+# MD
+guide.md
+
+# tests
+/harness/test
