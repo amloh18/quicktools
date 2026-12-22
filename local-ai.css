@@ -62,6 +62,7 @@
 .qd-ai-sidebar .lai-hero-pip .pet-svg{width:44px;height:44px}
 .qd-ai-sidebar .lai-hero-head h1{font-size:1.22rem}
 .qd-ai-sidebar .lai-hero-head p{font-size:12px}
+.qd-ai-sidebar .lai-filters-bar{max-width:none}
 .qd-ai-sidebar .lai-compose-box{max-width:none;padding:9px 10px 7px}
 .qd-ai-sidebar .lai-chat-input{font-size:13px}
 .qd-ai-sidebar .lai-compose-foot{font-size:10px}
@@ -524,10 +525,11 @@
 
 body[data-view="local-ai"] #aiTopBtn{display:none}
 
-/* Filters & options bar — pinned at top below toolbar, natural pill widths */
+/* Mode pills positioned directly above the compose box */
 .lai-filters-bar{
   width:100%;
-  max-width:none;
+  max-width:760px;
+  margin-inline:auto;
   display:flex;
   flex-direction:column;
   gap:7px;
@@ -536,10 +538,14 @@ body[data-view="local-ai"] #aiTopBtn{display:none}
 }
 .lai-filters-bar.is-compact{
   width:100%;
-  max-width:none;
+  max-width:760px;
   flex:0 0 auto;
   gap:7px;
 }
+.lai-chat-shell.is-idle .lai-filters-bar,
+.lai-chat-shell.is-idle .lai-filters-bar.is-compact{max-width:720px}
+.lai-chat-shell.is-idle .lai-filters-bar + .lai-compose-box{margin-top:-6px}
+.lai-chat-shell.is-active .lai-filters-bar + .lai-compose-box{margin-top:-2px}
 .lai-modes{
   width:100%;
   display:flex;
@@ -1043,14 +1049,54 @@ body[data-view="local-ai"] #aiTopBtn{display:none}
 .lai-setup-prog-row{
   display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ax-ink-2);
 }
+.ds-es-tpl-list{
+  grid-template-columns:minmax(0,1fr);
+}
 .ds-es-thumb{
   display:block;width:100%;height:72px;overflow:hidden;border-radius:6px;background:#fff;border:1px solid var(--ax-line);padding:4px;position:relative;
+}
+.ds-es-tpl-list .ds-es-thumb{
+  height:92px;padding:8px 10px;
 }
 .ds-es-thumb-inner{
   display:block;transform:scale(.36);transform-origin:top left;width:270%;pointer-events:none;
 }
+.ds-es-tpl-list .ds-es-thumb-inner{
+  transform:scale(.54);width:185%;
+}
 .ds-es-preview-wrap{
   padding:16px;background:#fff;border:1px solid var(--ax-line);border-radius:10px;overflow:auto;
+}
+
+/* Invoice & Email Signature preview popups */
+.modal.ds-pop-modal{width:min(920px,94vw);height:min(88vh,860px);max-height:92vh;display:flex;flex-direction:column}
+.modal.ds-es-pop{width:min(760px,94vw);height:auto;max-height:88vh}
+.ds-pop-head-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.ds-pop-body{
+  flex:1 1 0;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 18px 16px;overflow:hidden;
+}
+.ds-pop-preview{
+  flex:1 1 0;min-height:240px;overflow:auto;padding:14px;border-radius:12px;
+  border:1px solid var(--ax-line);background:var(--ax-bg-deep);display:flex;align-items:flex-start;justify-content:flex-start;
+  scrollbar-width:thin;
+}
+.ds-pop-sizer{position:relative;margin:0 auto;flex:0 0 auto}
+.ds-pop-stage{position:absolute;top:0;left:0;width:794px;transform-origin:top left}
+.ds-pop-stage .slip{width:794px !important;max-width:none !important;margin:0 !important;zoom:1 !important;box-shadow:0 10px 26px rgba(38,30,20,.16)}
+.ds-es-pop-preview{justify-content:center;align-items:center;min-height:280px}
+.ds-es-pop-frame{
+  width:min(640px,100%);background:#fff;border:1px solid var(--ax-line);border-radius:12px;
+  box-shadow:0 10px 26px rgba(38,30,20,.12);overflow:hidden;
+}
+.ds-es-pop-compose{
+  display:flex;flex-direction:column;gap:3px;padding:10px 16px;background:var(--ax-surface-2);
+  border-bottom:1px solid var(--ax-line);font-size:11.5px;color:var(--ax-muted);
+}
+.ds-es-pop-compose b{color:var(--ax-ink-2);font-weight:620;margin-right:4px}
+.ds-es-pop-msg{padding:14px 16px 8px;font-size:12.5px;line-height:1.5;color:var(--ax-ink-2)}
+.ds-es-pop-sig{padding:8px 16px 18px;overflow:auto}
+.ds-pop-actions{
+  flex:0 0 auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:4px;
 }
 .ds-es-preview-inner{transform-origin:top left;display:inline-block}
 

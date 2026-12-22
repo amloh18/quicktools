@@ -149,6 +149,26 @@ export const MODEL_MANIFESTS: ModelManifest[] = [
     experimental: true,
     note: 'Experimental. Uses the GPU alone while it runs.',
   },
+
+  /* Voice ASR / translation slot (Canary 180M Flash only). */
+  {
+    id: 'istupakov/canary-180m-flash-onnx',
+    displayName: 'Canary 180M Flash',
+    version: '1.0',
+    task: 'voice_asr',
+    runtime: 'onnx',
+    downloadBytes: 208 * MB,
+    estimatedRuntimeMemoryMB: 420,
+    supportsToolCalling: false,
+    backends: ['webgpu', 'wasm'],
+    minDeviceTier: 'low',
+    recommended: true,
+    languagesLabel: '4 languages',
+    capabilityLabel: 'Translate',
+    accuracyScore: 88,
+    speedScore: 98,
+    note: 'Tiny and instant, runs well on any hardware',
+  },
 ];
 
 const BY_ID = new Map(MODEL_MANIFESTS.map((m) => [m.id, m]));

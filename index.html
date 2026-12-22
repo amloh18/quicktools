@@ -27,14 +27,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" />
-<link rel="stylesheet" href="/styles.css?v=20261219w" />
+<link rel="stylesheet" href="/styles.css?v=20261222h" />
 <link rel="stylesheet" href="/bulk.css?v=20261221l" />
-<link rel="stylesheet" href="/theme.css?v=20261221z19" />
-<link rel="stylesheet" href="/effects.css?v=20261221z16" />
+<link rel="stylesheet" href="/theme.css?v=20261222h" />
+<link rel="stylesheet" href="/effects.css?v=20261222g" />
 <link rel="stylesheet" href="/emailsig.css?v=20261220q" />
 <link rel="stylesheet" href="/imagestudio.css?v=20261221z12" />
-<link rel="stylesheet" href="/local-ai.css?v=20261222e" />
-<link rel="stylesheet" href="/harness/harness.css?v=20261222e" />
+<link rel="stylesheet" href="/local-ai.css?v=20261222i" />
+<link rel="stylesheet" href="/harness/harness.css?v=20261222g" />
 <link rel="stylesheet" href="/writing.css?v=20261221z2" />
 <link rel="icon" type="image/png" href="/favicon.png?v=20261219w" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261219w" />
@@ -59,53 +59,6 @@
     </div>
     <nav class="rail-nav" id="railNav"></nav>
     <div class="rail-pet-wrap" id="railPet"></div>
-    <div class="rail-tools" aria-label="Workspace controls">
-      <div class="rt-row">
-        <span class="save-state" id="saveState" title="Autosave state">Saved</span>
-        <button class="btn icon-only" id="btnExport" type="button" title="Export the whole workspace as JSON" aria-label="Export workspace">
-          <span aria-hidden="true">⇩</span>
-        </button>
-        <label class="btn icon-only" for="fileImport" title="Import a QuikTools workspace JSON">
-          <span aria-hidden="true">⇧</span>
-          <span class="sr-only">Import workspace</span>
-        </label>
-        <input type="file" id="fileImport" accept="application/json,.json" hidden />
-      </div>
-      <select id="modeSelect" class="mode-select" title="Who is issuing these documents?" aria-label="Workspace mode">
-        <option value="company">Company</option>
-        <option value="individual">Individual</option>
-      </select>
-      <div class="user-menu-wrap">
-        <button class="user-chip" id="userChipBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="userMenu">
-          <span class="user-avatar" id="userAvatar">AC</span>
-          <span class="user-copy">
-            <b id="userName">Demo user</b>
-            <small id="userRole">Demo workspace</small>
-          </span>
-          <span class="user-caret" aria-hidden="true">⌄</span>
-        </button>
-        <div class="user-menu" id="userMenu" role="menu" hidden>
-          <div class="user-menu-head">
-            <span class="user-avatar" id="userAvatarMenu">AC</span>
-            <span>
-              <b id="userNameMenu">Demo user</b>
-              <small id="userEmail">demo@thequiktools.com</small>
-            </span>
-          </div>
-          <div class="user-menu-meta">
-            <span id="userOrg">Demo workspace</span>
-            <span id="userVisits">First visit</span>
-          </div>
-          <div class="user-menu-sep"></div>
-          <button type="button" role="menuitem" data-cloud-action="open-account">Account</button>
-          <a href="#/sessions" role="menuitem" data-popup="sessions">Saved sessions</a>
-          <a href="#/terms" role="menuitem">Terms &amp; privacy</a>
-          <div class="user-menu-sep"></div>
-          <button id="userReset" type="button" role="menuitem" class="user-menu-danger">Reset this workspace</button>
-          <p class="user-menu-note" id="userMenuNote">Sign in to keep this workspace on every device.</p>
-        </div>
-      </div>
-    </div>
   </aside>
 
   <div class="shell-main" id="shellMain">
@@ -172,6 +125,7 @@
   </div>
 </div>
 
+<input type="file" id="fileImport" accept="application/json,.json" hidden />
 <div id="printRoot" aria-hidden="true"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="modalRoot"></div>
@@ -179,12 +133,12 @@
 
 <script src="/seo-routes.js?v=20261221z19"></script>
 <script src="/icons.js?v=20261221z14"></script>
-<script src="/data.js?v=20261221z"></script>
-<script src="/catalog.js?v=20261219w"></script>
+<script src="/data.js?v=20261222h"></script>
+<script src="/catalog.js?v=20261222h"></script>
 <script src="/catalog-hr.js?v=20261219w"></script>
 <script src="/catalog-business.js?v=20261219w"></script>
 <script src="/catalog-legal.js?v=20261219w"></script>
-<script src="/catalog-personal.js?v=20261221c"></script>
+<script src="/catalog-personal.js?v=20261222h"></script>
 <script src="/catalog-tax.js?v=20261219w"></script>
 <script src="/official-forms.js?v=20261219w"></script>
 <script src="/catalog-immigration.js?v=20261219w"></script>
@@ -192,14 +146,14 @@
 <script src="/session.js?v=20261219w"></script>
 <script src="/vendor/qrcode.js?v=20261219w"></script>
 <script src="/collab.js?v=20261219w"></script>
-<script src="/render.js?v=20261219w"></script>
+<script src="/render.js?v=20261222h"></script>
 <script src="/scan.js?v=20261221z"></script>
 <script src="/motion.js?v=20261219w"></script>
 <script src="/country.js?v=20261219w"></script>
 <script src="/guide.js?v=20261221z17"></script>
-<script src="/cloud.js?v=20261219w"></script>
+<script src="/cloud.js?v=20261222f"></script>
 <script src="/auth-ui.js?v=20261221z19"></script>
-<script src="/app.js?v=20261221z19"></script>
+<script src="/app.js?v=20261222i"></script>
 <script src="/invoice.js?v=20261221z9"></script>
 <script src="/invoice-ui.js?v=20261219w"></script>
 <script src="/filetools.js?v=20261219w"></script>
@@ -208,14 +162,14 @@
 <script src="/pdfstudio-ui.js?v=20261220t"></script>
 <script src="/vendor/heic2any.min.js?v=20261220i"></script>
 <script src="/imagestudio.js?v=20261221z12"></script>
-<script src="/harness/dist/harness.js?v=20261222e"></script>
-<script src="/local-ai.js?v=20261222e"></script>
+<script src="/harness/dist/harness.js?v=20261222i"></script>
+<script src="/local-ai.js?v=20261222j"></script>
 <script src="/writing-ui.js?v=20261221z"></script>
 <script src="/bulk.js?v=20261221j"></script>
 <script src="/bulk-ui.js?v=20261221z13"></script>
 <script src="/emailsig-ui.js?v=20261221z13"></script>
 <script src="/ads.js?v=20261219w"></script>
-<script src="/shell.js?v=20261221z19"></script>
+<script src="/shell.js?v=20261222f"></script>
 <script src="/mosaic.js?v=20261221k"></script>
 <script src="/star.js?v=20261221z"></script>
 </body>

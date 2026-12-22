@@ -780,9 +780,11 @@ export function blueprintFromLegacyDoc(
   values[doc.type === 'payslip' ? 'period' : 'date'] = doc.type === 'payslip' ? (doc.period || '') : (doc.date || '');
   values.refNo = doc.refNo || '';
   values.place = doc.place || '';
-  if (doc.type !== 'payslip' && doc.type !== 'marksheet') {
+  if (doc.type !== 'payslip' && doc.type !== 'marksheet' && doc.type !== 'cv') {
     fields.push({ key: 'body', label: 'Body text', tab: 'body', type: 'textarea', canonicalKey: 'doc.body' });
     values.body = doc.body || '';
+  } else if (doc.type === 'cv') {
+    // CV uses structured fields (objective, education, experience, skills) with no generic body text.
   } else {
     fields.push({ key: 'note', label: 'Footer note', tab: 'body', type: 'textarea', canonicalKey: 'doc.note' });
     values.note = doc.note || '';
@@ -1131,8 +1133,8 @@ export interface ActionChipSpec {
 /** Tier 1 deterministic repeat-preview: always the same compact pill, never the document text. */
 export function previewPillMessage(title: string): { text: string; chips: ActionChipSpec[] } {
   return {
-    text: `Preview ready in sidebar: ${String(title || 'Document').slice(0, 80)}.`,
-    chips: [{ label: 'Preview ready in sidebar →', act: 'open-sidebar', val: 'preview', primary: true, icon: 'doc' }],
+    text: `Preview ready: ${String(title || 'Document').slice(0, 80)}.`,
+    chips: [{ label: 'Open preview & save →', act: 'open-preview', primary: true, icon: 'doc' }],
   };
 }
 

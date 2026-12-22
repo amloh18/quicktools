@@ -2710,3 +2710,128 @@ body.modal-open{overflow:hidden}
 .slip.doc-no-footer .msc-foot,
 .slip.doc-no-footer .msm-foot,
 .slip.doc-no-footer .msd-foot{display:none !important}
+
+/* ============================================================
+   CV / Curriculum Vitae — Classic template
+   ============================================================ */
+.slip.doc-cv{
+  padding:30px 42px 28px;
+  font-family:"Calibri","Segoe UI","Plus Jakarta Sans",Arial,sans-serif;
+  color:#161616;
+  font-size:10px;
+  line-height:1.38;
+}
+.slip.doc-cv.density-compact{
+  padding:22px 36px 20px;
+  font-size:9.5px;
+  line-height:1.34;
+}
+.cv-head{
+  text-align:center;
+  margin-bottom:10px;
+}
+.cv-name{
+  margin:0;
+  font-size:17.5px;
+  font-weight:700;
+  letter-spacing:.02em;
+  text-transform:uppercase;
+  line-height:1.18;
+  color:#111;
+}
+.cv-contact{
+  display:flex;
+  justify-content:center;
+  align-items:baseline;
+  flex-wrap:wrap;
+  gap:2px 14px;
+  font-size:10px;
+  line-height:1.35;
+  margin-top:2px;
+  color:#161616;
+}
+.cv-email{
+  text-decoration:underline;
+  text-underline-offset:2px;
+}
+.cv-address{
+  margin:1px 0 0;
+  font-size:9.8px;
+  line-height:1.35;
+  color:#1f1f1f;
+}
+.cv-sec{
+  margin-top:10px;
+}
+.slip.doc-cv.density-compact .cv-sec{margin-top:8px}
+.cv-sec-h{
+  margin:0 0 5px;
+  padding-bottom:2px;
+  border-bottom:1px solid #8c8c8c;
+  font-size:11.5px;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.015em;
+  color:#111;
+}
+.slip.doc-cv[class*="tone-"] .cv-sec-h{
+  color:var(--doc-accent);
+  border-bottom-color:color-mix(in srgb,var(--doc-accent) 45%,#94a3b8);
+}
+.cv-objective{
+  margin:0;
+  font-size:10px;
+  line-height:1.4;
+  text-align:justify;
+  color:#1a1a1a;
+}
+.cv-entry{
+  margin-bottom:7px;
+  page-break-inside:avoid;
+}
+.slip.doc-cv.density-compact .cv-entry{margin-bottom:5px}
+.cv-entry:last-child{margin-bottom:0}
+.cv-entry-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:14px;
+}
+.cv-entry-title{
+  font-size:10.3px;
+  font-weight:700;
+  color:#111;
+  line-height:1.32;
+}
+.cv-entry-period{
+  font-size:10px;
+  font-weight:400;
+  color:#1a1a1a;
+  white-space:nowrap;
+  flex:0 0 auto;
+}
+.cv-subline{
+  margin:1px 0 0;
+  font-size:10px;
+  line-height:1.36;
+  color:#1a1a1a;
+}
+.cv-bullets{
+  margin:2px 0 0;
+  padding-left:18px;
+  list-style:disc;
+  font-size:10px;
+  line-height:1.36;
+  color:#1a1a1a;
+}
+.cv-bullets li{margin-bottom:1.5px}
+.cv-bullets li:last-child{margin-bottom:0}
+.cv-skills{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  font-size:10px;
+  line-height:1.36;
+  color:#1a1a1a;
+}
+.cv-skill-row b{font-weight:700;color:#111}

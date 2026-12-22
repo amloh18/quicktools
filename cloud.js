@@ -21,6 +21,7 @@ var Cloud = (function () {
     extrasFp: '',
     lastSync: null,
     lastError: '',
+    statusText: '',
     auth: null,
     teams: [],
     activeTeamId: '',
@@ -312,6 +313,7 @@ var Cloud = (function () {
   }
 
   function setStatus(text) {
+    state.statusText = text;
     setText('saveState', text);
     paintChip();
   }

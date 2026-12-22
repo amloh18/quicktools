@@ -12,7 +12,7 @@ const out = join(root, 'dist');
 mkdirSync(out, { recursive: true });
 
 const mainEntry = join(src, 'index.ts');
-const workerEntries = ['llm.worker.ts', 'onnx.worker.ts', 'vision.worker.ts', 'imggen.worker.ts']
+const workerEntries = ['llm.worker.ts', 'onnx.worker.ts', 'vision.worker.ts', 'imggen.worker.ts', 'voice.worker.ts']
   .map((name) => ({ name, path: join(src, 'workers', name) }))
   .filter((entry) => existsSync(entry.path));
 

@@ -25,6 +25,7 @@ export interface SchedulerWorkerUrls {
   onnx: string;
   vision: string;
   imggen: string;
+  voice?: string;
 }
 
 export interface SchedulerOptions {
@@ -141,7 +142,7 @@ interface SlotInternal {
   lastRecoveryAt: number;
 }
 
-const SLOT_IDS: SlotId[] = ['chat', 'vision', 'imggen'];
+const SLOT_IDS: SlotId[] = ['chat', 'vision', 'imggen', 'voice'];
 const IDLE_OFFLOAD_MS = 20 * 60 * 1000;
 
 function createAbortError(message = 'Cancelled'): Error {
@@ -183,7 +184,7 @@ export class QuiktoolsResourceScheduler {
       idleTimer: null,
       lastRecoveryAt: 0,
     });
-    this.slots = { chat: make('chat'), vision: make('vision'), imggen: make('imggen') };
+    this.slots = { chat: make('chat'), vision: make('vision'), imggen: make('imggen'), voice: make('voice') };
   }
 
   nextRequestId(prefix = 'req'): string {
@@ -268,6 +269,7 @@ export class QuiktoolsResourceScheduler {
     const urls = this.opts.workerUrls;
     if (slot === 'vision') return urls.vision || urls.onnx;
     if (slot === 'imggen') return urls.imggen || urls.onnx;
+    if (slot === 'voice') return urls.voice || urls.onnx;
     if (runtime === 'webllm') return urls.llm;
     return urls.onnx;
   }
@@ -1079,7 +1081,11 @@ export class QuiktoolsResourceScheduler {
       }
     }
     // 2. Ask a temporary worker to call the runtime's own delete API.
-    const url = runtime === 'webllm' ? this.opts.workerUrls.llm : (manifest && manifest.task === 'chat' ? this.opts.workerUrls.onnx : this.opts.workerUrls.vision || this.opts.workerUrls.onnx);
+    const url = runtime === 'webllm'
+      ? this.opts.workerUrls.llm
+      : (manifest && manifest.task === 'voice_asr'
+        ? this.opts.workerUrls.voice || this.opts.workerUrls.onnx
+        : (manifest && manifest.task === 'chat' ? this.opts.workerUrls.onnx : this.opts.workerUrls.vision || this.opts.workerUrls.onnx));
     if (url) {
       try {
         const worker = new Worker(url);
@@ -1116,7 +1122,7 @@ export class QuiktoolsResourceScheduler {
             const u = String(r.url || '').toLowerCase();
             const matches = runtime === 'webllm'
               ? (u.includes(slug) && (key.toLowerCase().includes('webllm') || u.includes('/mlc')))
-              : u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model') || u.includes('tokenizer') || u.includes('config.json'));
+              : u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model') || u.includes('tokenizer') || u.includes('vocab') || u.includes('config.json'));
             if (matches) await cache.delete(r);
           }
         }

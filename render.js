@@ -2297,6 +2297,96 @@ function memoCard(ctx) {
 }
 
 /* ============================================================
+   CV layout — classic academic & professional resume
+   ============================================================ */
+function cvClassic(ctx) {
+  const { doc, tokens } = ctx;
+  const f = doc.fields || {};
+  const cv = (doc.cv && typeof doc.cv === 'object') ? doc.cv : (typeof defaultCvData === 'function' ? defaultCvData() : { education: [], experience: [], skills: [] });
+  const name = String(f.fullName || tokens.name || 'JOHN P. DOE').trim();
+  const phone = String(f.phone || tokens.employeePhone || '').trim();
+  const email = String(f.email || tokens.employeeEmail || '').trim();
+  const address = String(f.address || tokens.location || '').trim();
+  const objective = String(f.objective || '').trim();
+
+  const renderDetails = (raw, defaultBullets) => {
+    const lines = String(raw || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return '';
+    const out = [];
+    let bulletBuf = [];
+    const flushBullets = () => {
+      if (!bulletBuf.length) return;
+      out.push(`<ul class="cv-bullets">${bulletBuf.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`);
+      bulletBuf = [];
+    };
+    lines.forEach((line) => {
+      const isBullet = /^[-*•]\s+/.test(line);
+      if (isBullet || defaultBullets) {
+        bulletBuf.push(line.replace(/^[-*•]\s+/, ''));
+      } else {
+        flushBullets();
+        out.push(`<p class="cv-subline">${esc(line)}</p>`);
+      }
+    });
+    flushBullets();
+    return out.join('');
+  };
+
+  const edu = Array.isArray(cv.education) ? cv.education.filter((e) => e && (e.title || e.period || e.details)) : [];
+  const exp = Array.isArray(cv.experience) ? cv.experience.filter((e) => e && (e.title || e.period || e.bullets)) : [];
+  const skills = Array.isArray(cv.skills) ? cv.skills.filter((s) => s && (s.label || s.value)) : [];
+
+  return `
+    ${doc.showHeader === false ? '' : `
+    <header class="cv-head">
+      <h1 class="cv-name">${esc(name)}</h1>
+      ${(phone || email) ? `<div class="cv-contact">${phone ? `<span>${esc(phone)}</span>` : ''}${email ? `<span class="cv-email">${esc(email)}</span>` : ''}</div>` : ''}
+      ${address ? `<p class="cv-address">${esc(address)}</p>` : ''}
+    </header>`}
+
+    ${objective ? `
+    <section class="cv-sec">
+      <h2 class="cv-sec-h">CAREER OBJECTIVE</h2>
+      <p class="cv-objective">${esc(objective)}</p>
+    </section>` : ''}
+
+    ${edu.length ? `
+    <section class="cv-sec">
+      <h2 class="cv-sec-h">EDUCATION AND AWARDS</h2>
+      ${edu.map((item) => `
+        <div class="cv-entry">
+          <div class="cv-entry-head">
+            <b class="cv-entry-title">${esc(item.title || '')}</b>
+            ${item.period ? `<span class="cv-entry-period">${esc(item.period)}</span>` : ''}
+          </div>
+          ${renderDetails(item.details, false)}
+        </div>`).join('')}
+    </section>` : ''}
+
+    ${exp.length ? `
+    <section class="cv-sec">
+      <h2 class="cv-sec-h">RELEVANT EXPERIENCE</h2>
+      ${exp.map((item) => `
+        <div class="cv-entry">
+          <div class="cv-entry-head">
+            <b class="cv-entry-title">${esc(item.title || '')}</b>
+            ${item.period ? `<span class="cv-entry-period">${esc(item.period)}</span>` : ''}
+          </div>
+          ${renderDetails(item.bullets, true)}
+        </div>`).join('')}
+    </section>` : ''}
+
+    ${skills.length ? `
+    <section class="cv-sec">
+      <h2 class="cv-sec-h">ADDITIONAL SKILLS &amp; INTERESTS</h2>
+      <div class="cv-skills">
+        ${skills.map((s) => `<div class="cv-skill-row">${s.label ? `<b>${esc(String(s.label).replace(/:+$/, ''))}:</b> ` : ''}${esc(s.value || '')}</div>`).join('')}
+      </div>
+    </section>` : ''}
+  `;
+}
+
+/* ============================================================
    Template sets — every layout ships several designs
    ============================================================ */
 const TEMPLATE_SETS = {
@@ -2341,6 +2431,9 @@ const TEMPLATE_SETS = {
     compact: { label: 'Compact record', cls: 't-ms-compact', render: marksheetCompact },
     modern: { label: 'Modern result card', cls: 't-ms-modern', render: marksheetModern },
     card: { label: 'Card summary', cls: 't-ms-card', render: marksheetCard },
+  },
+  cv: {
+    classic: { label: 'Classic academic CV', cls: 't-cv-classic', render: cvClassic },
   },
 };
 
@@ -2418,6 +2511,7 @@ function renderDocument(ws, rawDoc) {
     certificate: 'doc-cert',
     degree: 'doc-degree',
     marksheet: 'doc-marksheet',
+    cv: 'doc-cv',
   }[layout] || 'doc-letter';
 
   const tpl = templateFor(doc);

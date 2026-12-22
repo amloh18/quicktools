@@ -101,6 +101,19 @@ async function ingestPdf(file: File, manifest: AttachmentManifestEntry, opts: In
   const reader = await engine.openReader(bytes);
   const pages = Number(reader.numPages) || 0;
   manifest.pages = pages;
+  if (pages > 0 && typeof engine.renderPage === 'function') {
+    try {
+      const { canvas } = await engine.renderPage(reader, 1, 0.35);
+      try {
+        manifest.thumbUrl = squareThumbFromSource(canvas, canvas.width, canvas.height);
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    } catch {
+      /* Page 1 thumbnail is optional; fall back to file-type tile */
+    }
+  }
   const chunks: AttachmentChunk[] = [];
   const ocrPages: number[] = [];
   let fullText = '';
@@ -198,11 +211,36 @@ function optsProgress(_manifest: AttachmentManifestEntry, stage: string): void {
 
 /* -------------------------------- Images -------------------------------- */
 
+function squareThumbFromSource(source: CanvasImageSource, width: number, height: number): string | undefined {
+  if (typeof document === 'undefined' || !width || !height) return undefined;
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  const cropSide = Math.min(width, height);
+  const sx = Math.max(0, (width - cropSide) / 2);
+  const sy = Math.max(0, (height - cropSide) / 2);
+  ctx.drawImage(source, sx, sy, cropSide, cropSide, 0, 0, size, size);
+  try {
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
 async function ingestImage(file: File, manifest: AttachmentManifestEntry): Promise<AttachmentRecord> {
   try {
     const bitmap = await createImageBitmap(file);
     manifest.width = bitmap.width;
     manifest.height = bitmap.height;
+    try {
+      manifest.thumbUrl = squareThumbFromSource(bitmap, bitmap.width, bitmap.height);
+    } catch {
+      /* Thumbnail generation is optional */
+    }
     try { bitmap.close(); } catch { /* ignore */ }
   } catch {
     manifest.error = 'The image could not be decoded in this browser.';

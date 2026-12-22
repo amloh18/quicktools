@@ -7,7 +7,7 @@
 'use strict';
 
 (function () {
-  const FIELD_TYPES = new Set(['text', 'date', 'number', 'select']);
+  const FIELD_TYPES = new Set(['text', 'date', 'number', 'select', 'textarea']);
 
   /* every token tokensFor() can resolve from the roster and brand */
   const BASE_TOKENS = new Set([

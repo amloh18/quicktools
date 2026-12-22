@@ -53,6 +53,7 @@ const WORKER_URLS: SchedulerWorkerUrls = {
   onnx: '/harness/dist/onnx.worker.js',
   vision: '/harness/dist/vision.worker.js',
   imggen: '/harness/dist/imggen.worker.js',
+  voice: '/harness/dist/voice.worker.js',
 };
 
 function toastSafe(message: string, kind?: 'info' | 'warn' | 'error' | 'ok'): void {
@@ -222,7 +223,7 @@ const attachmentsApi = {
     attachments = [];
     void terminateOcrWorker();
   },
-  list(): Array<{ id: string; name: string; type: string; size: number; kind: string; pages?: number; rows?: number; columns?: string[]; width?: number; height?: number; ocrPages?: number[]; error?: string }> {
+  list(): Array<{ id: string; name: string; type: string; size: number; kind: string; pages?: number; rows?: number; columns?: string[]; width?: number; height?: number; ocrPages?: number[]; thumbUrl?: string; error?: string }> {
     return attachments.map((a) => ({ ...a.manifest }));
   },
   get(id: string): AttachmentRecord | null {

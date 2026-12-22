@@ -304,9 +304,17 @@ body.export .slip.fx-surface,
 .ex-preview{
   flex:1 1 0;min-height:0;max-height:none !important;height:100%;
   background:var(--ax-bg-deep);border:1px solid var(--ax-line);border-radius:12px;
-  padding:8px 10px;overflow:auto;display:flex;justify-content:center;align-items:flex-start;
+  padding:8px 10px;overflow:auto;display:flex;justify-content:flex-start;align-items:flex-start;
   scrollbar-width:thin;
 }
+.ex-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ex-preview-head-right{display:flex;align-items:center;gap:8px;margin-left:auto;min-width:0}
+.ex-preview-zoom{
+  display:inline-flex;align-items:center;gap:1px;padding:2px;border-radius:9px;
+  border:1px solid var(--ax-line);background:var(--ax-surface);
+}
+.ex-preview-zoom .btn.mini{min-width:24px;height:22px;padding:0 6px;border-radius:6px;font-size:12px;line-height:1;flex:0 0 auto}
+.ex-preview-zoom .ex-zoom-val{min-width:58px;font-size:10.5px;font-weight:620;font-variant-numeric:tabular-nums}
 .ex-preview .doc-scale{width:794px;max-width:none;flex:0 0 auto;zoom:.64}
 .ex-preview .slip{box-shadow:0 12px 28px rgba(45,34,20,.16)}
 .ex-side{
@@ -369,7 +377,7 @@ body.export .slip.fx-surface,
 .pr-preview{min-height:280px}
 .pr-body .ex-actions{margin-top:14px}
 @media (max-width:860px){
-  .ex-preview .doc-scale.paged{zoom:.52}
+  .ex-preview .doc-scale.paged{zoom:1}
 }
 .ex-side > h3:first-of-type{margin-top:0}
 .ex-side h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:14px 0 4px}

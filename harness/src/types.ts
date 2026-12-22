@@ -1,8 +1,8 @@
 /* Shared harness types. Keep this file free of DOM-only APIs so workers can import it. */
 
-export type SlotId = 'chat' | 'vision' | 'imggen';
+export type SlotId = 'chat' | 'vision' | 'imggen' | 'voice';
 export type RuntimeKind = 'webllm' | 'transformers' | 'onnx';
-export type ModelTask = 'chat' | 'vision_bg' | 'vision_inpaint' | 'vision_upscale' | 'image_gen' | 'embedding';
+export type ModelTask = 'chat' | 'vision_bg' | 'vision_inpaint' | 'vision_upscale' | 'image_gen' | 'voice_asr' | 'embedding';
 export type DeviceTier = 'low' | 'mid' | 'high';
 export type BackendKind = 'webgpu' | 'wasm';
 
@@ -20,6 +20,11 @@ export interface ModelManifest {
   minDeviceTier: DeviceTier;
   integrity?: Record<string, string>;
   experimental?: boolean;
+  recommended?: boolean;
+  languagesLabel?: string;
+  capabilityLabel?: string;
+  accuracyScore?: number;
+  speedScore?: number;
   /** ONNX model id used when this model cannot run (no WebGPU, WASM-only mode, OOM). */
   fallbackModelId?: string;
   /** Short human note shown in the Models & Storage modal. */
@@ -145,6 +150,7 @@ export interface StoredMessage {
   text?: string;
   prompt?: string;
   context?: string;
+  attachments?: AttachmentManifestEntry[];
   mode?: string;
   modelLabel?: string;
   activity?: ToolActivityStep[];
@@ -206,6 +212,7 @@ export interface AttachmentManifestEntry {
   width?: number;
   height?: number;
   ocrPages?: number[];
+  thumbUrl?: string;
   error?: string;
 }
 

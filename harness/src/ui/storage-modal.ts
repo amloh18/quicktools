@@ -9,7 +9,7 @@ import type { ModelMetaEntry } from '../models/cache-meta';
 import { escapeHtml } from '../util/misc';
 import { formatBytes } from '../context/attachment-utils';
 import { confirmDialog } from './confirm';
-import { getTopbarBadgeHost } from './topbar';
+import { getBreadcrumbBadgeHost, observeBreadcrumbHost } from './topbar';
 
 /* ------------------------------- pure helpers ------------------------------- */
 
@@ -70,75 +70,106 @@ export function modelRowState(manifest: ModelManifest, cachedBytes: Record<strin
 
 export function mountRuntimePill(scheduler: QuiktoolsResourceScheduler, onOpen: () => void): void {
   if (typeof document === 'undefined') return;
-  const mount = (): boolean => {
-    if (document.getElementById('qtRuntimePill')) return true;
-    const host = getTopbarBadgeHost();
-    if (!host) return false;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.id = 'qtRuntimePill';
-    btn.className = 'qt-pill qt-runtime-pill';
-    btn.dataset.qtPill = 'runtime';
-    btn.innerHTML = '<span class="qt-pill-dot" aria-hidden="true"></span><span class="qt-pill-label">Idle</span>';
-    host.appendChild(btn);
-    const label = btn.querySelector('.qt-pill-label') as HTMLElement | null;
-    let timer = 0;
-    let latest: RuntimeSnapshot[] = [];
-    const paint = (): void => {
-      timer = 0;
-      const info = slotPillText(latest);
-      btn.dataset.state = info.state;
-      btn.title = info.title;
-      btn.setAttribute('aria-label', `Runtime status: ${info.text}. Open Models and Storage.`);
-      if (label) label.textContent = info.text;
-    };
-    const onSnap = (snaps: RuntimeSnapshot[]): void => {
-      latest = snaps;
-      if (!timer) timer = window.setTimeout(paint, 80);
-    };
+  let btn: HTMLButtonElement | null = null;
+  let label: HTMLElement | null = null;
+  let subscribed = false;
+  let timer = 0;
+  let latest: RuntimeSnapshot[] = scheduler.snapshot();
+
+  const paint = (): void => {
+    timer = 0;
+    if (!btn) return;
+    const info = slotPillText(latest);
+    btn.dataset.state = info.state;
+    btn.title = info.title;
+    btn.setAttribute('aria-label', `Runtime status: ${info.text}. Open Models and Storage.`);
+    if (label) label.textContent = info.text;
+  };
+
+  const onSnap = (snaps: RuntimeSnapshot[]): void => {
+    latest = snaps;
+    if (!timer) timer = window.setTimeout(paint, 80);
+  };
+
+  const ensureMounted = (): void => {
+    const host = getBreadcrumbBadgeHost();
+    if (!host) return;
+    const existing = document.getElementById('qtRuntimePill') as HTMLButtonElement | null;
+    if (existing && existing.parentElement === host) {
+      btn = existing;
+      label = btn.querySelector('.qt-pill-label') as HTMLElement | null;
+      return;
+    }
+    if (!btn) {
+      btn = existing || document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'qtRuntimePill';
+      btn.className = 'qt-pill qt-runtime-pill';
+      btn.dataset.qtPill = 'runtime';
+      if (!btn.querySelector('.qt-pill-label')) {
+        btn.innerHTML = '<span class="qt-pill-dot" aria-hidden="true"></span><span class="qt-pill-label">Idle</span>';
+      }
+      label = btn.querySelector('.qt-pill-label') as HTMLElement | null;
+      btn.addEventListener('click', () => onOpen());
+    }
     latest = scheduler.snapshot();
     paint();
-    scheduler.subscribe(onSnap);
-    btn.addEventListener('click', () => onOpen());
-    return true;
+    host.appendChild(btn);
+    if (!subscribed) {
+      subscribed = true;
+      scheduler.subscribe(onSnap);
+    }
   };
-  if (mount()) return;
-  const iv = window.setInterval(() => { if (mount()) window.clearInterval(iv); }, 300);
-  window.setTimeout(() => window.clearInterval(iv), 15000);
+
+  observeBreadcrumbHost(ensureMounted);
 }
 
 /* ------------------------------- guest badge ------------------------------- */
 
+let guestAuthStateFn: (() => boolean) | null = null;
+let guestAuthSubscribed = false;
+
 export function mountGuestBadge(isLoggedIn: () => boolean, onAuthChange: (fn: () => void) => void): void {
   if (typeof document === 'undefined') return;
-  const mount = (): boolean => {
-    if (document.getElementById('qtGuestBadge')) return true;
+  guestAuthStateFn = isLoggedIn;
+
+  const paintChip = (): void => {
     const chip = document.getElementById('userChipBtn');
     const copy = chip ? chip.querySelector('.user-copy') : null;
-    if (!chip || !copy) return false;
-    const badge = document.createElement('span');
-    badge.id = 'qtGuestBadge';
-    badge.className = 'qt-guest-pill-copy';
-    badge.innerHTML = '<b>Guest mode</b><small>Sign in to save chats &amp; settings</small>';
-    copy.appendChild(badge);
-    const paint = (): void => {
-      const logged = isLoggedIn();
-      chip.classList.toggle('is-guest', !logged);
-      badge.hidden = logged;
-      badge.style.display = logged ? 'none' : '';
-      if (!logged) {
-        chip.title = 'Guest mode: chats and settings are kept only in this tab. Sign in to save them. Models stay cached on this device either way.';
-      } else {
-        chip.removeAttribute('title');
-      }
-    };
-    paint();
-    onAuthChange(paint);
-    return true;
+    if (!chip || !copy) return;
+    let badge = document.getElementById('qtGuestBadge');
+    if (!badge || badge.parentElement !== copy) {
+      badge = badge || document.createElement('span');
+      badge.id = 'qtGuestBadge';
+      badge.className = 'qt-guest-pill-copy';
+      badge.innerHTML = '<b>Guest mode</b><small>Sign in to save chats &amp; settings</small>';
+      copy.appendChild(badge);
+    }
+    const logged = guestAuthStateFn ? guestAuthStateFn() : false;
+    chip.classList.toggle('is-guest', !logged);
+    badge.hidden = logged;
+    badge.style.display = logged ? 'none' : '';
+    if (!logged) {
+      chip.title = 'Guest mode: chats and settings are kept only in this tab. Sign in to save them. Models stay cached on this device either way.';
+    } else {
+      chip.removeAttribute('title');
+    }
   };
-  if (mount()) return;
-  const iv = window.setInterval(() => { if (mount()) window.clearInterval(iv); }, 300);
-  window.setTimeout(() => window.clearInterval(iv), 15000);
+
+  paintChip();
+  if (!guestAuthSubscribed) {
+    guestAuthSubscribed = true;
+    onAuthChange(paintChip);
+    const iv = window.setInterval(() => {
+      if (document.getElementById('qtGuestBadge')) {
+        paintChip();
+        window.clearInterval(iv);
+      } else {
+        paintChip();
+      }
+    }, 300);
+    window.setTimeout(() => window.clearInterval(iv), 15000);
+  }
 }
 
 /* ---------------------------- Models & Storage modal ---------------------------- */
@@ -219,7 +250,7 @@ export function openStorageModal(deps: StorageModalDeps): void {
       <div class="qt-storage-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
       <p class="qt-storage-note">${quota > 0 ? `${formatBytes(usage)} used of ${formatBytes(quota)} available (${pct}%) · ${formatBytes(free)} free.` : 'Storage estimate is not available in this browser.'} ${escapeHtml(persistText)}</p>`;
 
-    const slotLabels: Record<SlotId, string> = { chat: 'Chat model', vision: 'Vision model', imggen: 'Image generation' };
+    const slotLabels: Record<SlotId, string> = { chat: 'Chat model', vision: 'Vision model', imggen: 'Image generation', voice: 'Voice model' };
     const slotRows = snaps.map((s) => {
       const canOffload = s.state === 'ready' || s.state === 'running' || s.state === 'recovering' || s.state === 'failed';
       return `<div class="qt-model-row${s.loadedModelId ? ' is-loaded' : ''}">

@@ -24,6 +24,7 @@ let exportFormat = 'pdf';
 let exportPaper = 'a4';
 let exportQuality = 'standard';
 let exportDocIndex = 0;
+let exportZoom = 'fit';
 let drawerTab = '';
 let drawerCloseTimer = 0;
 let switcherCloseTimer = 0;
@@ -198,6 +199,17 @@ function normalizeWorkspace(data) {
     earnings: Array.isArray(d.earnings) ? d.earnings : DEFAULT_EARNINGS(),
     deductions: Array.isArray(d.deductions) ? d.deductions : DEFAULT_DEDUCTIONS(),
     rows: Array.isArray(d.rows) ? d.rows : [],
+    ...(d.type === 'cv' ? {
+      cv: (() => {
+        const def = typeof defaultCvData === 'function' ? defaultCvData() : { education: [], experience: [], skills: [] };
+        const src = d.cv && typeof d.cv === 'object' ? d.cv : {};
+        return {
+          education: Array.isArray(src.education) ? src.education : def.education,
+          experience: Array.isArray(src.experience) ? src.experience : def.experience,
+          skills: Array.isArray(src.skills) ? src.skills : def.skills,
+        };
+      })(),
+    } : {}),
     days: { inMonth: daysInMonth(d.period), paid: daysInMonth(d.period), worked: daysInMonth(d.period), lop: 0, ...(d.days || {}) },
   }));
   if (legacyBrand) {
@@ -219,6 +231,7 @@ function makeDocDefaults(type) {
     showFooter: true,
     meta: { title: '', author: '', subject: '', keywords: '' }, annexures: [], stamps: [],
     signatureFields: [], notes: [], qr: null, form: null, share: null,
+    ...(type === 'cv' && typeof defaultCvData === 'function' ? { cv: defaultCvData() } : {}),
   };
   return base;
 }
@@ -358,19 +371,32 @@ function touchChangedDoc() {
   }
 }
 
+let lastSaveStateText = 'Saved';
+
+function setSaveStateText(text) {
+  lastSaveStateText = String(text || 'Saved');
+  const el = $('#saveState');
+  if (el) el.textContent = lastSaveStateText;
+}
+
+function currentSaveStateText() {
+  if (window.Cloud && Cloud.state && Cloud.state.statusText) return Cloud.state.statusText;
+  return lastSaveStateText;
+}
+
 function saveNow() {
-  if (isReadOnly()) { $('#saveState').textContent = 'View only'; return false; }
+  if (isReadOnly()) { setSaveStateText('View only'); return false; }
   clearTimeout(saveTimer);
   touchChangedDoc();
   ws.updatedAt = new Date().toISOString();
   try {
     localStorage.setItem(APP.storage, JSON.stringify(ws));
     lastSaved = new Date();
-    $('#saveState').textContent = 'Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    setSaveStateText('Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
     if (window.Cloud) Cloud.save(ws);
     return true;
   } catch (err) {
-    $('#saveState').textContent = 'Not saved';
+    setSaveStateText('Not saved');
     toast('Storage is full — remove a logo, a signature or old sessions.', 'bad');
     return false;
   }
@@ -378,13 +404,12 @@ function saveNow() {
 
 function scheduleSave() {
   if (isReadOnly()) {
-    const el = $('#saveState');
-    if (el) el.textContent = 'View only';
+    setSaveStateText('View only');
     return;
   }
   touchChangedDoc();
   if (window.Cloud && typeof Cloud.noteEdit === 'function') Cloud.noteEdit();
-  $('#saveState').textContent = 'Saving…';
+  setSaveStateText('Saving…');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 350);
 }
@@ -711,6 +736,205 @@ window.QDDocStudio = {
   },
   openExport: (doc) => doc && openExportModal([doc]),
   openPdfExport: (doc) => doc && openExportModal([doc], { format: 'pdf' }),
+  openInvoicePreview(inv, st) {
+    if (!inv || !window.InvoiceEngine) return;
+    const reg = InvoiceEngine.region(inv.regionId);
+    const kindLabel = inv.kind === 'bill' ? 'Purchase Bill' : (reg.taxSystem === 'gst' ? 'Tax Invoice' : 'Invoice');
+    const party = InvoiceEngine.partyLabel(st, inv);
+    const title = `${kindLabel} · ${inv.number || 'Draft'}`;
+    const totals = InvoiceEngine.totals(inv, st);
+    const html = InvoiceEngine.invoiceHTML(inv, st);
+    let zoomMode = 'fit';
+    let ro = null;
+
+    openModal(`
+      <div class="modal-head export-head">
+        <div>
+          <h2>${esc(title)}</h2>
+          <p>${esc(party || 'No party selected')} · ${esc(InvoiceEngine.money(totals.netPayable, totals.currency))}</p>
+        </div>
+        <div class="ds-pop-head-right">
+          <div class="ex-preview-zoom" role="group" aria-label="Preview zoom">
+            <button type="button" class="btn mini ghost" data-ds-pop-zoom="out" title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" class="btn mini ghost ex-zoom-val" id="dsPopZoomVal" data-ds-pop-zoom="fit" title="Reset to fit">Fit</button>
+            <button type="button" class="btn mini ghost" data-ds-pop-zoom="in" title="Zoom in" aria-label="Zoom in">+</button>
+          </div>
+          <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+        </div>
+      </div>
+      <div class="modal-body ds-pop-body">
+        <div class="ds-pop-preview" id="dsPopPreview">
+          <div class="ds-pop-sizer" id="dsPopSizer">
+            <div class="ds-pop-stage" id="dsPopStage">${html}</div>
+          </div>
+        </div>
+        <div class="ds-pop-actions">
+          <button type="button" class="btn primary" data-ds-pop-act="inv-print">${icon('print')} Print / Save PDF</button>
+          <button type="button" class="btn" data-ds-pop-act="inv-html">${icon('download')} Download HTML</button>
+          <a class="btn ghost" href="#/invoice/${esc(inv.id)}" data-action="close-modal">Open full invoice ↗</a>
+        </div>
+      </div>`, 'ds-pop-modal ds-inv-pop');
+
+    const modal = $('#modalRoot .ds-pop-modal');
+    const holder = $('#dsPopPreview');
+    const sizer = $('#dsPopSizer');
+    const stage = $('#dsPopStage');
+    const applyZoom = () => {
+      if (!holder || !sizer || !stage) return;
+      const availW = Math.max(240, holder.clientWidth - 28);
+      const fitScale = clamp(availW / 794, 0.28, 1.15);
+      const scale = zoomMode === 'fit' ? fitScale : clamp(Number(zoomMode) || fitScale, 0.25, 2.2);
+      stage.style.transform = `scale(${scale.toFixed(4)})`;
+      const natH = Math.max(stage.scrollHeight || 1123, 300);
+      sizer.style.width = `${Math.round(794 * scale)}px`;
+      sizer.style.height = `${Math.round(natH * scale)}px`;
+      const val = $('#dsPopZoomVal');
+      if (val) val.textContent = zoomMode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
+    };
+    requestAnimationFrame(applyZoom);
+    if (typeof ResizeObserver === 'function' && holder) {
+      ro = new ResizeObserver(applyZoom);
+      ro.observe(holder);
+    }
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        const zb = e.target.closest('[data-ds-pop-zoom]');
+        if (zb) {
+          const dir = zb.dataset.dsPopZoom;
+          if (dir === 'fit') zoomMode = 'fit';
+          else {
+            const fitScale = holder ? clamp(Math.max(240, holder.clientWidth - 28) / 794, 0.28, 1.15) : 0.7;
+            const cur = zoomMode === 'fit' ? fitScale : Number(zoomMode);
+            zoomMode = Number(clamp(cur + (dir === 'in' ? 0.15 : -0.15), 0.25, 2.2).toFixed(3));
+          }
+          applyZoom();
+          return;
+        }
+        const ab = e.target.closest('[data-ds-pop-act]');
+        if (!ab) return;
+        const act = ab.dataset.dsPopAct;
+        if (act === 'inv-print') {
+          if (ro) { try { ro.disconnect(); } catch { /* ignore */ } }
+          closeModal();
+          const root = $('#printRoot');
+          if (root) {
+            root.innerHTML = InvoiceEngine.invoiceHTML(inv, st);
+            document.body.classList.add('printing');
+            const prevTitle = document.title;
+            document.title = `${inv.number || 'Invoice'} — ${party}`;
+            const done = () => {
+              document.title = prevTitle;
+              document.body.classList.remove('printing');
+              root.innerHTML = '';
+              window.removeEventListener('afterprint', done);
+            };
+            window.addEventListener('afterprint', done);
+            setTimeout(() => window.print(), 80);
+          }
+        } else if (act === 'inv-html') {
+          let css = '';
+          for (const sheet of Array.from(document.styleSheets)) {
+            try { css += Array.from(sheet.cssRules).map((r) => r.cssText).join('\n') + '\n'; } catch { /* ignore */ }
+          }
+          const full = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${esc(inv.number || 'Invoice')}</title><style>html,body{background:#e8ecf2;margin:0;padding:24px}${css}body.export .doc-scale{max-width:794px;margin:0 auto}@media print{html,body{background:#fff;padding:0}}</style></head><body class="export"><div class="doc-scale">${InvoiceEngine.invoiceHTML(inv, st)}</div></body></html>`;
+          downloadBlob(new Blob([full], { type: 'text/html;charset=utf-8' }), `${safeName(inv.number || 'invoice')}.html`);
+          toast('Invoice downloaded. Open & Print → Save as PDF anytime.');
+        }
+      });
+      modal.addEventListener('wheel', (e) => {
+        if (!(e.ctrlKey || e.metaKey) || !e.target.closest('#dsPopPreview')) return;
+        e.preventDefault();
+        const fitScale = holder ? clamp(Math.max(240, holder.clientWidth - 28) / 794, 0.28, 1.15) : 0.7;
+        const cur = zoomMode === 'fit' ? fitScale : Number(zoomMode);
+        zoomMode = Number(clamp(cur + (e.deltaY < 0 ? 0.15 : -0.15), 0.25, 2.2).toFixed(3));
+        applyZoom();
+      }, { passive: false });
+    }
+  },
+  openEmailSigPreview(sig) {
+    if (!sig || !window.EmailSigUI) return;
+    const live = window.EmailSigUI.get();
+    const sigHtml = window.EmailSigUI.renderHtml(live);
+    let zoomMode = 'fit';
+    let ro = null;
+
+    openModal(`
+      <div class="modal-head export-head">
+        <div>
+          <h2>Email Signature Preview</h2>
+          <p>${esc([live.name, live.role, live.company].filter(Boolean).join(' · ') || 'Live signature preview')}</p>
+        </div>
+        <div class="ds-pop-head-right">
+          <div class="ex-preview-zoom" role="group" aria-label="Preview zoom">
+            <button type="button" class="btn mini ghost" data-ds-pop-zoom="out" title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" class="btn mini ghost ex-zoom-val" id="dsPopZoomVal" data-ds-pop-zoom="fit" title="Reset to fit">Fit</button>
+            <button type="button" class="btn mini ghost" data-ds-pop-zoom="in" title="Zoom in" aria-label="Zoom in">+</button>
+          </div>
+          <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
+        </div>
+      </div>
+      <div class="modal-body ds-pop-body">
+        <div class="ds-pop-preview ds-es-pop-preview" id="dsPopPreview">
+          <div class="ds-es-pop-frame" id="dsPopEsFrame">
+            <div class="ds-es-pop-compose">
+              <span><b>To:</b> colleague@company.com</span>
+              <span><b>Subject:</b> Following up on our conversation</span>
+            </div>
+            <div class="ds-es-pop-msg">Hi there,<br/><br/>Great speaking with you today — let me know if you need anything else.</div>
+            <div class="ds-es-pop-sig" id="dsPopEsSig">${sigHtml}</div>
+          </div>
+        </div>
+        <div class="ds-pop-actions">
+          <button type="button" class="btn primary" data-ds-pop-act="es-copy-rich">${icon('copy')} Copy for Gmail</button>
+          <button type="button" class="btn" data-ds-pop-act="es-copy-html">${icon('copy')} Copy HTML</button>
+          <button type="button" class="btn" data-ds-pop-act="es-download">${icon('download')} Save .html</button>
+          <a class="btn ghost" href="#/emailsig" data-action="close-modal">Open full builder ↗</a>
+        </div>
+      </div>`, 'ds-pop-modal ds-es-pop');
+
+    const modal = $('#modalRoot .ds-pop-modal');
+    const holder = $('#dsPopPreview');
+    const sigEl = $('#dsPopEsSig');
+    const applyZoom = () => {
+      if (!holder || !sigEl) return;
+      const avail = Math.max(240, holder.clientWidth - 72);
+      const natW = Math.max(1, sigEl.scrollWidth || avail);
+      const fitScale = Math.min(1, avail / natW);
+      const scale = zoomMode === 'fit' ? fitScale : clamp(Number(zoomMode) || 1, 0.5, 2.0);
+      sigEl.style.zoom = scale.toFixed(4);
+      const val = $('#dsPopZoomVal');
+      if (val) val.textContent = zoomMode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
+    };
+    requestAnimationFrame(applyZoom);
+    if (typeof ResizeObserver === 'function' && holder) {
+      ro = new ResizeObserver(applyZoom);
+      ro.observe(holder);
+    }
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        const zb = e.target.closest('[data-ds-pop-zoom]');
+        if (zb) {
+          const dir = zb.dataset.dsPopZoom;
+          if (dir === 'fit') zoomMode = 'fit';
+          else {
+            const avail = holder ? Math.max(240, holder.clientWidth - 72) : 500;
+            const natW = sigEl ? Math.max(1, sigEl.scrollWidth || avail) : avail;
+            const fitScale = Math.min(1, avail / natW);
+            const cur = zoomMode === 'fit' ? fitScale : Number(zoomMode);
+            zoomMode = Number(clamp(cur + (dir === 'in' ? 0.15 : -0.15), 0.5, 2.0).toFixed(3));
+          }
+          applyZoom();
+          return;
+        }
+        const ab = e.target.closest('[data-ds-pop-act]');
+        if (!ab) return;
+        const act = ab.dataset.dsPopAct;
+        if (act === 'es-copy-rich') window.EmailSigUI.copyRich();
+        else if (act === 'es-copy-html') window.EmailSigUI.copyHtml();
+        else if (act === 'es-download') window.EmailSigUI.downloadHtml();
+      });
+    }
+  },
   printDoc: (doc) => doc && printDocs([doc]),
   savedSignature: () => (typeof savedSignature === 'function' ? savedSignature() : null),
 };
@@ -2698,7 +2922,8 @@ const TYPE_ALIASES = {
   salaryAccountChange: 'bank account salary change',
   leaveTravelConcession: 'ltc travel leave fare',
   internshipOffer: 'internship offer intern stipend',
-  offerAcceptance: 'accept offer joining candidate',
+  cv: 'cv curriculum vitae resume bio data biodata profile',
+  resume: 'resume cv bio data profile',
   appointmentOrder: 'appointment order posting',
   joiningReport: 'joining report duty reported',
   visaAppointment: 'visa appointment embassy slot',
@@ -3182,21 +3407,62 @@ function sessionsSidebarHtml() {
       </div>
     </div>
     <div class="rd-sessions-body">
+      <section class="rd-sec rd-account-sec" aria-label="Account and workspace access">
+        <div class="user-menu-wrap">
+          <button class="user-chip" id="userChipBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="userMenu">
+            <span class="user-avatar" id="userAvatar">AC</span>
+            <span class="user-copy">
+              <b id="userName">Demo user</b>
+              <small id="userRole">Demo workspace</small>
+            </span>
+            <span class="user-caret" aria-hidden="true">⌄</span>
+          </button>
+          <div class="user-menu" id="userMenu" role="menu" hidden>
+            <div class="user-menu-head">
+              <span class="user-avatar" id="userAvatarMenu">AC</span>
+              <span>
+                <b id="userNameMenu">Demo user</b>
+                <small id="userEmail">demo@thequiktools.com</small>
+              </span>
+            </div>
+            <div class="user-menu-meta">
+              <span id="userOrg">Demo workspace</span>
+              <span id="userVisits">First visit</span>
+            </div>
+            <div class="user-menu-sep"></div>
+            <button type="button" role="menuitem" data-cloud-action="open-account">Account</button>
+            <a href="#/sessions" role="menuitem">Saved sessions</a>
+            <a href="#/terms" role="menuitem">Terms &amp; privacy</a>
+            <div class="user-menu-sep"></div>
+            <button id="userReset" type="button" role="menuitem" class="user-menu-danger">Reset this workspace</button>
+            <p class="user-menu-note" id="userMenuNote">Sign in to keep this workspace on every device.</p>
+          </div>
+        </div>
+      </section>
       <section class="rd-sec">
         <div class="rd-sec-head">
-          <h3>This session</h3>
-          <small>Autosaved in this browser</small>
+          <div>
+            <h3>This session</h3>
+            <small>Autosaved in this browser</small>
+          </div>
+          <span class="save-state" id="saveState" title="Autosave state">${esc(currentSaveStateText())}</span>
         </div>
         <div class="rd-facts">
           <div><span>Workspace</span><b>${esc(ws.brand.name)}</b></div>
-          <div><span>Mode</span><b>${ws.mode === 'individual' ? 'Individual' : 'Company'}</b></div>
+          <div>
+            <span>Mode</span>
+            <select id="modeSelect" class="mode-select rd-mode-select" title="Who is issuing these documents?" aria-label="Workspace mode">
+              <option value="company"${ws.mode !== 'individual' ? ' selected' : ''}>Company</option>
+              <option value="individual"${ws.mode === 'individual' ? ' selected' : ''}>Individual</option>
+            </select>
+          </div>
           <div><span>Documents</span><b>${ws.docs.length}</b></div>
           <div><span>People</span><b>${ws.team.length}</b></div>
           <div><span>Last autosave</span><b>${lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</b></div>
           <div><span>Size</span><b>${(JSON.stringify(ws).length / 1024).toFixed(1)} KB</b></div>
         </div>
         <div class="rd-actions">
-          <button type="button" class="btn mini" data-action="export-session">Export JSON</button>
+          <button type="button" class="btn mini" id="btnExport" data-action="export-session">Export JSON</button>
           <label class="btn mini" for="fileImport">Import JSON</label>
           <button type="button" class="btn mini danger" data-action="reset-workspace">Reset sample</button>
         </div>
@@ -3284,6 +3550,16 @@ function renderRightSidebar() {
   const caret = searchActive ? document.activeElement.selectionStart : null;
   host.setAttribute('aria-label', rightSidebarMode === 'sessions' ? 'Sessions and backups' : 'All documents');
   host.innerHTML = rightSidebarMode === 'sessions' ? sessionsSidebarHtml() : docsSidebarHtml();
+  if (rightSidebarMode === 'sessions') {
+    const saveEl = $('#saveState');
+    if (saveEl) saveEl.textContent = currentSaveStateText();
+    const modeEl = $('#modeSelect');
+    if (modeEl) modeEl.value = ws.mode;
+    renderSessionChip();
+    if (window.QuikHarness && window.QuikHarness.ui && typeof window.QuikHarness.ui.mountGuestBadge === 'function') {
+      window.QuikHarness.ui.mountGuestBadge();
+    }
+  }
   if (rightSidebarMode === 'docs') filterDocsSidebar();
   if (searchActive) {
     const nextSearch = $('#docsSidebarSearch');
@@ -3659,9 +3935,11 @@ function mockDocHtml(doc) {
     ? `<span class="md-rows">${'<span></span>'.repeat(4)}</span><span class="md-total"></span>`
     : t.layout === 'marksheet'
       ? `<span class="md-grid">${'<span></span>'.repeat(9)}</span>`
-      : t.layout === 'certificate' || t.layout === 'degree'
-        ? `<span class="md-cert"><b></b><em>${esc(name || 'Name')}</em>${line(72)}${line(56)}</span>`
-        : `<span class="md-lines">${line(94)}${line(88)}${line(96)}${line(70)}${line(92)}${line(44)}</span>`;
+      : t.layout === 'cv'
+        ? `<span class="md-lines">${line(50)}${line(88)}${line(94)}${line(72)}${line(90)}${line(68)}</span>`
+        : t.layout === 'certificate' || t.layout === 'degree'
+          ? `<span class="md-cert"><b></b><em>${esc(name || 'Name')}</em>${line(72)}${line(56)}</span>`
+          : `<span class="md-lines">${line(94)}${line(88)}${line(96)}${line(70)}${line(92)}${line(44)}</span>`;
   return `<span class="mock-doc md-${esc(t.layout)} tpl-${esc(doc.template || 'classic')}${doc.templateOpts && doc.templateOpts.density === 'compact' ? ' tpl-dense' : ''}" aria-hidden="true" style="--md-accent:${esc(accent)};height:${height}px">
       <span class="md-head"><b class="md-logo">${esc((ws.brand.shortName || ws.brand.name || 'Q').slice(0, 1).toUpperCase())}</b><span class="md-org"><i></i><i></i></span></span>
       <span class="md-rule"></span>
@@ -3967,7 +4245,67 @@ function typeCards(doc, layout) {
   if (layout === 'degree') {
     return edCard('Degree details', fieldEditor(doc), { icon: 'award', note: 'The degree, branch and signatories printed on the award.' });
   }
+  if (layout === 'cv') {
+    return edCard('Header & career objective', fieldEditor(doc), { icon: 'people', note: 'Name, phone, email, address and career objective.', key: 'cv-header' })
+      + edCard('Education and awards', cvEntriesEditor(doc, 'education'), { icon: 'award', note: 'Degrees, schools, exam results and awards. Start a line with "- " for a bullet.', key: 'cv-edu' })
+      + edCard('Relevant experience', cvEntriesEditor(doc, 'experience'), { icon: 'briefcase', note: 'Roles, organisations, periods and bullet points (one per line).', key: 'cv-exp' })
+      + edCard('Additional skills & interests', cvSkillsEditor(doc), { icon: 'sliders', note: 'Languages, IT tools, music, sport, travel and interests.', key: 'cv-skills' });
+  }
   return '';
+}
+
+function ensureDocCv(doc) {
+  if (!doc) return { education: [], experience: [], skills: [] };
+  if (!doc.cv || typeof doc.cv !== 'object') {
+    doc.cv = typeof defaultCvData === 'function' ? defaultCvData() : { education: [], experience: [], skills: [] };
+  }
+  if (!Array.isArray(doc.cv.education)) doc.cv.education = [];
+  if (!Array.isArray(doc.cv.experience)) doc.cv.experience = [];
+  if (!Array.isArray(doc.cv.skills)) doc.cv.skills = [];
+  return doc.cv;
+}
+
+function cvEntriesEditor(doc, section) {
+  const cv = ensureDocCv(doc);
+  const isEdu = section === 'education';
+  const list = isEdu ? cv.education : cv.experience;
+  const detailKey = isEdu ? 'details' : 'bullets';
+  return `
+    <div class="cv-ed-list">
+      ${list.map((item, i) => `
+        <div class="cv-ed-card">
+          <div class="cv-ed-card-head">
+            <span>${isEdu ? 'Education / award' : 'Experience'} #${i + 1}</span>
+            <button type="button" class="drop" data-action="del-cv-row" data-cv-sec="${section}" data-idx="${i}" title="Remove entry">✕</button>
+          </div>
+          <div class="grid2">
+            <label class="field span2"><span>${isEdu ? 'Degree / school / institution' : 'Organisation &amp; role'}</span>
+              <input data-path="doc.cv.${section}.${i}.title" value="${esc(item.title || '')}" placeholder="${isEdu ? 'e.g. BA Hons English, University Of Oxford' : 'e.g. Worcester College Wind Ensemble, Marketing Officer'}" />
+            </label>
+            <label class="field span2"><span>Period / years</span>
+              <input data-path="doc.cv.${section}.${i}.period" value="${esc(item.period || '')}" placeholder="${isEdu ? 'e.g. 2018-2021' : 'e.g. 2020-ongoing'}" />
+            </label>
+            <label class="field span2"><span>${isEdu ? 'Grades, subjects &amp; awards (prefix bullets with "- ")' : 'Key responsibilities &amp; achievements (one bullet per line)'}</span>
+              <textarea rows="3" data-path="doc.cv.${section}.${i}.${detailKey}">${esc(item[detailKey] || '')}</textarea>
+            </label>
+          </div>
+        </div>`).join('') || `<p class="hint">No ${isEdu ? 'education entries' : 'experience entries'} yet.</p>`}
+    </div>
+    <button type="button" class="btn ghost block-btn" data-action="add-cv-row" data-cv-sec="${section}">+ Add ${isEdu ? 'education / award' : 'experience'}</button>`;
+}
+
+function cvSkillsEditor(doc) {
+  const cv = ensureDocCv(doc);
+  return `
+    <div class="cv-ed-list">
+      ${cv.skills.map((item, i) => `
+        <div class="cv-skill-row-ed">
+          <input data-path="doc.cv.skills.${i}.label" value="${esc(item.label || '')}" placeholder="Category (e.g. Languages)" />
+          <input data-path="doc.cv.skills.${i}.value" value="${esc(item.value || '')}" placeholder="Details" />
+          <button type="button" class="drop" data-action="del-cv-row" data-cv-sec="skills" data-idx="${i}" title="Remove item">✕</button>
+        </div>`).join('') || '<p class="hint">No skills or interests yet.</p>'}
+    </div>
+    <button type="button" class="btn ghost block-btn" data-action="add-cv-row" data-cv-sec="skills">+ Add skill / interest</button>`;
 }
 
 function payslipCards(doc) {
@@ -4786,6 +5124,11 @@ function fieldEditor(doc) {
           </select>
         </label>`;
       }
+      if (f.type === 'textarea') {
+        return `<label class="field span2"><span>${esc(f.label)}</span>
+          <textarea rows="3" data-path="doc.fields.${f.k}" placeholder="${esc(f.ph || '')}">${esc(value)}</textarea>
+        </label>`;
+      }
       const type = f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
       const attrs = f.readonly ? 'readonly' : '';
       return `<label class="field"><span>${esc(f.label)}</span>
@@ -4839,6 +5182,14 @@ function docFacts(doc) {
     return value ? `${f.label}: ${value}` : '';
   }).filter(Boolean);
   if (filled.length) lines.push('Document fields:', ...filled);
+  if (doc.type === 'cv' && doc.cv) {
+    if (doc.cv.education && doc.cv.education.length) {
+      lines.push('Education:', ...doc.cv.education.map((e) => `- ${e.title} (${e.period})`));
+    }
+    if (doc.cv.experience && doc.cv.experience.length) {
+      lines.push('Experience:', ...doc.cv.experience.map((e) => `- ${e.title} (${e.period})`));
+    }
+  }
   if (String(doc.body || '').trim()) lines.push('Current body (keep useful wording where it fits):', String(doc.body).slice(0, 1200));
   return lines.join('\n').slice(0, 2600);
 }
@@ -5350,7 +5701,10 @@ function onAppChange(e) {
   if (isReadOnly()) {
     const editing = el.id === 'tplSelect' || el.id === 'modeSelect' || el.id === 'anxInput' || el.id === 'exQuality' || el.id === 'prMargins'
       || (el.dataset && (el.dataset.formTitle || el.dataset.formLabel || el.dataset.formType || el.dataset.path || el.dataset.stampField || el.dataset.formValue));
-    if (editing) return;
+    if (editing) {
+      if (el.id === 'modeSelect') el.value = ws.mode;
+      return;
+    }
   }
 
   if (window.GuideUI && window.GuideUI.onChange(el)) return;
@@ -5921,6 +6275,9 @@ function onAppClick(e) {
     return;
   }
   if (action === 'ex-format') { exportFormat = el.dataset.format; refreshExportPreview(); return; }
+  if (action === 'ex-zoom-in') { stepExportZoom('in'); return; }
+  if (action === 'ex-zoom-out') { stepExportZoom('out'); return; }
+  if (action === 'ex-zoom-fit') { stepExportZoom('fit'); return; }
   if (action === 'ex-download') { runExportDownload(); return; }
   if (action === 'ex-ai-clean') {
     const doc = exportDocs[exportDocIndex] || exportDocs[0];
@@ -6121,6 +6478,25 @@ function onAppClick(e) {
     const which = el.dataset.row;
     const arr = which === 'subjects' ? doc.rows : doc[which];
     arr.splice(+el.dataset.idx, 1);
+    scheduleSave(); render(); return;
+  }
+
+  if (action === 'add-cv-row' && doc) {
+    recordHistory('add-cv-row');
+    const sec = el.dataset.cvSec;
+    const cv = ensureDocCv(doc);
+    if (sec === 'education') cv.education.push({ title: '', period: '', details: '' });
+    else if (sec === 'experience') cv.experience.push({ title: '', period: '', bullets: '' });
+    else if (sec === 'skills') cv.skills.push({ label: '', value: '' });
+    scheduleSave(); render(); return;
+  }
+
+  if (action === 'del-cv-row' && doc) {
+    recordHistory('del-cv-row');
+    const sec = el.dataset.cvSec;
+    const cv = ensureDocCv(doc);
+    const arr = cv[sec];
+    if (Array.isArray(arr)) arr.splice(+el.dataset.idx, 1);
     scheduleSave(); render(); return;
   }
 
@@ -7116,9 +7492,11 @@ function openExportModal(docs, opts = {}) {
     ? opts.quality
     : (savedOutput.quality === 'high' ? 'high' : 'standard');
   exportDocIndex = 0;
+  exportZoom = 'fit';
   const mixed = new Set(exportDocs.map((d) => d.effect || '')).size > 1;
   const count = exportDocs.length;
   const current = effectById(exportEffect);
+  const canAiClean = first.type !== 'cv' && first.body !== undefined;
   openModal(`
     <div class="modal-head export-head">
       <div>
@@ -7129,7 +7507,17 @@ function openExportModal(docs, opts = {}) {
     </div>
     <div class="modal-body ex-body">
       <div class="ex-preview-wrap">
-        <div class="ex-preview-head"><span>Page preview</span><b id="exPaperName">${esc(PAPERS[exportPaper].label)} · ${esc(PAPERS[exportPaper].note)}</b></div>
+        <div class="ex-preview-head">
+          <span>Page preview</span>
+          <div class="ex-preview-head-right">
+            <b id="exPaperName">${esc(PAPERS[exportPaper].label)} · ${esc(PAPERS[exportPaper].note)}</b>
+            <div class="ex-preview-zoom" role="group" aria-label="Preview zoom">
+              <button type="button" class="btn mini ghost" data-action="ex-zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+              <button type="button" class="btn mini ghost ex-zoom-val" id="exZoomVal" data-action="ex-zoom-fit" title="Reset zoom to fit">Fit</button>
+              <button type="button" class="btn mini ghost" data-action="ex-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+        </div>
         <div class="ex-doc-tabs" id="exDocTabs">${count > 1 ? exportDocs.map((d, i) => `<button type="button" class="ex-doc-tab ${i === 0 ? 'on' : ''}" data-action="ex-doc" data-idx="${i}" title="${esc(docMeta(ws, d).title)}">${esc(docMeta(ws, d).title)}</button>`).join('') : ''}</div>
         <div class="ex-preview" id="exPreview"></div>
         <div class="ex-preview-foot"><span id="exPageMeta"></span><span id="exDocMeta">${count === 1 ? esc(docMeta(ws, first).title) : `${count} documents`}</span></div>
@@ -7174,7 +7562,7 @@ function openExportModal(docs, opts = {}) {
           <span id="exFinishName">${esc(current ? current.label : 'Clean paper')}${count > 1 ? (mixed ? ' · mixed' : ` · all ${count}`) : ''}</span>
           <b id="exFileMeta">${exportFileMeta()}</b>
         </div>
-        <h3>AI cleanup <span class="ex-hintword">optional</span></h3>
+        ${canAiClean ? `<h3>AI cleanup <span class="ex-hintword">optional</span></h3>
         <p class="ex-note">Clean spelling, spacing and broken wording in this page's text on your device. Nothing is uploaded.</p>
         <button class="btn mini" type="button" data-action="ex-ai-clean">${icon('sparkle')} Clean text with local AI</button>
         <div class="ex-ai-review" id="exAiReview" hidden>
@@ -7183,7 +7571,7 @@ function openExportModal(docs, opts = {}) {
             <button class="btn mini primary" type="button" data-action="ex-ai-apply">Use cleaned text</button>
             <button class="btn mini ghost" type="button" data-action="ex-ai-reset">Reset</button>
           </div>
-        </div>
+        </div>` : ''}
         <div class="ex-actions">
           <button class="btn" data-action="ex-print" type="button">${icon('print')} Print…</button>
           <button class="btn ghost" data-action="ex-pdf-studio" type="button">${icon('pen')} PDF studio</button>
@@ -7516,16 +7904,34 @@ async function runExportDownload() {
 }
 
 let exPreviewRO = null;
+let exPreviewLastPageH = 1123;
+let exPreviewLastScale = 1;
+
+function exportFitScale(holder, pageH) {
+  const ph = pageH || exPreviewLastPageH || 1123;
+  const availW = Math.max(220, holder.clientWidth - 24);
+  const availH = Math.max(240, holder.clientHeight - 38);
+  return clamp(Math.min(availW / SHEET_W, availH / ph), 0.28, 1.25);
+}
+
 function fitExportPreviewScale(holder, pageH) {
   if (!holder) return;
   const paged = holder.querySelector('.doc-scale.paged');
   if (!paged) return;
-  const ph = pageH || 1123;
+  const ph = pageH || exPreviewLastPageH || 1123;
+  if (pageH) exPreviewLastPageH = pageH;
   const apply = () => {
-    const availW = Math.max(220, holder.clientWidth - 24);
-    const availH = Math.max(240, holder.clientHeight - 38);
-    const scale = clamp(Math.min(availW / SHEET_W, availH / ph), 0.28, 1.25);
+    const fitScale = exportFitScale(holder, ph);
+    const isEx = holder.id === 'exPreview';
+    const mode = isEx ? exportZoom : 'fit';
+    const scale = mode === 'fit' ? fitScale : clamp(Number(mode) || fitScale, 0.25, 2.5);
+    exPreviewLastScale = scale;
     paged.style.setProperty('--slip-zoom', scale.toFixed(4));
+    if (isEx) {
+      holder.classList.toggle('is-zoomed', mode !== 'fit');
+      const zoomVal = $('#exZoomVal');
+      if (zoomVal) zoomVal.textContent = mode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
+    }
   };
   apply();
   requestAnimationFrame(apply);
@@ -7534,6 +7940,20 @@ function fitExportPreviewScale(holder, pageH) {
     exPreviewRO = new ResizeObserver(apply);
     exPreviewRO.observe(holder);
   }
+}
+
+function stepExportZoom(dir) {
+  const holder = $('#exPreview');
+  if (!holder) return;
+  if (dir === 'fit') {
+    exportZoom = 'fit';
+  } else {
+    const fitScale = exportFitScale(holder, exPreviewLastPageH);
+    const cur = exportZoom === 'fit' ? fitScale : (Number(exportZoom) || exPreviewLastScale || fitScale);
+    const next = clamp(cur + (dir === 'in' ? 0.15 : -0.15), 0.25, 2.5);
+    exportZoom = Number(next.toFixed(3));
+  }
+  fitExportPreviewScale(holder, exPreviewLastPageH);
 }
 
 function refreshExportPreview() {
@@ -7619,6 +8039,7 @@ function closeModal() {
   openPanelKind = '';
   exportDocs = [];
   exportEffect = '';
+  exportZoom = 'fit';
   if (had && modalPrevFocus && document.contains(modalPrevFocus)) {
     try { modalPrevFocus.focus({ preventScroll: true }); } catch (err) { /* element gone */ }
   }
@@ -9631,7 +10052,8 @@ function updateChrome() {
   document.title = ws.mode === 'individual'
     ? 'QuikTools — Personal document studio'
     : 'QuikTools — Company document studio';
-  $('#modeSelect').value = ws.mode;
+  const modeEl = $('#modeSelect');
+  if (modeEl) modeEl.value = ws.mode;
   syncDocsCount();
   renderSessionChip();
 }
@@ -9800,7 +10222,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.scrollTo(0, y);
   });
   updateChrome();
-  $('#saveState').textContent = 'Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  setSaveStateText('Saved ' + lastSaved.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
   if (window.QDSession) QDSession.touch(parseRoute().view, 'Opened the workspace');
   renderSessionChip();
   ensureStarterStamp();
@@ -9871,21 +10293,15 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   if (window.Motion) Motion.sync(parseRoute().view);
 
-  $('#modeSelect').addEventListener('change', (e) => {
-    if (isReadOnly()) { e.target.value = ws.mode; return; }
-    ws.mode = e.target.value;
-    scheduleSave();
-    updateChrome();
-    if (parseRoute().view === 'home') render();
-  });
-
-  $('#btnExport').addEventListener('click', exportWorkspace);
-  $('#fileImport').addEventListener('change', (e) => {
-    if (isReadOnly()) { e.target.value = ''; toast('This workspace is view only.', 'bad'); return; }
-    const file = e.target.files && e.target.files[0];
-    if (file) importWorkspace(file);
-    e.target.value = '';
-  });
+  const fileImportEl = $('#fileImport');
+  if (fileImportEl) {
+    fileImportEl.addEventListener('change', (e) => {
+      if (isReadOnly()) { e.target.value = ''; toast('This workspace is view only.', 'bad'); return; }
+      const file = e.target.files && e.target.files[0];
+      if (file) importWorkspace(file);
+      e.target.value = '';
+    });
+  }
 
   /* ---------------- grouped nav menus ---------------- */
   const navMenus = [
@@ -10008,30 +10424,21 @@ document.addEventListener('DOMContentLoaded', () => {
     openSignaturePad(target.dataset.field, parseRoute().view !== 'share');
   });
 
-  /* ---------------- demo session chip ---------------- */
-  const chip = $('#userChipBtn');
-  const menu = $('#userMenu');
+  /* ---------------- demo session chip (delegated inside sessions sidebar) ---------------- */
   const closeMenu = () => {
-    if (!menu) return;
-    menu.hidden = true;
+    const menu = $('#userMenu');
+    const chip = $('#userChipBtn');
+    if (menu) menu.hidden = true;
     if (chip) chip.setAttribute('aria-expanded', 'false');
   };
-  const openMenu = () => {
+  const toggleMenu = () => {
+    const menu = $('#userMenu');
+    const chip = $('#userChipBtn');
     if (!menu) return;
-    menu.hidden = false;
-    if (chip) chip.setAttribute('aria-expanded', 'true');
+    const nextOpen = menu.hidden;
+    menu.hidden = !nextOpen;
+    if (chip) chip.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
   };
-  if (chip && menu) {
-    chip.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (menu.hidden) openMenu(); else closeMenu();
-    });
-    document.addEventListener('click', (e) => {
-      if (!menu.hidden && !menu.contains(e.target) && e.target !== chip) closeMenu();
-    });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
-    menu.addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(); });
-  }
 
   const resetDemo = (e) => {
     if (e) e.preventDefault();
@@ -10050,8 +10457,28 @@ document.addEventListener('DOMContentLoaded', () => {
     toast('Demo workspace reset.');
     setTimeout(() => location.reload(), 250);
   };
-  const userReset = $('#userReset');
-  if (userReset) userReset.addEventListener('click', resetDemo);
+
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+    if (target.closest && target.closest('#userReset')) {
+      resetDemo(e);
+      return;
+    }
+    if (target.closest && target.closest('#userChipBtn')) {
+      e.stopPropagation();
+      toggleMenu();
+      return;
+    }
+    const menu = $('#userMenu');
+    if (menu && !menu.hidden) {
+      if (menu.contains(target) && target.closest && target.closest('a, [data-cloud-action]')) {
+        closeMenu();
+      } else if (!menu.contains(target)) {
+        closeMenu();
+      }
+    }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
   const handleRouteTransition = () => {
     closeModal();
@@ -10131,17 +10558,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // preview zoom: Ctrl/Cmd + + − 0, plus bare + − when not typing in a field
+  // preview zoom: Ctrl/Cmd + + − 0, plus bare + − when not typing in a field (editor and Save document modal)
   document.addEventListener('keydown', (e) => {
-    if (!$('#preview .paged')) return;
+    const inExModal = !!$('#exPreview');
+    if (!inExModal && !$('#preview .paged')) return;
     const field = e.target.closest ? e.target.closest('input, textarea, select, [contenteditable="true"]') : null;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepPreviewZoom(0.1); return; }
-    if (mod && e.key === '-') { e.preventDefault(); stepPreviewZoom(-0.1); return; }
-    if (mod && e.key === '0') { e.preventDefault(); resetPreviewZoom(); return; }
-    if (!mod && !field && (e.key === '+' || e.key === '=')) { e.preventDefault(); stepPreviewZoom(0.1); return; }
-    if (!mod && !field && e.key === '-') { e.preventDefault(); stepPreviewZoom(-0.1); }
+    const zoomFn = inExModal ? (d) => stepExportZoom(d === 0 ? 'fit' : d > 0 ? 'in' : 'out') : (d) => (d === 0 ? resetPreviewZoom() : stepPreviewZoom(d));
+    if (mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); zoomFn(0.1); return; }
+    if (mod && e.key === '-') { e.preventDefault(); zoomFn(-0.1); return; }
+    if (mod && e.key === '0') { e.preventDefault(); zoomFn(0); return; }
+    if (!mod && !field && (e.key === '+' || e.key === '=')) { e.preventDefault(); zoomFn(0.1); return; }
+    if (!mod && !field && e.key === '-') { e.preventDefault(); zoomFn(-0.1); }
   });
+  document.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    if (!e.target.closest || !e.target.closest('#exPreview')) return;
+    e.preventDefault();
+    stepExportZoom(e.deltaY < 0 ? 'in' : 'out');
+  }, { passive: false });
   document.addEventListener('dragstart', onRotaDragStart);
   document.addEventListener('dragover', onRotaDragOver);
   document.addEventListener('drop', onRotaDrop);

@@ -115,7 +115,6 @@
     toolbar.className = 'page-toolbar';
     toolbar.innerHTML = buildCrumbs(head, view, page) + '<div class="page-tools"></div>';
     if (actions) toolbar.querySelector('.page-tools').appendChild(actions);
-    else toolbar.querySelector('.page-tools').remove();
 
     const surface = document.createElement('div');
     surface.className = 'page-surface';
@@ -155,6 +154,7 @@
       page.append(surface);
     }
 
+    window.dispatchEvent(new CustomEvent('qd:toolbar', { detail: { toolbar } }));
     if (window.QDAds && typeof window.QDAds.refresh === 'function') window.QDAds.refresh();
   }
 

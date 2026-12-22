@@ -608,6 +608,20 @@ I am available from {{availability}} and would welcome the chance to discuss how
   },
 
   {
+    id: 'cv', label: 'CV (Curriculum Vitae)', group: 'personal', layout: 'cv', icon: 'briefcase', prefix: 'CV',
+    desc: 'Classic academic and professional CV with centered header, career objective, education & awards, experience, and skills.',
+    subject: 'Curriculum Vitae',
+    fields: [
+      ['fullName', 'Full name', 'text', 'John P. Doe'],
+      ['phone', 'Phone number', 'text', '+91 123 456 7890'],
+      ['email', 'Email address', 'text', 'example.mail@gmail.com'],
+      ['address', 'Address', 'text', '#85, Samplar Building, Near Graplar Apartments, Example City - 59101, Illinois, USA'],
+      ['objective', 'Career objective', 'textarea', 'Motivated graduate and communications coordinator seeking to apply analytical, event organisation, and marketing skills in a fast-paced editorial or brand team. Proven track record of running campaigns, leading consultancy teams, and delivering measurable growth.'],
+    ],
+    body: '',
+  },
+
+  {
     id: 'resume', label: 'Resume / CV', group: 'personal', layout: 'memo', icon: 'briefcase', prefix: 'RES',
     desc: 'A structured professional resume with summary, work history, education and key skills.',
     subject: 'Curriculum Vitae',

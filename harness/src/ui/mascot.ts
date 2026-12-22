@@ -24,7 +24,7 @@ export const MASCOT_COPY: Record<MascotState, string> = {
   thinking: 'Thinking locally…',
   waiting_for_user: 'Waiting while you check the sidebar →',
   autofilled_review: 'Updated fields in sidebar—give them a quick check →',
-  preview_ready: 'Preview ready in sidebar →',
+  preview_ready: 'Preview ready →',
   searching_web: 'Checking live web sources…',
   offloaded: 'GPU resting—cached on disk',
   recovering: 'Recovering local AI — trying a lighter path…',

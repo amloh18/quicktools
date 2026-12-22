@@ -23004,6 +23004,25 @@ var MODEL_MANIFESTS = [
     minDeviceTier: "high",
     experimental: true,
     note: "Experimental. Uses the GPU alone while it runs."
+  },
+  /* Voice ASR / translation slot (Canary 180M Flash only). */
+  {
+    id: "istupakov/canary-180m-flash-onnx",
+    displayName: "Canary 180M Flash",
+    version: "1.0",
+    task: "voice_asr",
+    runtime: "onnx",
+    downloadBytes: 208 * MB,
+    estimatedRuntimeMemoryMB: 420,
+    supportsToolCalling: false,
+    backends: ["webgpu", "wasm"],
+    minDeviceTier: "low",
+    recommended: true,
+    languagesLabel: "4 languages",
+    capabilityLabel: "Translate",
+    accuracyScore: 88,
+    speedScore: 98,
+    note: "Tiny and instant, runs well on any hardware"
   }
 ];
 var BY_ID = new Map(MODEL_MANIFESTS.map((m) => [m.id, m]));
@@ -25897,19 +25916,58 @@ var WEB_TOOLS = [
 ];
 
 // harness/src/ui/topbar.ts
-function getTopbarBadgeHost() {
+function getBreadcrumbBadgeHost() {
   if (typeof document === "undefined") return null;
-  const existing = document.getElementById("qtTopbarBadges");
+  const toolbar = document.querySelector("#app .page-toolbar, .page-surface > .page-toolbar, .page-toolbar");
+  if (!toolbar) return null;
+  let tools = toolbar.querySelector(":scope > .page-tools");
+  if (!tools) {
+    tools = document.createElement("div");
+    tools.className = "page-tools";
+    toolbar.appendChild(tools);
+  }
+  const existing = tools.querySelector(":scope > #qtTopbarBadges");
   if (existing) return existing;
-  const tools = document.querySelector("header.topbar .tools");
-  if (!tools) return null;
-  const host = document.createElement("span");
+  const orphan = document.getElementById("qtTopbarBadges");
+  const host = orphan || document.createElement("span");
   host.id = "qtTopbarBadges";
-  host.className = "qt-topbar-badges";
-  const login = tools.querySelector("#homeLoginBtn");
-  if (login && login.parentNode === tools) tools.insertBefore(host, login);
-  else tools.insertBefore(host, tools.firstChild);
+  host.className = "qt-topbar-badges qt-breadcrumb-badges";
+  tools.insertBefore(host, tools.firstChild);
   return host;
+}
+var breadcrumbSyncCallbacks = /* @__PURE__ */ new Set();
+var observerInstalled = false;
+function observeBreadcrumbHost(cb) {
+  breadcrumbSyncCallbacks.add(cb);
+  cb();
+  if (typeof window === "undefined" || typeof document === "undefined" || observerInstalled) return;
+  observerInstalled = true;
+  let raf = 0;
+  const flush = () => {
+    raf = 0;
+    breadcrumbSyncCallbacks.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+      }
+    });
+  };
+  const schedule = () => {
+    if (raf) return;
+    if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(flush);
+    else raf = window.setTimeout(flush, 16);
+  };
+  window.addEventListener("qd:toolbar", schedule);
+  window.addEventListener("qd:render", schedule);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("popstate", schedule);
+  if (typeof MutationObserver !== "undefined") {
+    const app = document.getElementById("app");
+    const target = app || document.body || document.documentElement;
+    if (target) {
+      new MutationObserver(() => schedule()).observe(target, { childList: true, subtree: true });
+    }
+  }
 }
 
 // harness/src/ui/confirm.ts
@@ -26023,76 +26081,96 @@ function modelRowState(manifest, cachedBytes, snaps) {
 }
 function mountRuntimePill(scheduler, onOpen) {
   if (typeof document === "undefined") return;
-  const mount = () => {
-    if (document.getElementById("qtRuntimePill")) return true;
-    const host = getTopbarBadgeHost();
-    if (!host) return false;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = "qtRuntimePill";
-    btn.className = "qt-pill qt-runtime-pill";
-    btn.dataset.qtPill = "runtime";
-    btn.innerHTML = '<span class="qt-pill-dot" aria-hidden="true"></span><span class="qt-pill-label">Idle</span>';
-    host.appendChild(btn);
-    const label = btn.querySelector(".qt-pill-label");
-    let timer = 0;
-    let latest = [];
-    const paint = () => {
-      timer = 0;
-      const info = slotPillText(latest);
-      btn.dataset.state = info.state;
-      btn.title = info.title;
-      btn.setAttribute("aria-label", `Runtime status: ${info.text}. Open Models and Storage.`);
-      if (label) label.textContent = info.text;
-    };
-    const onSnap = (snaps) => {
-      latest = snaps;
-      if (!timer) timer = window.setTimeout(paint, 80);
-    };
+  let btn = null;
+  let label = null;
+  let subscribed = false;
+  let timer = 0;
+  let latest = scheduler.snapshot();
+  const paint = () => {
+    timer = 0;
+    if (!btn) return;
+    const info = slotPillText(latest);
+    btn.dataset.state = info.state;
+    btn.title = info.title;
+    btn.setAttribute("aria-label", `Runtime status: ${info.text}. Open Models and Storage.`);
+    if (label) label.textContent = info.text;
+  };
+  const onSnap = (snaps) => {
+    latest = snaps;
+    if (!timer) timer = window.setTimeout(paint, 80);
+  };
+  const ensureMounted = () => {
+    const host = getBreadcrumbBadgeHost();
+    if (!host) return;
+    const existing = document.getElementById("qtRuntimePill");
+    if (existing && existing.parentElement === host) {
+      btn = existing;
+      label = btn.querySelector(".qt-pill-label");
+      return;
+    }
+    if (!btn) {
+      btn = existing || document.createElement("button");
+      btn.type = "button";
+      btn.id = "qtRuntimePill";
+      btn.className = "qt-pill qt-runtime-pill";
+      btn.dataset.qtPill = "runtime";
+      if (!btn.querySelector(".qt-pill-label")) {
+        btn.innerHTML = '<span class="qt-pill-dot" aria-hidden="true"></span><span class="qt-pill-label">Idle</span>';
+      }
+      label = btn.querySelector(".qt-pill-label");
+      btn.addEventListener("click", () => onOpen());
+    }
     latest = scheduler.snapshot();
     paint();
-    scheduler.subscribe(onSnap);
-    btn.addEventListener("click", () => onOpen());
-    return true;
+    host.appendChild(btn);
+    if (!subscribed) {
+      subscribed = true;
+      scheduler.subscribe(onSnap);
+    }
   };
-  if (mount()) return;
-  const iv = window.setInterval(() => {
-    if (mount()) window.clearInterval(iv);
-  }, 300);
-  window.setTimeout(() => window.clearInterval(iv), 15e3);
+  observeBreadcrumbHost(ensureMounted);
 }
+var guestAuthStateFn = null;
+var guestAuthSubscribed = false;
 function mountGuestBadge(isLoggedIn, onAuthChange) {
   if (typeof document === "undefined") return;
-  const mount = () => {
-    if (document.getElementById("qtGuestBadge")) return true;
+  guestAuthStateFn = isLoggedIn;
+  const paintChip = () => {
     const chip = document.getElementById("userChipBtn");
     const copy = chip ? chip.querySelector(".user-copy") : null;
-    if (!chip || !copy) return false;
-    const badge = document.createElement("span");
-    badge.id = "qtGuestBadge";
-    badge.className = "qt-guest-pill-copy";
-    badge.innerHTML = "<b>Guest mode</b><small>Sign in to save chats &amp; settings</small>";
-    copy.appendChild(badge);
-    const paint = () => {
-      const logged = isLoggedIn();
-      chip.classList.toggle("is-guest", !logged);
-      badge.hidden = logged;
-      badge.style.display = logged ? "none" : "";
-      if (!logged) {
-        chip.title = "Guest mode: chats and settings are kept only in this tab. Sign in to save them. Models stay cached on this device either way.";
-      } else {
-        chip.removeAttribute("title");
-      }
-    };
-    paint();
-    onAuthChange(paint);
-    return true;
+    if (!chip || !copy) return;
+    let badge = document.getElementById("qtGuestBadge");
+    if (!badge || badge.parentElement !== copy) {
+      badge = badge || document.createElement("span");
+      badge.id = "qtGuestBadge";
+      badge.className = "qt-guest-pill-copy";
+      badge.innerHTML = "<b>Guest mode</b><small>Sign in to save chats &amp; settings</small>";
+      copy.appendChild(badge);
+    }
+    const logged = guestAuthStateFn ? guestAuthStateFn() : false;
+    chip.classList.toggle("is-guest", !logged);
+    badge.hidden = logged;
+    badge.style.display = logged ? "none" : "";
+    if (!logged) {
+      chip.title = "Guest mode: chats and settings are kept only in this tab. Sign in to save them. Models stay cached on this device either way.";
+    } else {
+      chip.removeAttribute("title");
+    }
   };
-  if (mount()) return;
-  const iv = window.setInterval(() => {
-    if (mount()) window.clearInterval(iv);
-  }, 300);
-  window.setTimeout(() => window.clearInterval(iv), 15e3);
+  paintChip();
+  if (!guestAuthSubscribed) {
+    guestAuthSubscribed = true;
+    onAuthChange(paintChip);
+    const iv = window.setInterval(() => {
+      if (document.getElementById("qtGuestBadge")) {
+        paintChip();
+        window.clearInterval(iv);
+      } else {
+        paintChip();
+      }
+    }, 300);
+    window.setTimeout(() => window.clearInterval(iv), 15e3);
+  }
 }
 var TASK_ORDER = { chat: 0, vision_bg: 1, vision_inpaint: 2, vision_upscale: 3, image_gen: 4, embedding: 5 };
 function openStorageModal(deps) {
@@ -26172,7 +26250,7 @@ function openStorageModal(deps) {
     const storageHtml = `
       <div class="qt-storage-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
       <p class="qt-storage-note">${quota > 0 ? `${formatBytes(usage)} used of ${formatBytes(quota)} available (${pct}%) \xB7 ${formatBytes(free)} free.` : "Storage estimate is not available in this browser."} ${escapeHtml(persistText)}</p>`;
-    const slotLabels = { chat: "Chat model", vision: "Vision model", imggen: "Image generation" };
+    const slotLabels = { chat: "Chat model", vision: "Vision model", imggen: "Image generation", voice: "Voice model" };
     const slotRows = snaps.map((s) => {
       const canOffload = s.state === "ready" || s.state === "running" || s.state === "recovering" || s.state === "failed";
       return `<div class="qt-model-row${s.loadedModelId ? " is-loaded" : ""}">
@@ -26280,40 +26358,49 @@ var HINTS = {
 };
 function mountPrivacyPill(controller) {
   if (typeof document === "undefined") return;
-  const mount = () => {
-    if (document.getElementById("qtPrivacyPill")) return true;
-    const host = getTopbarBadgeHost();
-    if (!host) return false;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = "qtPrivacyPill";
-    btn.className = "qt-pill qt-privacy-pill";
-    btn.dataset.qtPill = "privacy";
-    host.appendChild(btn);
-    const paint = (mode) => {
-      markPrivacyPill(btn, mode);
-      btn.textContent = `Privacy: ${privacyLabel(mode)}`;
-      btn.title = `${HINTS[mode]} Click to switch mode.`;
-      btn.setAttribute("aria-label", `Privacy mode: ${privacyLabel(mode)}. Click to switch.`);
-    };
-    paint(controller.get());
-    btn.addEventListener("click", () => {
-      const next = controller.cycle();
-      paint(next);
-      try {
-        const fn = window.toast;
-        if (typeof fn === "function") fn(`Privacy mode: ${privacyLabel(next)} \u2014 ${HINTS[next]}`, "info");
-      } catch {
-      }
-    });
-    controller.subscribe(paint);
-    return true;
+  let btn = null;
+  let subscribed = false;
+  const paint = (mode) => {
+    if (!btn) return;
+    markPrivacyPill(btn, mode);
+    btn.textContent = `Privacy: ${privacyLabel(mode)}`;
+    btn.title = `${HINTS[mode]} Click to switch mode.`;
+    btn.setAttribute("aria-label", `Privacy mode: ${privacyLabel(mode)}. Click to switch.`);
   };
-  if (mount()) return;
-  const timer = window.setInterval(() => {
-    if (mount()) window.clearInterval(timer);
-  }, 300);
-  window.setTimeout(() => window.clearInterval(timer), 15e3);
+  const ensureMounted = () => {
+    const host = getBreadcrumbBadgeHost();
+    if (!host) return;
+    const existing = document.getElementById("qtPrivacyPill");
+    if (existing && existing.parentElement === host) {
+      btn = existing;
+      return;
+    }
+    if (!btn) {
+      btn = existing || document.createElement("button");
+      btn.type = "button";
+      btn.id = "qtPrivacyPill";
+      btn.className = "qt-pill qt-privacy-pill";
+      btn.dataset.qtPill = "privacy";
+      btn.addEventListener("click", () => {
+        const next = controller.cycle();
+        paint(next);
+        try {
+          const fn = window.toast;
+          if (typeof fn === "function") fn(`Privacy mode: ${privacyLabel(next)} \u2014 ${HINTS[next]}`, "info");
+        } catch {
+        }
+      });
+    }
+    paint(controller.get());
+    const runtime = host.querySelector("#qtRuntimePill");
+    if (runtime) host.insertBefore(btn, runtime);
+    else host.appendChild(btn);
+    if (!subscribed) {
+      subscribed = true;
+      controller.subscribe(paint);
+    }
+  };
+  observeBreadcrumbHost(ensureMounted);
 }
 
 // harness/src/tools/imggen-tools.ts
@@ -27010,9 +27097,10 @@ function blueprintFromLegacyDoc(doc, def, ctx = {}) {
   values[doc.type === "payslip" ? "period" : "date"] = doc.type === "payslip" ? doc.period || "" : doc.date || "";
   values.refNo = doc.refNo || "";
   values.place = doc.place || "";
-  if (doc.type !== "payslip" && doc.type !== "marksheet") {
+  if (doc.type !== "payslip" && doc.type !== "marksheet" && doc.type !== "cv") {
     fields.push({ key: "body", label: "Body text", tab: "body", type: "textarea", canonicalKey: "doc.body" });
     values.body = doc.body || "";
+  } else if (doc.type === "cv") {
   } else {
     fields.push({ key: "note", label: "Footer note", tab: "body", type: "textarea", canonicalKey: "doc.note" });
     values.note = doc.note || "";
@@ -27313,8 +27401,8 @@ function missingChipsHtml(items) {
 }
 function previewPillMessage(title) {
   return {
-    text: `Preview ready in sidebar: ${String(title || "Document").slice(0, 80)}.`,
-    chips: [{ label: "Preview ready in sidebar \u2192", act: "open-sidebar", val: "preview", primary: true, icon: "doc" }]
+    text: `Preview ready: ${String(title || "Document").slice(0, 80)}.`,
+    chips: [{ label: "Open preview & save \u2192", act: "open-preview", primary: true, icon: "doc" }]
   };
 }
 function postFinishChips() {
@@ -27391,7 +27479,7 @@ var MASCOT_COPY = {
   thinking: "Thinking locally\u2026",
   waiting_for_user: "Waiting while you check the sidebar \u2192",
   autofilled_review: "Updated fields in sidebar\u2014give them a quick check \u2192",
-  preview_ready: "Preview ready in sidebar \u2192",
+  preview_ready: "Preview ready \u2192",
   searching_web: "Checking live web sources\u2026",
   offloaded: "GPU resting\u2014cached on disk",
   recovering: "Recovering local AI \u2014 trying a lighter path\u2026"

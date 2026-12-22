@@ -471,6 +471,57 @@ function defaultSubjectRows() {
   ];
 }
 
+function defaultCvData() {
+  return {
+    education: [
+      {
+        title: 'BA Hons English, Worcester College, University Of Oxford',
+        period: '2018-2021',
+        details: '- First year exam results: 2.1 (65% average)',
+      },
+      {
+        title: "St John's School, Milton Keynes",
+        period: '2016-2018',
+        details: "A Levels: French A*, English A*, Chemistry A, Geography A\nGCSEs: 9x A*, 3 A, 1 B including A* in English and Maths\n- Awarded School Prize for A-Level results and Smith Prize for 'Contribution to School Life'",
+      },
+    ],
+    experience: [
+      {
+        title: 'Worcester College Wind Ensemble, Marketing Officer',
+        period: '2020-ongoing',
+        bullets: 'Responsible for promoting termly college concerts using social media and printed material\nOrganised online events during lockdown period\nManage ticket sales, successfully increasing audience numbers by 30% in the first term',
+      },
+      {
+        title: 'WWOOF, Organic Farm In Haute Vienne, France, Volunteer (Summer)',
+        period: '2016-2018',
+        bullets: 'Independently planned and organised two months work in France\nImproved to near-fluent French, while learning organic food production chain processes\nDeveloped good working relationships with 22 colleagues from 12 countries',
+      },
+      {
+        title: 'Student Consultancy, Team Leader, Oxford University',
+        period: '2014-2016',
+        bullets: 'Led a team of five students to develop marketing strategy for local start-up\nDesigned and executed paper and phone surveys, engaging 250 participants\nPresented recommendations to client; all implemented within 3 months and delivering 20% increase in sales within 6 months',
+      },
+      {
+        title: 'Red Lion Hotel, Newport Pagnell, Waitress (Part-Time Summer Work)',
+        period: '2010-2012',
+        bullets: 'Provided professional, courteous dinner service in busy gastro-pub with 80 covers\nMaintained positivity and good working relationships in high-pressure service environment',
+      },
+      {
+        title: 'EGM Analysis, Market Research Assistant (1-Month Internship)',
+        period: '2012-2014',
+        bullets: 'Responsible for producing eight data tables summarising previous field activities using SPSS\nPresented daily key data summary to four senior managers, with a colleague\nDeveloped knowledge and interest in marketing and consumer goods',
+      },
+    ],
+    skills: [
+      { label: 'Languages', value: 'Bilingual Punjabi and English; French - near-fluent; German - conversational' },
+      { label: 'IT', value: 'Advanced proficiency in Excel, WordPress, InDesign' },
+      { label: 'Music', value: 'Lead clarinettist in Milton Keynes Youth Band; member of National Youth Orchestra' },
+      { label: 'Sport', value: 'College football team, training twice a week' },
+      { label: 'Travel', value: 'Extensive travel throughout Europe, including organising work placement in France' },
+    ],
+  };
+}
+
 function makeDoc(type, employeeId, over = {}) {
   const base = {
     id: uid('doc'),
@@ -486,6 +537,7 @@ function makeDoc(type, employeeId, over = {}) {
     showFooter: true,
     fields: defaultFields(type),
     rows: typeDef(type).rows === 'subjects' ? defaultSubjectRows() : [],
+    ...(type === 'cv' ? { cv: defaultCvData() } : {}),
     meta: { title: '', author: '', subject: '', keywords: '' },
     annexures: [],
     stamps: [],
@@ -697,10 +749,13 @@ function docMeta(ws, doc) {
     : ws.team.find((e) => e.id === doc.employeeId);
   const t = typeDef(doc.type);
   const name = doc.type === 'payslip' ? `${monthLabel(doc.period)} payslip` : t.label;
-  const title = (doc.meta && doc.meta.title) || `${name} — ${emp ? emp.name : ws.brand.name}`;
+  const holderName = doc.type === 'cv' && doc.fields && doc.fields.fullName
+    ? doc.fields.fullName
+    : (emp ? emp.name : ws.brand.name);
+  const title = (doc.meta && doc.meta.title) || `${name} — ${holderName}`;
   return {
     title,
-    author: (doc.meta && doc.meta.author) || ws.brand.name,
+    author: (doc.meta && doc.meta.author) || (doc.type === 'cv' ? holderName : ws.brand.name),
     subject: (doc.meta && doc.meta.subject) || `${t.label}${doc.refNo ? ' · ' + doc.refNo : ''}`,
     keywords: (doc.meta && doc.meta.keywords) || [t.label, emp && emp.name, emp && emp.code, doc.period && monthLabel(doc.period), ws.brand.name].filter(Boolean).join(', '),
     creator: 'QuikTools',

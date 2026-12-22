@@ -2142,7 +2142,7 @@
     if (w.kind === 'signature-pad') {
       if (w.done) {
         return `<div class="lai-widget-done">${icoSvg('check', '✓')} <span>Signature by <b>${escHtml(w.signer || 'Authorised signatory')}</b> applied to document.</span>
-          <button type="button" class="btn mini ghost" data-lai-doc-act="open-sidebar" data-lai-doc-val="preview">Preview</button>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="open-preview">Preview</button>
           <button type="button" class="btn mini ghost" data-lai-doc-act="open-sign">Redraw</button>
         </div>`;
       }
@@ -2173,7 +2173,7 @@
     if (w.kind === 'text-edit') {
       if (w.done) {
         return `<div class="lai-widget-done">${icoSvg('check', '✓')} <span>Updated document header &amp; body content.</span>
-          <button type="button" class="btn mini ghost" data-lai-doc-act="open-sidebar" data-lai-doc-val="preview">View preview</button>
+          <button type="button" class="btn mini ghost" data-lai-doc-act="open-preview">View preview</button>
           <button type="button" class="btn mini ghost" data-lai-doc-act="edit-text">Edit again</button>
         </div>`;
       }
@@ -2311,6 +2311,7 @@
               <button type="button" class="lai-icon-btn" data-lai-edit="${idx}" title="Edit message" aria-label="Edit message">${icoSvg('edit', 'Edit')}</button>
             </div>
           </div>
+          ${Array.isArray(msg.attachments) && msg.attachments.length ? renderAttachThumbsHtml(msg.attachments, { removable: false }) : ''}
           ${isEditing ? `<div class="lai-inline-editor">
             <textarea class="lai-inline-textarea" rows="3" data-lai-edit-input aria-label="Edit your message">${escHtml(laiState.editPromptDraft)}</textarea>
             ${msg.context || laiState.editContextDraft ? `<textarea class="lai-inline-textarea is-ctx" rows="2" data-lai-edit-ctx placeholder="Attached context…" aria-label="Edit attached context">${escHtml(laiState.editContextDraft)}</textarea>` : ''}
@@ -2380,9 +2381,26 @@
     return { engine: 'doc', doc };
   }
 
+  function dsOpenPreviewModal(recOpt) {
+    const rec = recOpt || dsResolveRecord();
+    const b = dsBridge();
+    if (!rec || !b) return;
+    if (rec.engine === 'emailsig' && typeof b.openEmailSigPreview === 'function') {
+      b.openEmailSigPreview(rec.sig);
+    } else if (rec.engine === 'invoice' && typeof b.openInvoicePreview === 'function') {
+      b.openInvoicePreview(rec.inv, rec.st);
+    } else if (rec.doc && typeof b.openPdfExport === 'function') {
+      b.openPdfExport(rec.doc);
+    }
+  }
+
   function dsOpenSidebar(panel) {
     if (!laiState.docSession) return;
-    laiState.docSession.sidebarPanel = panel || 'preview';
+    if (panel === 'preview') {
+      dsOpenPreviewModal();
+      return;
+    }
+    laiState.docSession.sidebarPanel = panel || 'templates';
     if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') {
       window.QDRightSidebar.setMode('doc-studio');
     } else {
@@ -2411,11 +2429,7 @@
   }
 
   function dsRefreshPreviewIfOpen() {
-    if (!laiState.docSession) return;
-    if (window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio' && laiState.docSession.sidebarPanel === 'preview') {
-      const holder = document.getElementById('dsPreviewHolder');
-      if (holder) { dsPaintPreviewHolder(holder); return; }
-    }
+    /* Document preview lives in the Save document modal rather than the sidebar. */
   }
 
   function dsPostAssistant(text, opts) {
@@ -2787,7 +2801,7 @@
         kind: 'action-chips',
         chips: [
           { label: 'Review in sidebar', act: 'open-sidebar', val: tab || 'details', primary: true, icon: 'sliders' },
-          { label: 'Preview', act: 'open-sidebar', val: 'preview', icon: 'doc' },
+          { label: 'Preview & save', act: 'open-preview', icon: 'doc' },
         ],
       },
     });
@@ -3246,7 +3260,8 @@
         laiState.sheetSel = null;
         laiState.sheetMsg = '';
         if (laiState.docSession && laiState.docSession.active) {
-          dsOpenSidebar(laiState.docSession.sidebarPanel || 'preview');
+          const nextTab = (laiState.docSession.sidebarPanel && laiState.docSession.sidebarPanel !== 'preview') ? laiState.docSession.sidebarPanel : 'templates';
+          dsOpenSidebar(nextTab);
         } else {
           document.body.dataset.studioKind = 'doc';
           if (window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio') window.QDRightSidebar.setMode('none');
@@ -3284,7 +3299,7 @@
           kind: 'action-chips',
           chips: [
             { label: 'Open form in sidebar', act: 'open-sidebar', val: 'details', primary: true, icon: 'sliders' },
-            { label: 'Show preview', act: 'open-sidebar', val: 'preview', icon: 'doc' },
+            { label: 'Preview & save', act: 'open-preview', icon: 'doc' },
           ],
         },
       });
@@ -3330,19 +3345,47 @@
       if (!b) { setLaiBanner('warn', 'Document engine is still initializing.'); return; }
       const doc = b.createDoc(spec.type || 'joining');
       if (!doc) return;
+      if (doc.type === 'cv' && spec.prompt) {
+        const rawP = String(spec.prompt || '');
+        const emailM = rawP.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/);
+        const phoneM = rawP.match(/(?:\+?\d[\d\s()-]{7,18}\d)/);
+        const nameM = rawP.match(/\b(?:cv|curriculum\s*vitae)\s+(?:for|of)\s+([A-Z][a-zA-Z.'-]*(?:\s+[A-Z][a-zA-Z.'-]*){0,3})/);
+        doc.fields = doc.fields || {};
+        if (nameM && nameM[1]) doc.fields.fullName = nameM[1].trim();
+        if (emailM) doc.fields.email = emailM[0].trim();
+        if (phoneM) doc.fields.phone = phoneM[0].trim();
+        b.save();
+      }
+      const startPanel = doc.type === 'cv' ? 'details' : 'templates';
       laiState.docSession = {
         active: true,
         engine: 'doc',
         id: doc.id,
         type: doc.type,
         label: b.docTitle(doc),
-        sidebarPanel: 'templates',
-        step: 'templates',
+        sidebarPanel: startPanel,
+        step: startPanel,
         completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
       };
     }
 
     const startedInAiSidebar = document.body.classList.contains('ai-sidebar-open') && document.body.dataset.view !== 'local-ai';
+    if (laiState.docSession.type === 'cv') {
+      dsPostAssistant(
+        `Started ${dsRecordTitle()} with the form-based CV template.\n\nFill your header, career objective, education & awards, experience, and skills in the sidebar (or type updates like "set full name to …" or "set objective to …"). Click Preview anytime to inspect, zoom, and export to PDF.`,
+        {
+          widget: {
+            kind: 'action-chips',
+            chips: [
+              { label: 'Edit CV form in sidebar', act: 'open-sidebar', val: 'details', primary: true, icon: 'sliders' },
+              { label: 'Preview & save', act: 'open-preview', icon: 'doc' },
+            ],
+          },
+        },
+      );
+      if (!startedInAiSidebar) dsOpenSidebar('details');
+      return;
+    }
     dsPostAssistant(
       `Started ${dsRecordTitle()} (one document at a time).\n\nStep 1: Select your document layout, letterhead, accent & spacing in the sidebar, then click "Use selected & continue to Branding".`,
       {
@@ -3390,64 +3433,7 @@
     if (typeof toast === 'function') toast('Invoice downloaded. Open & Print → Save as PDF anytime.');
   }
 
-  let dsPreviewRO = null;
   let dsMiniRO = null;
-
-  function dsApplyPreviewZoom(holder) {
-    const sess = laiState.docSession;
-    const rec = dsResolveRecord();
-    if (!holder || !sess || !rec) return;
-    if (rec.engine === 'emailsig') {
-      const inner = holder.querySelector('.ds-es-preview-inner');
-      const wrap = holder.querySelector('.ds-es-preview-wrap');
-      const zoomBtn = holder.closest('.ds-body') && holder.closest('.ds-body').querySelector('.ds-zoom-val');
-      if (!inner || !wrap) return;
-      const mode = sess.previewZoom || 'fit';
-      const avail = Math.max(200, wrap.clientWidth - 28);
-      const natW = Math.max(1, inner.scrollWidth || avail);
-      const fitScale = Math.min(1, avail / natW);
-      const scale = mode === 'fit' ? fitScale : clampNum(Number(mode) || 1, 0.4, 2.2);
-      inner.style.transform = `scale(${scale.toFixed(4)})`;
-      if (zoomBtn) zoomBtn.textContent = mode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
-      return;
-    }
-    const sizer = holder.querySelector('#dsPreviewSizer');
-    const stage = holder.querySelector('#dsPreviewStage');
-    if (!sizer || !stage) return;
-    const avail = Math.max(240, holder.clientWidth - 18);
-    const fitScale = avail / 794;
-    const mode = sess.previewZoom || 'fit';
-    const scale = mode === 'fit' ? fitScale : clampNum(Number(mode) || fitScale, 0.25, 2.5);
-    stage.style.transform = `scale(${scale.toFixed(4)})`;
-    const naturalH = Math.max(stage.scrollHeight || 1123, 300);
-    sizer.style.width = `${Math.round(794 * scale)}px`;
-    sizer.style.height = `${Math.round(naturalH * scale)}px`;
-    const zoomBtn = holder.closest('.ds-body') && holder.closest('.ds-body').querySelector('.ds-zoom-val');
-    if (zoomBtn) zoomBtn.textContent = mode === 'fit' ? `Fit (${Math.round(scale * 100)}%)` : `${Math.round(scale * 100)}%`;
-  }
-
-  function dsPaintPreviewHolder(holder) {
-    const rec = dsResolveRecord();
-    if (!holder || !rec) return;
-    if (dsPreviewRO) { try { dsPreviewRO.disconnect(); } catch (e) { /* ignore */ } dsPreviewRO = null; }
-    if (rec.engine === 'emailsig' && window.EmailSigUI) {
-      holder.innerHTML = `<div class="ds-es-preview-wrap"><div class="ds-es-preview-inner">${window.EmailSigUI.renderHtml(rec.sig)}</div></div>`;
-    } else {
-      let html = '';
-      if (rec.engine === 'invoice') {
-        html = InvoiceEngine.invoiceHTML(rec.inv, rec.st);
-      } else {
-        const b = dsBridge();
-        html = b ? b.renderDoc(rec.doc) : '';
-      }
-      holder.innerHTML = `<div class="ds-preview-sizer" id="dsPreviewSizer"><div class="ds-preview-stage" id="dsPreviewStage">${html}</div></div>`;
-    }
-    requestAnimationFrame(() => dsApplyPreviewZoom(holder));
-    if (typeof ResizeObserver === 'function') {
-      dsPreviewRO = new ResizeObserver(() => dsApplyPreviewZoom(holder));
-      dsPreviewRO.observe(holder);
-    }
-  }
 
   function dsSyncMiniSheets(host) {
     if (!host) return;
@@ -3506,7 +3492,8 @@
     if (!host || !sess || !rec) { dsCloseSidebar(); return; }
     dsEnsureSessionExtras(sess);
     document.body.dataset.studioKind = 'doc';
-    const panel = sess.sidebarPanel || 'preview';
+    const panel = (sess.sidebarPanel && sess.sidebarPanel !== 'preview') ? sess.sidebarPanel : 'templates';
+    sess.sidebarPanel = panel;
     const prevPanelEl = host.querySelector('.ds-panel');
     const samePanel = prevPanelEl && prevPanelEl.dataset.dsPanel === panel;
     const prevBody = samePanel ? host.querySelector('.ds-body') : null;
@@ -3517,8 +3504,8 @@
     const titleText = dsRecordTitle();
 
     const tabs = rec.engine === 'emailsig'
-      ? [['preview', 'Preview'], ['templates', 'Layouts'], ['branding', 'Branding'], ['details', 'Details']]
-      : [['preview', 'Preview'], ['templates', 'Templates'], ['branding', 'Branding'], ['details', 'Details'], ['stamp', 'Stamp']];
+      ? [['templates', 'Layouts'], ['branding', 'Branding'], ['details', 'Details']]
+      : [['templates', 'Templates'], ['branding', 'Branding'], ['details', 'Details'], ['stamp', 'Stamp']];
 
     let bodyHtml = '';
     if (panel === 'templates' && rec.engine === 'emailsig' && window.EmailSigUI) {
@@ -3529,7 +3516,7 @@
         <div class="ds-sec">
           <h4>Email signature layouts (${layouts.length})</h4>
           <p class="ds-hint">Select a layout and accent colour below, then click Continue to Branding.</p>
-          <div class="ds-tpl-grid">
+          <div class="ds-tpl-grid ds-es-tpl-list">
             ${layouts.map(([id, label]) => `<button type="button" class="ds-tpl-card ${sig.layout === id ? 'is-on' : ''}" data-ds-es-layout="${escHtml(id)}">
               <span class="ds-es-thumb"><span class="ds-es-thumb-inner">${window.EmailSigUI.renderHtml({ ...sig, layout: id })}</span></span>
               <b>${escHtml(label)}</b>
@@ -3744,8 +3731,14 @@
         const person = team.find((p) => p.id === doc.employeeId) || team[0] || {};
         const papers = b ? b.papers() : { a4: { label: 'A4' } };
         const fields = Array.isArray(td.fields) ? td.fields : [];
+        const isCv = doc.type === 'cv';
+        const cvData = isCv ? (doc.cv && typeof doc.cv === 'object' ? doc.cv : { education: [], experience: [], skills: [] }) : null;
+        if (isCv && !doc.cv) doc.cv = cvData;
+        const cvEdu = isCv && Array.isArray(cvData.education) ? cvData.education : [];
+        const cvExp = isCv && Array.isArray(cvData.experience) ? cvData.experience : [];
+        const cvSkills = isCv && Array.isArray(cvData.skills) ? cvData.skills : [];
         bodyHtml = `
-          <div class="ds-sec">
+          ${isCv ? '' : `<div class="ds-sec">
             <h4>Header &amp; recipient</h4>
             <div class="grid2">
               ${team.length ? `<label class="field span2"><span>Person / Recipient</span>
@@ -3772,20 +3765,73 @@
               <label class="check-pill"><input type="checkbox" data-ds-doc-chk="showHeader" ${doc.showHeader !== false ? 'checked' : ''} /> <span>Header</span></label>
               <label class="check-pill"><input type="checkbox" data-ds-doc-chk="showFooter" ${doc.showFooter !== false ? 'checked' : ''} /> <span>Footer</span></label>
             </div>
-          </div>
+          </div>`}
           ${fields.length ? `<div class="ds-sec">
-            <h4>Document particulars</h4>
+            <h4>${isCv ? 'Header &amp; career objective' : 'Document particulars'}</h4>
             <div class="grid2">
               ${fields.map((f) => {
                 const v = (doc.fields && doc.fields[f.k] != null) ? doc.fields[f.k] : (f.def || '');
                 if (f.type === 'select' && Array.isArray(f.options)) {
                   return `<label class="field"><span>${escHtml(f.label)}</span><select data-ds-field="${escHtml(f.k)}">${f.options.map((o) => `<option value="${escHtml(o)}" ${String(v) === String(o) ? 'selected' : ''}>${escHtml(o)}</option>`).join('')}</select></label>`;
                 }
-                return `<label class="field"><span>${escHtml(f.label)}</span><input type="${escHtml(f.type === 'date' ? 'date' : (f.type === 'number' ? 'number' : 'text'))}" data-ds-field="${escHtml(f.k)}" value="${escHtml(v)}" placeholder="${escHtml(f.ph || '')}" /></label>`;
+                if (f.type === 'textarea') {
+                  return `<label class="field span2"><span>${escHtml(f.label)}</span><textarea rows="3" data-ds-field="${escHtml(f.k)}" placeholder="${escHtml(f.ph || '')}">${escHtml(v)}</textarea></label>`;
+                }
+                return `<label class="field${isCv && f.k === 'address' ? ' span2' : ''}"><span>${escHtml(f.label)}</span><input type="${escHtml(f.type === 'date' ? 'date' : (f.type === 'number' ? 'number' : 'text'))}" data-ds-field="${escHtml(f.k)}" value="${escHtml(v)}" placeholder="${escHtml(f.ph || '')}" /></label>`;
               }).join('')}
             </div>
           </div>` : ''}
-          ${doc.type !== 'payslip' && doc.type !== 'marksheet' ? `<div class="ds-sec">
+          ${isCv ? `
+            <div class="ds-sec">
+              <h4>Education and awards</h4>
+              <div class="cv-ed-list">
+                ${cvEdu.map((item, i) => `
+                  <div class="cv-ed-card">
+                    <div class="cv-ed-card-head">
+                      <span>Education #${i + 1}</span>
+                      <button type="button" class="drop" data-ds-cv-del="education" data-ds-cv-idx="${i}" title="Remove">✕</button>
+                    </div>
+                    <div class="grid2">
+                      <label class="field span2"><span>Degree / institution</span><input data-ds-cv-arr="education" data-ds-cv-idx="${i}" data-ds-cv-k="title" value="${escHtml(item.title || '')}" /></label>
+                      <label class="field span2"><span>Period</span><input data-ds-cv-arr="education" data-ds-cv-idx="${i}" data-ds-cv-k="period" value="${escHtml(item.period || '')}" /></label>
+                      <label class="field span2"><span>Grades &amp; awards (prefix bullets with "- ")</span><textarea rows="2" data-ds-cv-arr="education" data-ds-cv-idx="${i}" data-ds-cv-k="details">${escHtml(item.details || '')}</textarea></label>
+                    </div>
+                  </div>`).join('') || '<p class="ds-hint">No education entries yet.</p>'}
+              </div>
+              <button type="button" class="btn mini block-btn" data-ds-cv-add="education">+ Add education / award</button>
+            </div>
+            <div class="ds-sec">
+              <h4>Relevant experience</h4>
+              <div class="cv-ed-list">
+                ${cvExp.map((item, i) => `
+                  <div class="cv-ed-card">
+                    <div class="cv-ed-card-head">
+                      <span>Experience #${i + 1}</span>
+                      <button type="button" class="drop" data-ds-cv-del="experience" data-ds-cv-idx="${i}" title="Remove">✕</button>
+                    </div>
+                    <div class="grid2">
+                      <label class="field span2"><span>Organisation &amp; role</span><input data-ds-cv-arr="experience" data-ds-cv-idx="${i}" data-ds-cv-k="title" value="${escHtml(item.title || '')}" /></label>
+                      <label class="field span2"><span>Period</span><input data-ds-cv-arr="experience" data-ds-cv-idx="${i}" data-ds-cv-k="period" value="${escHtml(item.period || '')}" /></label>
+                      <label class="field span2"><span>Bullets (one per line)</span><textarea rows="3" data-ds-cv-arr="experience" data-ds-cv-idx="${i}" data-ds-cv-k="bullets">${escHtml(item.bullets || '')}</textarea></label>
+                    </div>
+                  </div>`).join('') || '<p class="ds-hint">No experience entries yet.</p>'}
+              </div>
+              <button type="button" class="btn mini block-btn" data-ds-cv-add="experience">+ Add experience</button>
+            </div>
+            <div class="ds-sec">
+              <h4>Additional skills &amp; interests</h4>
+              <div class="cv-ed-list">
+                ${cvSkills.map((item, i) => `
+                  <div class="cv-skill-row-ed">
+                    <input data-ds-cv-arr="skills" data-ds-cv-idx="${i}" data-ds-cv-k="label" value="${escHtml(item.label || '')}" placeholder="Category" />
+                    <input data-ds-cv-arr="skills" data-ds-cv-idx="${i}" data-ds-cv-k="value" value="${escHtml(item.value || '')}" placeholder="Details" />
+                    <button type="button" class="drop" data-ds-cv-del="skills" data-ds-cv-idx="${i}" title="Remove">✕</button>
+                  </div>`).join('') || '<p class="ds-hint">No skills or interests yet.</p>'}
+              </div>
+              <button type="button" class="btn mini block-btn" data-ds-cv-add="skills">+ Add skill / interest</button>
+            </div>
+          ` : ''}
+          ${doc.type !== 'payslip' && doc.type !== 'marksheet' && !isCv ? `<div class="ds-sec">
             <h4>Body text</h4>
             <textarea class="ds-body-ta" rows="6" data-ds-doc="body" placeholder="Edit body text…">${escHtml(doc.body || '')}</textarea>
           </div>` : ''}
@@ -3845,31 +3891,6 @@
         <div class="ds-foot-cta">
           <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Done &amp; preview →</button>
         </div>`;
-    } else {
-      const zoomCtrl = `
-        <div class="ds-preview-zoom" role="group" aria-label="Preview zoom">
-          <button type="button" data-ds-zoom="out" title="Zoom out" aria-label="Zoom out">−</button>
-          <button type="button" class="ds-zoom-val" data-ds-zoom="fit" title="Reset to fit width">Fit</button>
-          <button type="button" data-ds-zoom="in" title="Zoom in" aria-label="Zoom in">+</button>
-        </div>`;
-      bodyHtml = rec.engine === 'emailsig'
-        ? `<div class="ds-preview-bar">
-            <button type="button" class="btn mini primary" data-ds-act="es-copy-rich">${icoSvg('copy', '')} Copy for Gmail</button>
-            <button type="button" class="btn mini" data-ds-act="es-copy-html">${icoSvg('copy', '')} Copy HTML</button>
-            <button type="button" class="btn mini" data-ds-act="export-pdf">${icoSvg('download', '')} Save .html</button>
-            <a class="btn mini ghost" href="#/emailsig">Full view ↗</a>
-            ${zoomCtrl}
-          </div>
-          <div class="ds-preview-holder" id="dsPreviewHolder"></div>`
-        : `<div class="ds-preview-bar">
-          <button type="button" class="btn mini primary" data-ds-act="export-pdf">${icoSvg('download', '')} Save / PDF</button>
-          <button type="button" class="btn mini" data-ds-act="print-doc">${icoSvg('print', '')} Print</button>
-          <button type="button" class="btn mini" data-ds-act="edit-in-chat">${icoSvg('edit', '')} Edit body</button>
-          <button type="button" class="btn mini" data-ds-act="sign-in-chat">${icoSvg('signature', '')} Sign</button>
-          <a class="btn mini ghost" href="${rec.engine === 'invoice' ? `#/invoice/${escHtml(rec.inv.id)}` : `#/doc/${escHtml(rec.doc.id)}`}">Full view ↗</a>
-          ${zoomCtrl}
-        </div>
-        <div class="ds-preview-holder" id="dsPreviewHolder"></div>`;
     }
 
     // Universal document layer: custom docs share this sidebar; missing-field chips, conflicts and AI rings are layered on top.
@@ -3879,16 +3900,6 @@
     } else if (panel === 'details' && rec.engine !== 'emailsig' && (sess.conflicts || []).length) {
       bodyHtml = dsConflictBannerHtml(sess) + bodyHtml;
     }
-    if (panel === 'preview' && rec.engine !== 'emailsig' && bpForSidebar) {
-      const miss = dsMissingItems(bpForSidebar);
-      const docsApi = qhDocs();
-      if (miss.length && docsApi) {
-        let chipsHtml = '';
-        try { chipsHtml = docsApi.missingChipsHtml(miss.slice(0, 8)); } catch (err) { chipsHtml = ''; }
-        if (chipsHtml) bodyHtml = '<div class="ds-missing-wrap">' + chipsHtml + '</div>' + bodyHtml;
-      }
-      if ((sess.conflicts || []).length) bodyHtml = dsConflictBannerHtml(sess) + bodyHtml;
-    }
 
     host.innerHTML = `
       <div class="rd-panel ds-panel" data-ds-panel="${escHtml(panel)}">
@@ -3896,6 +3907,7 @@
           <div class="rd-title">
             <h2>${escHtml(titleText)}</h2>
           </div>
+          <button type="button" class="btn mini primary" data-ds-act="goto-preview" title="Open Save &amp; Preview modal">Preview</button>
           <button type="button" class="btn mini ghost ds-undo-btn" data-ds-act="undo" ${sess.undo && sess.undo.canUndo() ? '' : 'disabled'} title="Undo the last change (10 steps)">Undo</button>
           <button type="button" class="btn mini ghost" data-ds-act="back-to-chat" title="Back to Quik chat">Chat</button>
           <button type="button" class="icon-btn" data-ds-act="close" aria-label="Close panel">${icoSvg('close', '×')}</button>
@@ -3913,10 +3925,7 @@
       if (nextBody) nextBody.scrollTop = prevScroll;
     }
 
-    if (panel === 'preview') {
-      const holder = host.querySelector('#dsPreviewHolder');
-      dsPaintPreviewHolder(holder);
-    } else if (panel === 'templates') {
+    if (panel === 'templates') {
       dsObserveMiniSheets(host);
     } else if (panel === 'stamp' && b && typeof b.drawStamp === 'function') {
       const cv = host.querySelector('#dsStampPreviewCanvas');
@@ -3933,42 +3942,11 @@
     }
   }
 
-  function stepSidebarZoom(host, dir) {
-    const sess = laiState.docSession;
-    const holder = host && host.querySelector('#dsPreviewHolder');
-    if (!sess || !holder) return;
-    if (dir === 'fit') {
-      sess.previewZoom = 'fit';
-      dsApplyPreviewZoom(holder);
-      return;
-    }
-    const avail = Math.max(240, holder.clientWidth - 18);
-    const fitScale = avail / 794;
-    const cur = (sess.previewZoom === 'fit' || !sess.previewZoom) ? fitScale : Number(sess.previewZoom);
-    const next = clampNum(cur + (dir === 'in' ? 0.15 : -0.15), 0.25, 2.5);
-    sess.previewZoom = Number(next.toFixed(3));
-    dsApplyPreviewZoom(holder);
-  }
-
   function bindDocSidebarEvents(host) {
-    host.addEventListener('wheel', (e) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const holder = e.target.closest('#dsPreviewHolder');
-      if (!holder) return;
-      e.preventDefault();
-      stepSidebarZoom(host, e.deltaY < 0 ? 'in' : 'out');
-    }, { passive: false });
-
     host.addEventListener('click', (e) => {
       if (!host.querySelector('.ds-panel')) return;
       const b = dsBridge();
       const rec = dsResolveRecord();
-
-      const zoomBtn = e.target.closest('[data-ds-zoom]');
-      if (zoomBtn) {
-        stepSidebarZoom(host, zoomBtn.dataset.dsZoom);
-        return;
-      }
 
       const tabBtn = e.target.closest('[data-ds-tab]');
       if (tabBtn && laiState.docSession) {
@@ -4127,6 +4105,40 @@
         return;
       }
 
+      const cvAddBtn = e.target.closest('[data-ds-cv-add]');
+      if (cvAddBtn && rec && rec.engine === 'doc' && b) {
+        const sec = cvAddBtn.dataset.dsCvAdd;
+        rec.doc.cv = rec.doc.cv && typeof rec.doc.cv === 'object' ? rec.doc.cv : { education: [], experience: [], skills: [] };
+        if (sec === 'education') {
+          rec.doc.cv.education = Array.isArray(rec.doc.cv.education) ? rec.doc.cv.education : [];
+          rec.doc.cv.education.push({ title: '', period: '', details: '' });
+        } else if (sec === 'experience') {
+          rec.doc.cv.experience = Array.isArray(rec.doc.cv.experience) ? rec.doc.cv.experience : [];
+          rec.doc.cv.experience.push({ title: '', period: '', bullets: '' });
+        } else if (sec === 'skills') {
+          rec.doc.cv.skills = Array.isArray(rec.doc.cv.skills) ? rec.doc.cv.skills : [];
+          rec.doc.cv.skills.push({ label: '', value: '' });
+        }
+        rec.doc.updatedAt = new Date().toISOString();
+        b.save();
+        dsRenderSidebar(host);
+        return;
+      }
+
+      const cvDelBtn = e.target.closest('[data-ds-cv-del]');
+      if (cvDelBtn && rec && rec.engine === 'doc' && b) {
+        const sec = cvDelBtn.dataset.dsCvDel;
+        const idx = Number(cvDelBtn.dataset.dsCvIdx);
+        const arr = rec.doc.cv && rec.doc.cv[sec];
+        if (Array.isArray(arr) && idx >= 0 && idx < arr.length) {
+          arr.splice(idx, 1);
+          rec.doc.updatedAt = new Date().toISOString();
+          b.save();
+          dsRenderSidebar(host);
+        }
+        return;
+      }
+
       const actBtn = e.target.closest('[data-ds-act]');
       if (!actBtn) return;
       const act = actBtn.dataset.dsAct;
@@ -4145,16 +4157,13 @@
       if (act === 'goto-preview') {
         if (laiState.docSession) {
           laiState.docSession.completed.details = true;
-          laiState.docSession.sidebarPanel = 'preview';
           const sessG = dsEnsureSessionExtras(laiState.docSession);
           if (sessG && sessG.aiFilled) sessG.aiFilled = [];
         }
-        dsRenderSidebar(host);
-        const panelEl = host.querySelector('.ds-panel');
-        if (panelEl) { panelEl.classList.remove('ds-pulse'); void panelEl.offsetWidth; panelEl.classList.add('ds-pulse'); setTimeout(() => panelEl.classList.remove('ds-pulse'), 360); }
+        dsOpenPreviewModal(rec);
         dsPulseMascot('preview_ready');
-        dsPostAssistant(`Checkpoint saved · ${dsRecordTitle()} — Preview is open in the sidebar.`, {
-          widget: { kind: 'action-chips', chips: [{ label: 'Download PDF / Save', act: 'export-pdf', primary: true, icon: 'download' }, { label: 'Finish document', act: 'finish-doc' }] },
+        dsPostAssistant(`Checkpoint saved · ${dsRecordTitle()} — opened Save & preview modal.`, {
+          widget: { kind: 'action-chips', chips: [{ label: 'Open preview & save →', act: 'open-preview', primary: true, icon: 'doc' }, { label: 'Finish document', act: 'finish-doc' }] },
         });
         return;
       }
@@ -4173,7 +4182,7 @@
         if (!dsGuardExport(host)) return;
         if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
         else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
-        else if (b) b.openPdfExport(rec.doc);
+        else if (b && rec.doc) b.openPdfExport(rec.doc);
         dsPostPostFinishChips();
         return;
       }
@@ -4286,6 +4295,19 @@
         const ws = b.ws();
         const person = (ws.team || []).find((p) => p.id === rec.doc.employeeId) || ws.team[0];
         if (person) { person[el.dataset.dsPerson] = el.value; b.save(); }
+        return;
+      }
+      if (el.dataset.dsCvArr && rec && rec.engine === 'doc' && b) {
+        const sec = el.dataset.dsCvArr;
+        const idx = Number(el.dataset.dsCvIdx);
+        const k = el.dataset.dsCvK;
+        rec.doc.cv = rec.doc.cv && typeof rec.doc.cv === 'object' ? rec.doc.cv : { education: [], experience: [], skills: [] };
+        const arr = Array.isArray(rec.doc.cv[sec]) ? rec.doc.cv[sec] : [];
+        if (arr[idx] && k) {
+          arr[idx][k] = el.value;
+          rec.doc.updatedAt = new Date().toISOString();
+          b.save();
+        }
         return;
       }
       if (el.dataset.dsField && rec && rec.engine === 'doc' && b) {
@@ -4407,7 +4429,7 @@
             { label: 'Edit header & body', act: 'edit-text', icon: 'edit' },
             { label: 'Add signature (Pad)', act: 'open-sign', icon: 'signature' },
             { label: 'Add stamp (Sidebar)', act: 'open-sidebar', val: 'stamp', icon: 'stamp' },
-            { label: 'Show preview (Sidebar)', act: 'open-sidebar', val: 'preview', icon: 'doc' },
+            { label: 'Preview & save', act: 'open-preview', icon: 'doc' },
           ],
         },
       },
@@ -4460,6 +4482,21 @@
           },
         },
       );
+    } else if (rec.doc.type === 'cv') {
+      const f = rec.doc.fields || {};
+      dsPostAssistant(
+        `Edit full name and career objective for ${dsRecordTitle()}:`,
+        {
+          widget: {
+            kind: 'text-edit',
+            headerLabel: 'Full name',
+            headerVal: f.fullName || '',
+            bodyLabel: 'Career objective',
+            bodyVal: prefillBody != null ? prefillBody : (f.objective || ''),
+            done: false,
+          },
+        },
+      );
     } else {
       const td = b ? b.findType(rec.doc.type) : {};
       const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
@@ -4491,23 +4528,14 @@
     }
   }
 
-  /** Idempotent repeat preview (0 LLM tokens): opens/focuses Preview, refreshes the live draft,
-      pulses the sidebar border for 300ms and posts only a compact pill in chat. */
+  /** Idempotent repeat preview (0 LLM tokens): opens the Save document preview modal
+      and posts only a compact pill in chat. */
   function dsAckPreviewInSidebar() {
-    dsOpenSidebar('preview');
-    const host = $('#docsSidebar');
-    const panelEl = host && host.querySelector('.ds-panel');
-    if (panelEl) {
-      panelEl.classList.remove('ds-pulse');
-      void panelEl.offsetWidth;
-      panelEl.classList.add('ds-pulse');
-      setTimeout(() => panelEl.classList.remove('ds-pulse'), 360);
-    }
-    dsRefreshPreviewIfOpen();
+    dsOpenPreviewModal();
     dsPulseMascot('preview_ready');
     const title = dsRecordTitle();
-    let text = `Preview ready in sidebar: ${title}.`;
-    let chips = [{ label: 'Preview ready in sidebar →', act: 'open-sidebar', val: 'preview', primary: true, icon: 'doc' }];
+    let text = `Preview ready: ${title}.`;
+    let chips = [{ label: 'Open preview & save →', act: 'open-preview', primary: true, icon: 'doc' }];
     const docs = qhDocs();
     if (docs && typeof docs.previewPillMessage === 'function') {
       try { const pill = docs.previewPillMessage(title); text = pill.text; chips = pill.chips; } catch (err) { /* keep fallback */ }
@@ -4544,9 +4572,12 @@
   function matchRequestedDocType(text) {
     const low = String(text || '').toLowerCase().trim();
     const createVerb = /\b(create|make|generate|prepare|build|draft|new|start|need|want|issue|write)\b/i.test(low);
-    const hasDocWord = /\b(invoice|tax invoice|bill|proforma|quotation|quote|payslip|salary slip|letter|certificate|agreement|nda|contract|marksheet|degree|notice|receipt|circular|minutes|proposal|work order|purchase order|challan|noc|warning|promotion|relieving|experience|joining|termination|bonafide)\b/i.test(low);
+    const hasDocWord = /\b(cv|curriculum\s*vitae|resume|invoice|tax invoice|bill|proforma|quotation|quote|payslip|salary slip|letter|certificate|agreement|nda|contract|marksheet|degree|notice|receipt|circular|minutes|proposal|work order|purchase order|challan|noc|warning|promotion|relieving|experience|joining|termination|bonafide)\b/i.test(low);
     if (!createVerb && !hasDocWord) return null;
 
+    if (/\b(cv|curriculum\s*vitae)\b/i.test(low)) {
+      return { engine: 'doc', type: 'cv', label: 'CV (Curriculum Vitae)', prompt: text };
+    }
     if (/\bproforma\b/i.test(low)) return { engine: 'doc', type: 'proformaInvoice', label: 'Proforma Invoice' };
     if (/\bemail\s*signature\b/i.test(low)) {
       return { engine: 'emailsig', type: 'emailsig', label: 'Email Signature' };
@@ -4679,6 +4710,28 @@
         return true;
       }
 
+      const inlineCvSet = (sess.type === 'cv') && text.match(/^(?:set|change|update|replace)\s+(?:my\s+|the\s+)?(full\s*name|name|phone(?:\s*number)?|email(?:\s*address)?|address|career\s*objective|objective)\s*(?:to|:)\s*([\s\S]+)$/i);
+      if (inlineCvSet && inlineCvSet[2] && inlineCvSet[2].trim()) {
+        const recCv = dsResolveRecord();
+        const bCv = dsBridge();
+        if (recCv && recCv.doc) {
+          const rawK = inlineCvSet[1].toLowerCase().replace(/\s+/g, '');
+          const mapK = { fullname: 'fullName', name: 'fullName', phonenumber: 'phone', phone: 'phone', emailaddress: 'email', email: 'email', address: 'address', careerobjective: 'objective', objective: 'objective' };
+          const key = mapK[rawK] || 'objective';
+          recCv.doc.fields = recCv.doc.fields || {};
+          recCv.doc.fields[key] = inlineCvSet[2].trim();
+          recCv.doc.updatedAt = new Date().toISOString();
+          if (bCv) bCv.save();
+          laiState.prompt = '';
+          laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+          dsOpenSidebar('details');
+          dsPostAssistant(`Updated CV ${key === 'fullName' ? 'full name' : key} in the sidebar form.`, {
+            widget: { kind: 'action-chips', chips: [{ label: 'Edit CV form', act: 'open-sidebar', val: 'details', primary: true, icon: 'sliders' }, { label: 'Preview & save', act: 'open-preview', icon: 'doc' }] },
+          });
+          return true;
+        }
+      }
+
       const inlineBodySet = text.match(/^(?:set|change|update|replace|write)\s+(?:the\s+)?(?:doc(?:ument)?\s+)?(?:body(?:\s*text)?|notes?|content)\s*(?:to|:)\s*([\s\S]+)$/i);
       if (inlineBodySet && inlineBodySet[1] && inlineBodySet[1].trim()) {
         laiState.prompt = '';
@@ -4709,12 +4762,13 @@
         const b = dsBridge();
         if (rec) {
           if (!dsGuardExport()) { dsPostAssistant('Add the missing fields highlighted in the sidebar before exporting.'); return true; }
-          if (rec.engine === 'invoice') {
-            if (/\bprint\b/i.test(low)) dsPrintOrPdfInvoice(rec.inv, rec.st);
-            else dsDownloadInvoiceHtml(rec.inv, rec.st);
-          } else if (b) {
-            if (/\bprint\b/i.test(low)) b.printDoc(rec.doc);
-            else b.openPdfExport(rec.doc);
+          if (/\bprint\b/i.test(low)) {
+            if (rec.engine === 'invoice') dsPrintOrPdfInvoice(rec.inv, rec.st);
+            else if (b && rec.doc) b.printDoc(rec.doc);
+          } else {
+            if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
+            else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
+            else if (b && rec.doc) b.openPdfExport(rec.doc);
           }
           dsPostPostFinishChips();
         }
@@ -4894,7 +4948,7 @@
           <small>1 active doc</small>
         </div>
         <div class="lai-doc-bar-btns">
-          <button type="button" class="btn mini ${sbOpen && sp === 'preview' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="preview">Preview</button>
+          <button type="button" class="btn mini" data-lai-doc-act="open-preview">Preview</button>
           <button type="button" class="btn mini ${sbOpen && sp === 'templates' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="templates">Templates</button>
           <button type="button" class="btn mini ${sbOpen && sp === 'branding' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="branding">Branding</button>
           <button type="button" class="btn mini ${sbOpen && sp === 'details' ? 'primary' : ''}" data-lai-doc-act="toggle-sidebar" data-lai-doc-val="details">Details</button>
@@ -4997,7 +5051,6 @@
       target.innerHTML = `
         <div class="lai-chat-shell is-idle">
           ${progressHtml}
-          ${buildOptionControlsHtml(true)}
           <div class="lai-center-stage">
             <div class="lai-hero-head">
               <div class="lai-hero-pip">${pipHtml('lai-pip')}</div>
@@ -5006,6 +5059,7 @@
             </div>
             ${docBar}
             ${bannersHtml}
+            ${buildOptionControlsHtml(true)}
             ${composeHtml}
             <div class="lai-starters" aria-label="Quick prompts and tools">
               <button type="button" class="lai-starter" data-lai-starter="ask|I want to create an invoice">Create an invoice</button>
@@ -5021,12 +5075,12 @@
       target.innerHTML = `
         <div class="lai-chat-shell is-active">
           ${progressHtml}
-          ${buildOptionControlsHtml(true)}
           ${docBar}
           <div class="lai-thread" id="laiThread" aria-live="polite">
             ${laiState.messages.map((msg, idx) => renderMessageBubbleHtml(msg, idx, mod)).join('')}
           </div>
           ${bannersHtml}
+          ${buildOptionControlsHtml(true)}
           ${composeHtml}
         </div>`;
       setupChatSignPads(page);
@@ -5160,13 +5214,47 @@
     return m.kind || 'file';
   }
 
+  function attachExtLabel(m) {
+    const rawExt = String(m && m.name || '').split('.').pop() || '';
+    if (rawExt && rawExt !== m.name && rawExt.length <= 5) return rawExt.toUpperCase();
+    if (m && m.kind === 'image') return 'IMG';
+    if (m && m.kind && m.kind !== 'other') return String(m.kind).toUpperCase();
+    return 'FILE';
+  }
+
+  function renderAttachThumbsHtml(list, opts) {
+    if (!Array.isArray(list) || !list.length) return '';
+    const removable = Boolean(opts && opts.removable);
+    return `<div class="qt-attach-bar">${list.map((m) => {
+      const meta = attachMetaText(m);
+      const tip = m.error || (meta ? `${m.name} (${meta})` : m.name);
+      const preview = m.thumbUrl
+        ? `<img class="qt-attach-thumb-img" src="${escHtml(m.thumbUrl)}" alt="${escHtml(m.name)}" />`
+        : `<span class="qt-attach-file-tile"><span class="qt-attach-ext">${escHtml(attachExtLabel(m))}</span><span class="qt-attach-name">${escHtml(m.name)}</span></span>`;
+      const removeBtn = removable
+        ? `<button type="button" class="qt-attach-remove" data-lai="detach" data-att-id="${escHtml(m.id)}" aria-label="Remove ${escHtml(m.name)}">✕</button>`
+        : '';
+      return `<div class="qt-attach-thumb${m.error ? ' is-error' : ''}" title="${escHtml(tip)}">${preview}${removeBtn}</div>`;
+    }).join('')}</div>`;
+  }
+
+  function snapshotAttachedFiles() {
+    const api = harnessAttachments();
+    if (!api) return undefined;
+    try {
+      const list = api.list() || [];
+      return list.length ? list.map((m) => ({ ...m })) : undefined;
+    } catch (err) {
+      return undefined;
+    }
+  }
+
   function laiAttachBarHtml() {
     const api = harnessAttachments();
     if (!api) return '';
     let list = [];
     try { list = api.list() || []; } catch (err) { list = []; }
-    if (!list.length) return '';
-    return `<div class="qt-attach-bar">${list.map((m) => `<span class="qt-attach-chip${m.error ? ' is-error' : ''}" title="${escHtml(m.error || m.name)}"><b>${escHtml(m.name)}</b><small>${escHtml(attachMetaText(m))}</small><button type="button" data-lai="detach" data-att-id="${escHtml(m.id)}" aria-label="Remove ${escHtml(m.name)}">✕</button></span>`).join('')}</div>`;
+    return renderAttachThumbsHtml(list, { removable: true });
   }
 
   async function handleAttachFiles(page, files) {
@@ -5399,6 +5487,8 @@
       }
     }
 
+    const msgAttachments = snapshotAttachedFiles();
+
     // First-time visit setup right inside chat when model is neither loaded nor cached yet
     if (!reuse && !keepFixState && !(opts && opts.skipSetupPrompt) && !state.ready) {
       const isCached = state.offlineReady || await checkOfflineReady(laiState.modelId);
@@ -5406,7 +5496,7 @@
         laiState.prompt = '';
         laiState.context = '';
         laiState.showContext = false;
-        laiState.messages.push({ role: 'user', mode: m.id, prompt: p, context: c, at: new Date().toISOString() });
+        laiState.messages.push({ role: 'user', mode: m.id, prompt: p, context: c, attachments: msgAttachments, at: new Date().toISOString() });
         laiState.messages.push({
           role: 'assistant',
           modelLabel: 'QuikTools AI Setup',
@@ -5427,7 +5517,7 @@
     }
 
     if (!reuse) {
-      laiState.messages.push({ role: 'user', mode: m.id, prompt: p, context: c, at: new Date().toISOString() });
+      laiState.messages.push({ role: 'user', mode: m.id, prompt: p, context: c, attachments: msgAttachments, at: new Date().toISOString() });
       laiState.messages.push({ role: 'assistant', modelLabel: mod.label, text: '', streaming: true, at: new Date().toISOString() });
       laiState.activeMsgIdx = laiState.messages.length - 1;
       laiState.prompt = '';
@@ -5723,6 +5813,10 @@
           renderLocalAiPage(page);
           return;
         }
+        if (dAct === 'open-preview') {
+          dsOpenPreviewModal(rec);
+          return;
+        }
         if (dAct === 'open-sidebar') {
           const shApi = qhSheets();
           if (shApi && shApi.session && shApi.session.hasActive()) {
@@ -5730,7 +5824,9 @@
             laiState.sheetMsg = '';
             shApi.session.setPanel(map[val] || 'preview');
             if (window.QDRightSidebar && window.QDRightSidebar.getMode() !== 'doc-studio') window.QDRightSidebar.setMode('doc-studio');
-          } else dsOpenSidebar(val || 'preview');
+          } else if (val === 'preview') {
+            dsOpenPreviewModal(rec);
+          } else dsOpenSidebar(val || 'templates');
           renderLocalAiPage(page);
           return;
         }
@@ -5745,9 +5841,13 @@
             renderLocalAiPage(page);
             return;
           }
+          if (val === 'preview') {
+            dsOpenPreviewModal(rec);
+            return;
+          }
           const isOpenSame = window.QDRightSidebar && window.QDRightSidebar.getMode() === 'doc-studio' && sess && sess.sidebarPanel === val;
           if (isOpenSame) dsCloseSidebar();
-          else dsOpenSidebar(val || 'preview');
+          else dsOpenSidebar(val || 'templates');
           renderLocalAiPage(page);
           return;
         }
@@ -5770,7 +5870,7 @@
           if (!dsGuardExport()) return;
           if (rec.engine === 'emailsig' && window.EmailSigUI) window.EmailSigUI.downloadHtml();
           else if (rec.engine === 'invoice') dsDownloadInvoiceHtml(rec.inv, rec.st);
-          else if (b) b.openPdfExport(rec.doc);
+          else if (b && rec.doc) b.openPdfExport(rec.doc);
           dsPostPostFinishChips();
           return;
         }
@@ -5809,9 +5909,9 @@
                 if (newDoc) {
                   laiState.docSession = dsEnsureSessionExtras({
                     active: true, engine: 'doc', id: newDoc.id, type: 'custom', label: dupBp.title || 'Custom document',
-                    sidebarPanel: 'preview', step: 'edit', completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+                    sidebarPanel: 'details', step: 'edit', completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
                   });
-                  dsOpenSidebar('preview');
+                  dsOpenSidebar('details');
                   dsPulseMascot('preview_ready');
                   dsPostAssistant(`Duplicated "${srcDoc.blueprint.title || srcDoc.subject}" with new details. Branding, template and contact details are kept; transaction fields are cleared.`);
                 }
@@ -5848,13 +5948,18 @@
           if (rec.engine === 'invoice') {
             rec.inv.notes = msg.text;
             InvoiceEngine.persist();
+          } else if (rec.doc.type === 'cv') {
+            rec.doc.fields = rec.doc.fields || {};
+            rec.doc.fields.objective = msg.text;
+            rec.doc.updatedAt = new Date().toISOString();
+            if (b) b.save();
           } else {
             rec.doc.body = msg.text;
             rec.doc.updatedAt = new Date().toISOString();
             if (b) b.save();
           }
           if (typeof toast === 'function') toast(`Applied text to ${dsRecordTitle()}.`);
-          dsOpenSidebar('preview');
+          dsOpenPreviewModal(rec);
         }
         return;
       }
@@ -6031,6 +6136,12 @@
             if (hVal) rec.inv.headerTitle = hVal;
             rec.inv.notes = bVal;
             InvoiceEngine.persist();
+          } else if (rec.doc.type === 'cv') {
+            rec.doc.fields = rec.doc.fields || {};
+            if (hVal) rec.doc.fields.fullName = hVal;
+            rec.doc.fields.objective = bVal;
+            rec.doc.updatedAt = new Date().toISOString();
+            if (b) b.save();
           } else {
             const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
             if (hVal) rec.doc.subject = hVal;
@@ -6664,6 +6775,7 @@ void main() {
             <div id="laiBody"></div>
           </div>
         </div>`;
+      window.dispatchEvent(new CustomEvent('qd:toolbar'));
       const page = app.querySelector('.lai-page');
       const bgHost = $('#laiScannerBg', page);
       laiScanner = createScannerBg(bgHost);
