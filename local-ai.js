@@ -1853,6 +1853,230 @@
     return typeof window.icon === 'function' ? window.icon(name) : (fallback || '');
   }
 
+  const ENGINE_OPTS = [
+    { id: '', label: 'Auto (WebLLM / WASM)' },
+    { id: 'webgpu', label: 'WebGPU (WebLLM)' },
+    { id: 'wasm', label: 'CPU (WASM)' },
+  ];
+
+  function laiEngineLabel(val) {
+    const found = ENGINE_OPTS.find((o) => o.id === (val || ''));
+    return found ? found.label : ENGINE_OPTS[0].label;
+  }
+
+  function laiPopoverSupported() {
+    return typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+  }
+
+  function laiAnchorPositionSupported() {
+    return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('position-area: block-end');
+  }
+
+  function positionPopoverFallback(pop, trigger) {
+    if (!pop || !trigger || laiAnchorPositionSupported()) return;
+    const rect = trigger.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const pad = 10;
+    const width = popRect.width || 280;
+    const height = popRect.height || 260;
+    const preferTop = pop.dataset.laiPopover === 'compose';
+    let left = rect.right - width;
+    if (left < pad) left = Math.min(rect.left, vw - width - pad);
+    left = Math.max(pad, Math.min(left, vw - width - pad));
+    let top = preferTop ? rect.top - height - 8 : rect.bottom + 8;
+    if (preferTop && top < pad) top = Math.min(rect.bottom + 8, vh - height - pad);
+    if (!preferTop && top + height > vh - pad) top = Math.max(pad, rect.top - height - 8);
+    pop.style.position = 'fixed';
+    pop.style.inset = 'auto';
+    pop.style.margin = '0';
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  function openLaiPopover(pop, trigger) {
+    if (!pop) return;
+    if (laiPopoverSupported()) {
+      try {
+        if (!pop.matches(':popover-open')) pop.showPopover();
+      } catch (err) { /* ignore */ }
+    } else {
+      pop.classList.add('is-open');
+      if (trigger) trigger.setAttribute('aria-expanded', 'true');
+      positionPopoverFallback(pop, trigger);
+    }
+  }
+
+  function closeLaiPopover(pop, trigger) {
+    if (!pop) return;
+    if (laiPopoverSupported()) {
+      try {
+        if (pop.matches(':popover-open')) pop.hidePopover();
+      } catch (err) { /* ignore */ }
+    } else {
+      pop.classList.remove('is-open');
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function buildPrepareFixBtnHtml(ai) {
+    if (ai.status === 'downloading') {
+      return `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`;
+    }
+    if (ai.status === 'error') {
+      return '<button class="btn mini primary" type="button" data-lai="troubleshoot">Fix</button>';
+    }
+    if (!ai.ready) {
+      return '<button class="btn mini primary" type="button" data-lai="preload">Prepare offline model</button>';
+    }
+    return '<button class="btn mini ghost" type="button" data-lai="unload">Free memory</button>';
+  }
+
+  function buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar) {
+    const idPrefix = inSidebar ? 'laiSb' : 'laiPg';
+    const cardId = `${idPrefix}MoreCard`;
+    const btnId = `${idPrefix}MoreBtn`;
+    const selCheck = evaluateModelForDevice(mod);
+    const showNote = selCheck.level === 'blocked' || selCheck.level === 'warn';
+    const curEngineLabel = laiEngineLabel(laiState.preferDevice);
+
+    return `
+      <span class="lai-dot" data-state="${escHtml(dotState)}" title="${escHtml(dotLabel)}" role="status" aria-label="${escHtml(dotLabel)}"></span>
+      ${inSidebar
+        ? (ai.status === 'downloading'
+          ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
+          : (ai.status === 'error' ? '<button class="btn mini primary" type="button" data-lai="troubleshoot">Fix</button>' : ''))
+        : buildPrepareFixBtnHtml(ai)}
+      ${(!inSidebar || active) ? '<button class="btn mini ghost" type="button" data-lai="new-chat">New chat</button>' : ''}
+      <button id="${btnId}" class="btn mini ghost lai-more-btn" type="button" popovertarget="${cardId}" aria-expanded="false" aria-controls="${cardId}" aria-label="More options: troubleshoot, docs catalogue, privacy, model, engine">
+        ${icoSvg('sliders', '⋯')}
+        ${icoSvg('chevron', '⌄')}
+      </button>
+      <div id="${cardId}" popover="auto" class="lai-expand-card" data-lai-popover="header" aria-label="Local AI options and tools">
+        <ul class="lai-card-list">
+          <li class="lai-card-li">
+            <details class="lai-card-details" data-lai-details="model">
+              <summary class="lai-card-row lai-card-summary">
+                <span class="lai-card-row-ico">${icoSvg('layers', '')}</span>
+                <span class="lai-card-row-copy">
+                  <b>Model</b>
+                  <small>${escHtml(mod.label)} · ${escHtml(mod.size)}</small>
+                </span>
+                <span class="lai-card-chev">${icoSvg('chevron', '⌄')}</span>
+              </summary>
+              <div class="lai-card-sublist" role="radiogroup" aria-label="Select local AI model">
+                ${LAI_MODELS.map((item) => {
+                  const ev = evaluateModelForDevice(item);
+                  const selected = item.id === laiState.modelId;
+                  const tagCls = ev.level === 'blocked' ? 'is-bad' : (ev.level === 'warn' ? 'is-warn' : '');
+                  return `
+                    <button type="button" role="radio" aria-checked="${selected ? 'true' : 'false'}" class="lai-card-opt ${selected ? 'is-on' : ''}" data-lai-pick-opt="model" data-val="${escHtml(item.id)}">
+                      <span class="lai-card-opt-main">
+                        <b>${escHtml(item.label)}</b>
+                        <small>${escHtml(item.size)}${ev.level !== 'ok' ? ` · <span class="lai-card-tag ${tagCls}">${escHtml(ev.tag)}</span>` : ''}</small>
+                      </span>
+                      <span class="lai-card-check" aria-hidden="true">${selected ? icoSvg('check', '✓') : ''}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+              ${showNote ? `<div class="lai-device-note lai-card-note ${selCheck.level === 'blocked' ? 'is-bad' : 'is-warn'}" role="status">
+                <span>${escHtml(selCheck.reason)}</span>
+                <span class="lai-doc-bar-btns">
+                  <button type="button" class="btn mini primary" data-lai="use-safe-model">Switch to Qwen3 0.6B</button>
+                  ${selCheck.level === 'warn' && laiState.confirmedWarnModelId !== mod.id ? `<button type="button" class="btn mini" data-lai="confirm-warn-model">Download anyway</button>` : ''}
+                </span>
+              </div>` : ''}
+            </details>
+          </li>
+          <li class="lai-card-li">
+            <details class="lai-card-details" data-lai-details="engine">
+              <summary class="lai-card-row lai-card-summary">
+                <span class="lai-card-row-ico">${icoSvg('bolt', '')}</span>
+                <span class="lai-card-row-copy">
+                  <b>Engine</b>
+                  <small>${escHtml(curEngineLabel)}</small>
+                </span>
+                <span class="lai-card-chev">${icoSvg('chevron', '⌄')}</span>
+              </summary>
+              <div class="lai-card-sublist" role="radiogroup" aria-label="Execution engine">
+                ${ENGINE_OPTS.map((opt) => {
+                  const selected = opt.id === (laiState.preferDevice || '');
+                  return `
+                    <button type="button" role="radio" aria-checked="${selected ? 'true' : 'false'}" class="lai-card-opt ${selected ? 'is-on' : ''}" data-lai-pick-opt="engine" data-val="${escHtml(opt.id)}">
+                      <span class="lai-card-opt-main"><b>${escHtml(opt.label)}</b></span>
+                      <span class="lai-card-check" aria-hidden="true">${selected ? icoSvg('check', '✓') : ''}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+            </details>
+          </li>
+          <li class="lai-card-sep" role="separator"></li>
+          <li class="lai-card-li">
+            <button type="button" class="lai-card-row" data-lai="troubleshoot">
+              <span class="lai-card-row-ico">${icoSvg('settings', '')}</span>
+              <span class="lai-card-row-copy">
+                <b>Troubleshoot</b>
+                <small>Check engine health &amp; auto-fix</small>
+              </span>
+            </button>
+          </li>
+          <li class="lai-card-li">
+            <a class="lai-card-row" href="#/services" data-lai-close-pop="1">
+              <span class="lai-card-row-ico">${icoSvg('grid', '')}</span>
+              <span class="lai-card-row-copy">
+                <b>Docs Catalogue</b>
+                <small>Browse all document templates</small>
+              </span>
+            </a>
+          </li>
+          <li class="lai-card-li">
+            <a class="lai-card-row" href="#/terms" data-lai-close-pop="1">
+              <span class="lai-card-row-ico">${icoSvg('shield', '')}</span>
+              <span class="lai-card-row-copy">
+                <b>Privacy</b>
+                <small>100% on-device data policy</small>
+              </span>
+            </a>
+          </li>
+        </ul>
+      </div>`;
+  }
+
+  function buildComposeOptionsCardHtml(idPrefix) {
+    const cardId = `${idPrefix}OptsCard`;
+    const btnId = `${idPrefix}OptsBtn`;
+    const toneObj = TONE_OPTS.find((o) => o.id === laiState.tone) || TONE_OPTS[0];
+    return `
+      <div class="lai-chev-wrap">
+        <button id="${btnId}" class="lai-chev-btn" type="button" popovertarget="${cardId}" aria-expanded="false" aria-controls="${cardId}" title="Model settings and tone">
+          <span class="lai-chev-text">${escHtml(toneObj.label)}</span>
+          ${icoSvg('chevron', '⌄')}
+        </button>
+        <div id="${cardId}" popover="auto" class="lai-chev-card" data-lai-popover="compose" aria-label="Model settings and tone">
+          <div class="lai-chev-head">Model settings &amp; tone</div>
+          <div class="lai-chev-sec">
+            <span class="lai-chev-label">Tone</span>
+            <div class="lai-chev-pills" role="group" aria-label="Response tone">
+              ${TONE_OPTS.map((o) => `<button type="button" class="lai-chev-pill ${o.id === laiState.tone ? 'is-on' : ''}" aria-pressed="${o.id === laiState.tone ? 'true' : 'false'}" data-lai-pick-opt="tone" data-val="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="lai-chev-sec">
+            <span class="lai-chev-label">Length</span>
+            <div class="lai-chev-pills" role="group" aria-label="Response length">
+              ${LENGTH_OPTS.map((o) => `<button type="button" class="lai-chev-pill ${o.id === laiState.length ? 'is-on' : ''}" aria-pressed="${o.id === laiState.length ? 'true' : 'false'}" data-lai-pick-opt="length" data-val="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="lai-chev-sec">
+            <span class="lai-chev-label">Style</span>
+            <div class="lai-chev-pills" role="group" aria-label="Creativity">
+              ${TEMP_OPTS.map((o) => `<button type="button" class="lai-chev-pill ${o.id === laiState.creativity ? 'is-on' : ''}" aria-pressed="${o.id === laiState.creativity ? 'true' : 'false'}" data-lai-pick-opt="creativity" data-val="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   function buildOptionControlsHtml(compact) {
     const m = laiModeDef(laiState.mode);
     const selMod = laiModelDef(laiState.modelId);
@@ -1865,44 +2089,6 @@
             <button type="button" role="tab" aria-selected="${item.id === m.id ? 'true' : 'false'}" class="lai-mode-chip ${item.id === m.id ? 'is-on' : ''}" data-lai-mode="${item.id}">
               ${escHtml(item.label)}
             </button>`).join('')}
-        </div>
-        <div class="lai-opts-row" aria-label="Model and generation options">
-          <label class="lai-opt lai-opt-model">
-            <span>Model</span>
-            <select id="laiModelSel" data-lai-opt="model" aria-label="Select local AI model">
-              ${LAI_MODELS.map((mod) => {
-                const ev = evaluateModelForDevice(mod);
-                const suffix = ev.level === 'blocked' ? ` · ${ev.tag}` : (ev.level === 'warn' ? ` · ${ev.tag}` : '');
-                return `<option value="${escHtml(mod.id)}" ${mod.id === laiState.modelId ? 'selected' : ''}>${escHtml(mod.label)} · ${escHtml(mod.size)}${escHtml(suffix)}</option>`;
-              }).join('')}
-            </select>
-          </label>
-          <label class="lai-opt">
-            <span>Length</span>
-            <select data-lai-opt="length" aria-label="Response length">
-              ${LENGTH_OPTS.map((o) => `<option value="${o.id}" ${o.id === laiState.length ? 'selected' : ''}>${o.label}</option>`).join('')}
-            </select>
-          </label>
-          <label class="lai-opt">
-            <span>Tone</span>
-            <select data-lai-opt="tone" aria-label="Response tone">
-              ${TONE_OPTS.map((o) => `<option value="${o.id}" ${o.id === laiState.tone ? 'selected' : ''}>${o.label}</option>`).join('')}
-            </select>
-          </label>
-          <label class="lai-opt">
-            <span>Style</span>
-            <select data-lai-opt="creativity" aria-label="Creativity">
-              ${TEMP_OPTS.map((o) => `<option value="${o.id}" ${o.id === laiState.creativity ? 'selected' : ''}>${o.label}</option>`).join('')}
-            </select>
-          </label>
-          <label class="lai-opt">
-            <span>Engine</span>
-            <select data-lai-opt="engine" aria-label="Execution engine">
-              <option value="" ${laiState.preferDevice === '' ? 'selected' : ''}>Auto (WebLLM / WASM)</option>
-              <option value="webgpu" ${laiState.preferDevice === 'webgpu' ? 'selected' : ''}>WebGPU (WebLLM)</option>
-              <option value="wasm" ${laiState.preferDevice === 'wasm' ? 'selected' : ''}>CPU (WASM)</option>
-            </select>
-          </label>
         </div>
         ${showNote ? `<div class="lai-device-note ${selCheck.level === 'blocked' ? 'is-bad' : 'is-warn'}" role="status">
           <span><b>Device check (${escHtml(deviceSummaryText())}):</b> ${escHtml(selCheck.reason)}</span>
@@ -4724,6 +4910,14 @@
   function renderLocalAiPage(page) {
     const target = $('#laiBody', page) || page;
     const toolbarActions = $('#laiToolbarActions', page);
+    const prevHeaderPop = page.querySelector('[data-lai-popover="header"]');
+    const prevComposePop = page.querySelector('[data-lai-popover="compose"]');
+    const wasHeaderOpen = prevHeaderPop ? (laiPopoverSupported() ? prevHeaderPop.matches(':popover-open') : prevHeaderPop.classList.contains('is-open')) : false;
+    const wasComposeOpen = prevComposePop ? (laiPopoverSupported() ? prevComposePop.matches(':popover-open') : prevComposePop.classList.contains('is-open')) : false;
+    const openDetailsKeys = wasHeaderOpen
+      ? Array.from(prevHeaderPop.querySelectorAll('details[open][data-lai-details]')).map((d) => d.dataset.laiDetails)
+      : [];
+
     const ai = getState();
     const m = laiModeDef(laiState.mode);
     const mod = laiModelDef(laiState.modelId);
@@ -4744,30 +4938,14 @@
           : `Not loaded: ${mod.label}`;
 
     const inSidebar = page.classList.contains('qd-ai-sidebar');
+    const idPrefix = inSidebar ? 'laiSb' : 'laiPg';
     if (inSidebar) {
       const subEl = $('#qdAiModelLabel', page);
       if (subEl) subEl.textContent = dotLabel;
     }
 
     if (toolbarActions) {
-      toolbarActions.innerHTML = inSidebar
-        ? `
-          <span class="lai-dot" data-state="${escHtml(dotState)}" title="${escHtml(dotLabel)}" role="status" aria-label="${escHtml(dotLabel)}"></span>
-          ${ai.status === 'downloading'
-            ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
-            : ''}
-          ${active ? '<button class="btn mini ghost" type="button" data-lai="new-chat">New chat</button>' : ''}`
-        : `
-          <span class="lai-dot" data-state="${escHtml(dotState)}" title="${escHtml(dotLabel)}" role="status" aria-label="${escHtml(dotLabel)}"></span>
-          ${ai.status === 'downloading'
-            ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
-            : (!ai.ready ? '<button class="btn mini primary" type="button" data-lai="preload">Prepare offline model</button>' : '')}
-          ${ai.ready ? '<button class="btn mini ghost" type="button" data-lai="unload">Free memory</button>' : ''}
-          <button class="btn mini" type="button" data-lai="toggle-device">${laiState.preferDevice === 'wasm' ? 'Use WebGPU' : 'Use CPU (WASM)'}</button>
-          <button class="btn mini ghost" type="button" data-lai="troubleshoot">Troubleshoot</button>
-          ${active ? '<button class="btn mini ghost" type="button" data-lai="new-chat">New chat</button>' : ''}
-          <a class="btn mini ghost" href="#/services">Docs Catalogue</a>
-          <a class="btn mini ghost" href="#/terms">Privacy</a>`;
+      toolbarActions.innerHTML = buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar);
     }
 
     const progressHtml = ai.status === 'downloading'
@@ -4792,13 +4970,18 @@
         <div class="lai-compose-row">
           <textarea id="laiPrompt" class="lai-chat-input" rows="${active ? 2 : 3}" placeholder="${escHtml(m.placeholder)}">${escHtml(laiState.prompt)}</textarea>
           <div class="lai-compose-btns">
-            <button class="btn mini ghost" type="button" data-lai="attach" title="Attach a PDF, CSV, XLSX, text file or image (read on this device)">+ Attach</button>
-            ${!needsCtxBox ? '<button class="btn mini ghost" type="button" data-lai="show-ctx" title="Paste source text or notes">+ Context</button>' : ''}
-            ${laiWebPillHtml()}
-            ${!active ? '<button class="btn mini ghost" type="button" data-lai="sample">Example</button>' : ''}
-            ${laiState.running
-              ? '<button class="btn mini" type="button" data-lai="stop">Stop</button>'
-              : '<button class="btn primary" type="button" data-lai="run">Send</button>'}
+            <div class="lai-compose-left">
+              <button class="btn mini ghost lai-min-btn" type="button" data-lai="attach" title="Attach a PDF, CSV, XLSX, text file or image (read on this device)">+ Attach</button>
+              ${!needsCtxBox ? '<button class="btn mini ghost lai-min-btn" type="button" data-lai="show-ctx" title="Paste source text or notes">+ Context</button>' : ''}
+              ${laiWebPillHtml()}
+              ${!active ? '<button class="btn mini ghost lai-min-btn" type="button" data-lai="sample">Example</button>' : ''}
+            </div>
+            <div class="lai-compose-right">
+              ${buildComposeOptionsCardHtml(idPrefix)}
+              ${laiState.running
+                ? '<button class="btn mini" type="button" data-lai="stop">Stop</button>'
+                : '<button class="btn primary lai-send-btn" type="button" data-lai="run">Send</button>'}
+            </div>
           </div>
         </div>
         <div class="lai-compose-foot">
@@ -4834,22 +5017,36 @@
             </div>
           </div>
         </div>`;
-      return;
+    } else {
+      target.innerHTML = `
+        <div class="lai-chat-shell is-active">
+          ${progressHtml}
+          ${buildOptionControlsHtml(true)}
+          ${docBar}
+          <div class="lai-thread" id="laiThread" aria-live="polite">
+            ${laiState.messages.map((msg, idx) => renderMessageBubbleHtml(msg, idx, mod)).join('')}
+          </div>
+          ${bannersHtml}
+          ${composeHtml}
+        </div>`;
+      setupChatSignPads(page);
+      scrollChatToBottom(page);
     }
 
-    target.innerHTML = `
-      <div class="lai-chat-shell is-active">
-        ${progressHtml}
-        ${buildOptionControlsHtml(true)}
-        ${docBar}
-        <div class="lai-thread" id="laiThread" aria-live="polite">
-          ${laiState.messages.map((msg, idx) => renderMessageBubbleHtml(msg, idx, mod)).join('')}
-        </div>
-        ${bannersHtml}
-        ${composeHtml}
-      </div>`;
-    setupChatSignPads(page);
-    scrollChatToBottom(page);
+    if (wasHeaderOpen) {
+      const nextPop = page.querySelector('[data-lai-popover="header"]');
+      const nextBtn = nextPop ? page.querySelector(`[aria-controls="${nextPop.id}"]`) : null;
+      openDetailsKeys.forEach((key) => {
+        const det = nextPop && nextPop.querySelector(`details[data-lai-details="${key}"]`);
+        if (det) det.open = true;
+      });
+      openLaiPopover(nextPop, nextBtn);
+    }
+    if (wasComposeOpen) {
+      const nextPop = page.querySelector('[data-lai-popover="compose"]');
+      const nextBtn = nextPop ? page.querySelector(`[aria-controls="${nextPop.id}"]`) : null;
+      openLaiPopover(nextPop, nextBtn);
+    }
   }
 
   /* ---------------- Chat persistence boundary (guest ephemeral vs logged-in store) ---------------- */
@@ -5339,17 +5536,9 @@
       else if (e.target.matches('[data-lai-edit-ctx]')) laiState.editContextDraft = e.target.value;
     });
 
-    page.addEventListener('change', (e) => {
-      if (e.target && e.target.id === 'laiAttachInput') {
-        const files = e.target.files;
-        try { e.target.value = ''; } catch (err) { /* ignore */ }
-        if (files && files.length) handleAttachFiles(page, files);
-        return;
-      }
-      const opt = e.target.dataset && e.target.dataset.laiOpt;
-      if (!opt) return;
+    function applyLaiOption(opt, val) {
       if (opt === 'model') {
-        laiState.modelId = e.target.value || LAI_DEFAULT_MODEL;
+        laiState.modelId = val || LAI_DEFAULT_MODEL;
         state.modelId = laiState.modelId;
         saveLaiPrefs();
         unloadModel();
@@ -5367,21 +5556,61 @@
         });
         renderLocalAiPage(page);
       } else if (opt === 'length') {
-        laiState.length = e.target.value;
+        laiState.length = val;
         saveLaiPrefs();
       } else if (opt === 'tone') {
-        laiState.tone = e.target.value;
+        laiState.tone = val;
         saveLaiPrefs();
       } else if (opt === 'creativity') {
-        laiState.creativity = e.target.value;
+        laiState.creativity = val;
         saveLaiPrefs();
       } else if (opt === 'engine') {
-        laiState.preferDevice = e.target.value || '';
+        laiState.preferDevice = val || '';
         saveLaiPrefs();
         unloadModel();
         renderLocalAiPage(page);
       }
+    }
+
+    page.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'laiAttachInput') {
+        const files = e.target.files;
+        try { e.target.value = ''; } catch (err) { /* ignore */ }
+        if (files && files.length) handleAttachFiles(page, files);
+        return;
+      }
+      const opt = e.target.dataset && e.target.dataset.laiOpt;
+      if (opt) applyLaiOption(opt, e.target.value);
     });
+
+    page.addEventListener('toggle', (e) => {
+      const pop = e.target;
+      if (!pop || !pop.dataset || !pop.dataset.laiPopover) return;
+      const isOpen = e.newState === 'open' || (laiPopoverSupported() && pop.matches(':popover-open'));
+      const trigger = page.querySelector(`[aria-controls="${pop.id}"]`);
+      if (trigger) trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      if (isOpen && trigger) positionPopoverFallback(pop, trigger);
+    }, true);
+
+    if (!laiPopoverSupported()) {
+      document.addEventListener('click', (ev) => {
+        if (!document.contains(page)) return;
+        page.querySelectorAll('[data-lai-popover].is-open').forEach((pop) => {
+          const trigger = page.querySelector(`[aria-controls="${pop.id}"]`);
+          if (!pop.contains(ev.target) && (!trigger || !trigger.contains(ev.target))) {
+            closeLaiPopover(pop, trigger);
+          }
+        });
+      });
+      page.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Escape') return;
+        page.querySelectorAll('[data-lai-popover].is-open').forEach((pop) => {
+          const trigger = page.querySelector(`[aria-controls="${pop.id}"]`);
+          closeLaiPopover(pop, trigger);
+          if (trigger) trigger.focus();
+        });
+      });
+    }
 
     page.addEventListener('keydown', (e) => {
       if (e.target.matches('[data-lai-edit-input], [data-lai-edit-ctx]')) {
@@ -5438,6 +5667,47 @@
     }
 
     page.addEventListener('click', (e) => {
+      if (!laiPopoverSupported()) {
+        const popTrigger = e.target.closest('[popovertarget]');
+        if (popTrigger) {
+          const pop = page.querySelector(`#${CSS.escape(popTrigger.getAttribute('popovertarget'))}`);
+          if (pop) {
+            if (pop.classList.contains('is-open')) closeLaiPopover(pop, popTrigger);
+            else openLaiPopover(pop, popTrigger);
+          }
+          return;
+        }
+      }
+
+      const closePopLink = e.target.closest('[data-lai-close-pop]');
+      if (closePopLink) {
+        const pop = closePopLink.closest('[data-lai-popover]');
+        if (pop) closeLaiPopover(pop, page.querySelector(`[aria-controls="${pop.id}"]`));
+      }
+
+      const pickBtn = e.target.closest('[data-lai-pick-opt]');
+      if (pickBtn) {
+        const opt = pickBtn.dataset.laiPickOpt;
+        const val = pickBtn.dataset.val ?? '';
+        applyLaiOption(opt, val);
+        if (opt === 'tone' || opt === 'length' || opt === 'creativity') {
+          const pop = pickBtn.closest('[data-lai-popover="compose"]');
+          if (pop) {
+            pop.querySelectorAll(`[data-lai-pick-opt="${opt}"]`).forEach((btn) => {
+              const on = (btn.dataset.val ?? '') === val;
+              btn.classList.toggle('is-on', on);
+              btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+          }
+          if (opt === 'tone') {
+            const toneObj = TONE_OPTS.find((o) => o.id === val) || TONE_OPTS[0];
+            const labelEl = page.querySelector('.lai-chev-text');
+            if (labelEl) labelEl.textContent = toneObj.label;
+          }
+        }
+        return;
+      }
+
       const docActBtn = e.target.closest('[data-lai-doc-act]');
       if (docActBtn) {
         const dAct = docActBtn.dataset.laiDocAct;
@@ -5974,6 +6244,8 @@
         if (typeof toast === 'function') toast(laiState.preferDevice === 'wasm' ? 'Switched Local AI to CPU (WASM) mode.' : 'Switched Local AI to automatic WebGPU mode.');
         renderLocalAiPage(page);
       } else if (act === 'troubleshoot') {
+        const pop = actBtn.closest('[data-lai-popover]');
+        if (pop) closeLaiPopover(pop, page.querySelector(`[aria-controls="${pop.id}"]`));
         runManualTroubleshoot(page);
       }
     });

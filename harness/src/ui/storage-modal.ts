@@ -113,18 +113,24 @@ export function mountGuestBadge(isLoggedIn: () => boolean, onAuthChange: (fn: ()
   if (typeof document === 'undefined') return;
   const mount = (): boolean => {
     if (document.getElementById('qtGuestBadge')) return true;
-    const host = getTopbarBadgeHost();
-    if (!host) return false;
+    const chip = document.getElementById('userChipBtn');
+    const copy = chip ? chip.querySelector('.user-copy') : null;
+    if (!chip || !copy) return false;
     const badge = document.createElement('span');
     badge.id = 'qtGuestBadge';
-    badge.className = 'qt-guest-badge';
-    badge.title = 'Guest mode: chats and settings are kept only in this tab. Sign in to save them. Models stay cached on this device either way.';
-    badge.innerHTML = 'Guest mode<span class="qt-guest-long"> — <a href="#/login">sign in to save chats &amp; settings</a></span>';
-    host.appendChild(badge);
+    badge.className = 'qt-guest-pill-copy';
+    badge.innerHTML = '<b>Guest mode</b><small>Sign in to save chats &amp; settings</small>';
+    copy.appendChild(badge);
     const paint = (): void => {
       const logged = isLoggedIn();
+      chip.classList.toggle('is-guest', !logged);
       badge.hidden = logged;
       badge.style.display = logged ? 'none' : '';
+      if (!logged) {
+        chip.title = 'Guest mode: chats and settings are kept only in this tab. Sign in to save them. Models stay cached on this device either way.';
+      } else {
+        chip.removeAttribute('title');
+      }
     };
     paint();
     onAuthChange(paint);
