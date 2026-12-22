@@ -50,7 +50,9 @@
 
   function loadScript(src) {
     if (!src) return Promise.resolve();
-    if (document.querySelector('script[data-qd-ads]')) return Promise.resolve();
+    if (document.querySelector('script[data-qd-ads], script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) {
+      return Promise.resolve();
+    }
     if (loading) return loading;
     loading = new Promise((resolve) => {
       const tag = document.createElement('script');
