@@ -1961,10 +1961,14 @@ body[data-view="doc"] .layout{flex:1 1 auto;height:auto;min-height:0;grid-templa
   body[data-view="doc"] .layout{grid-template-columns:minmax(0,1fr)}
 }
 
-/* the landing page stands alone: the sidebar belongs to the workspace */
-body[data-view="home"] .rail{display:none}
-body[data-view="home"] .shell{grid-template-columns:minmax(0,1fr)}
-body[data-view="home"] .rail-toggle{display:none}
+/* the landing page and public feature pages stand alone: the workspace sidebar belongs to the app */
+body[data-view="home"] .rail,
+body[data-view="tools"] .rail{display:none !important}
+body[data-view="home"] .shell,
+body[data-view="tools"] .shell{grid-template-columns:minmax(0,1fr)}
+body[data-view="home"] .rail-toggle,
+body[data-view="tools"] .rail-toggle{display:none !important}
+body[data-view="tools"] .topbar{display:none !important}
 
 /* ============================================================
    Rail: viewport-height sidebar, internal scrolling, workspace tools
@@ -4418,12 +4422,13 @@ body.docs-sidebar-open .docs-sidebar{
 body.docs-sidebar-open .rd-panel{transform:translateX(0)}
 
 .rd-head{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:13px 16px 11px;border-bottom:1px solid var(--ax-line);background:var(--ax-surface);
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:6px;
+  padding:12px 14px 10px;border-bottom:1px solid var(--ax-line);background:var(--ax-surface);min-width:0;
 }
-.rd-title{display:flex;align-items:center;gap:7px;min-width:0}
-.rd-title h2{margin:0;font-size:14px;font-weight:670;letter-spacing:-.015em;color:var(--ax-ink)}
-.rd-head-actions{display:flex;align-items:center;gap:4px}
+.rd-title{display:flex;align-items:center;gap:7px;flex:1 1 auto;min-width:0;overflow:hidden}
+.rd-title h2{margin:0;font-size:14px;font-weight:670;letter-spacing:-.015em;color:var(--ax-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rd-head > .btn,.rd-head > .icon-btn{flex:0 0 auto;white-space:nowrap}
+.rd-head-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto;white-space:nowrap}
 
 .rd-search-wrap{padding:9px 12px 6px;background:transparent}
 .rd-search{
@@ -4519,12 +4524,13 @@ body.docs-sidebar-open .rd-panel{transform:translateX(0)}
 
 @media (max-width:1024px){
   .docs-sidebar{
-    position:fixed;inset:var(--topbar-h) 0 0 auto;width:min(344px,94vw);height:calc(100dvh - var(--topbar-h));z-index:98;
-    padding:0 12px 12px 8px;
+    position:fixed;inset:var(--topbar-h) 0 0 auto;width:90vw;max-width:90vw;height:calc(100dvh - var(--topbar-h));z-index:98;
+    padding:0 10px 10px 8px;
     background:transparent;border:0;box-shadow:none;
     transform:translateX(102%);opacity:1;
     transition:transform .32s var(--ax-ease);
   }
+  body[data-view="home"] .docs-sidebar{inset:0 0 0 auto;height:100dvh;padding:10px 10px 10px 8px}
   body.docs-sidebar-open .docs-sidebar{transform:none}
   .rd-panel{width:100%;height:100%;margin:0;transform:none;box-shadow:var(--ax-shadow-lg)}
 }
@@ -6621,31 +6627,31 @@ body[data-view="home"] .shell-main > #app {
 
 /* Viewport-locked workspace shell: outer page stays 100dvh, only content area and sidebars scroll internally */
 @media (min-width: 901px) {
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) {
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .shell,
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .shell-main {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .shell,
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .shell-main {
     height: 100vh;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .workspace-body {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .workspace-body {
     flex: 1 1 0;
     min-height: 0;
     height: calc(100vh - var(--topbar-h, 60px));
     height: calc(100dvh - var(--topbar-h, 60px));
     overflow: hidden;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .workspace-content {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .workspace-content {
     height: 100%;
     min-height: 0;
     overflow: hidden;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .workspace-content > #app {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) .workspace-content > #app {
     flex: 1 1 0;
     height: 100%;
     min-height: 0;
@@ -6653,7 +6659,7 @@ body[data-view="home"] .shell-main > #app {
     display: flex;
     flex-direction: column;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) #app > .page {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) #app > .page {
     flex: 1 1 0;
     height: 100%;
     min-height: 0;
@@ -6661,7 +6667,7 @@ body[data-view="home"] .shell-main > #app {
     display: flex;
     flex-direction: column;
   }
-  :where(body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"])) #app > .page > .page-surface {
+  :where(body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"])) #app > .page > .page-surface {
     flex: 1 1 0;
     height: 100%;
     min-height: 0;
@@ -6669,20 +6675,20 @@ body[data-view="home"] .shell-main > #app {
     overflow-x: hidden;
     scrollbar-width: none;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) #app > .page > .page-body {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) #app > .page > .page-body {
     flex: 1 1 0;
     height: 100%;
     min-height: 0;
     overflow: hidden;
   }
-  :where(body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"])) #app > .page > .page-body > .page-surface {
+  :where(body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"])) #app > .page > .page-body > .page-surface {
     height: 100%;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: none;
   }
-  body:not([data-view="home"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) #app > .page > .page-body > .content-ad-rail {
+  body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not([data-view="share"]):not([data-view="join"]) #app > .page > .page-body > .content-ad-rail {
     position: static;
     height: 100%;
     min-height: 0;

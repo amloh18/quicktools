@@ -709,6 +709,17 @@
       return true;
     }
     const modelChanged = state.modelId !== targetModel;
+    if (modelChanged) {
+      state.ready = false;
+      state.offlineReady = false;
+      state.cacheHit = false;
+      state.loadState = 'CHECKING_CACHE';
+      state.progress = 0;
+      state.loadedMB = 0;
+      state.cacheLoadedMB = 0;
+      state.totalMB = 0;
+      state.actualBytesDownloaded = 0;
+    }
     state.modelId = targetModel;
     const w = ensureWorker();
     if (!w) return false;
@@ -717,17 +728,20 @@
 
     const beginLoad = (isCached) => {
       if (state.ready && state.modelId === targetModel) return;
+      state.progress = 0;
+      state.loadedMB = 0;
+      state.cacheLoadedMB = 0;
       if (isCached) {
         state.cacheHit = true;
         state.loadState = 'LOADING_FROM_CACHE';
         hideProgress();
         setStatus('thinking', targetEngine === 'webllm' ? 'Loading cached WebLLM model…' : 'Loading cached model…');
         if (ui.state && !state.running) ui.state.textContent = 'Loading cached local AI into memory…';
-      } else if (state.status !== 'downloading') {
+      } else {
         state.cacheHit = false;
         state.loadState = 'DOWNLOADING';
         setStatus('downloading', 'Downloading local AI to browser cache…');
-        showProgress(state.progress, state.stage);
+        showProgress(0, 'Downloading local AI to browser cache…', 0, 0);
         if (ui.state && !state.running) ui.state.textContent = 'Downloading local AI to browser cache…';
       }
       if (first || (opts && opts.force)) {
@@ -755,11 +769,16 @@
 
   function cancelDownload() {
     state.loadAsked = false;
+    state.ready = false;
+    state.cacheHit = false;
+    state.loadState = 'READY';
     state.running = false;
     state.done = true;
     state.progress = 0;
     state.loadedMB = 0;
+    state.cacheLoadedMB = 0;
     state.totalMB = 0;
+    state.actualBytesDownloaded = 0;
     if (ticker) { clearInterval(ticker); ticker = 0; }
     try { if (worker) worker.postMessage({ type: 'cancel_download' }); } catch (err) { /* ignore */ }
     try {
@@ -998,23 +1017,26 @@
       }
       if (msg.device) state.device = msg.device;
     } else if (msg.type === 'progress') {
-      const fromCache = Boolean(
-        msg.isCachedRead
-        || state.cacheHit
-        || state.loadState === 'LOADING_FROM_CACHE'
-        || state.loadState === 'CACHE_HIT'
-        || state.loadState === 'INITIALIZING_GPU'
-        || (msg.loadState && msg.loadState !== 'DOWNLOADING')
+      const explicitDownloading = msg.loadState === 'DOWNLOADING' || msg.isCachedRead === false;
+      const explicitCached = msg.isCachedRead === true
+        || msg.loadState === 'LOADING_FROM_CACHE'
+        || msg.loadState === 'CACHE_HIT'
+        || msg.loadState === 'INITIALIZING_GPU'
+        || msg.loadState === 'VERIFYING';
+      const fromCache = !explicitDownloading && Boolean(
+        explicitCached
+        || (state.cacheHit && state.loadState !== 'DOWNLOADING')
       );
       if (fromCache) {
         state.cacheHit = true;
-        state.loadState = msg.loadState && msg.loadState !== 'DOWNLOADING' ? msg.loadState : 'LOADING_FROM_CACHE';
+        state.loadState = (msg.loadState && msg.loadState !== 'DOWNLOADING') ? msg.loadState : 'LOADING_FROM_CACHE';
         state.cacheLoadedMB = Number(msg.loadedMB) || 0;
         if (msg.totalMB != null) state.totalMB = Number(msg.totalMB) || state.totalMB;
         state.progress = Math.max(0, Math.min(100, Number(msg.percent) || 0));
         setStatus('thinking', state.loadState === 'INITIALIZING_GPU' ? 'Initializing GPU…' : 'Loading cached model…');
         syncFloatProgress();
       } else {
+        state.cacheHit = false;
         state.loadState = 'DOWNLOADING';
         if (msg.networkBytes) state.actualBytesDownloaded = Math.max(state.actualBytesDownloaded || 0, Number(msg.networkBytes) || 0);
         setStatus('downloading', 'Downloading local AI files…');
@@ -1132,7 +1154,9 @@
         if (typeof h.scheduler.offload === 'function') h.scheduler.offload('chat', 'user');
       }
     } catch (err) { /* ignore */ }
-    state.running = false; state.done = true; state.ready = false; state.loadAsked = false; state.progress = 0;
+    state.running = false; state.done = true; state.ready = false; state.loadAsked = false;
+    state.cacheHit = false; state.loadState = 'READY'; state.progress = 0;
+    state.loadedMB = 0; state.cacheLoadedMB = 0; state.totalMB = 0; state.actualBytesDownloaded = 0;
     state.device = ''; state.lastError = ''; state.errorCode = '';
     if (ticker) { clearInterval(ticker); ticker = 0; }
     hideProgress();
@@ -1157,7 +1181,13 @@
     state.done = true;
     state.ready = false;
     state.loadAsked = false;
+    state.cacheHit = false;
+    state.loadState = 'READY';
     state.progress = 0;
+    state.loadedMB = 0;
+    state.cacheLoadedMB = 0;
+    state.totalMB = 0;
+    state.actualBytesDownloaded = 0;
     state.device = '';
     state.lastError = '';
     state.errorCode = '';
@@ -2086,13 +2116,54 @@
   window.addEventListener('qd:ai-model-selected', (ev) => {
     const id = ev && ev.detail && ev.detail.modelId;
     if (id && laiModelDef(id)) {
+      const changed = laiState.modelId !== id;
       laiState.modelId = id;
       state.modelId = id;
+      if (changed) {
+        state.ready = false;
+        state.cacheHit = false;
+        state.modelMissing = false;
+        state.progress = 0;
+        state.loadedMB = 0;
+        state.cacheLoadedMB = 0;
+      }
       saveLaiPrefs();
       void checkOfflineReady(id);
       const host = activeChatHost();
       if (host && !laiState.running) renderLocalAiPage(host);
     }
+  });
+
+  window.addEventListener('qd:ai-model-deleted', (ev) => {
+    const id = ev && ev.detail && ev.detail.modelId;
+    if (!id) return;
+    if (state.modelId === id || laiState.modelId === id) {
+      state.ready = false;
+      state.offlineReady = false;
+      state.cacheHit = false;
+      state.cacheVerified = false;
+      state.loadAsked = false;
+      state.progress = 0;
+      state.loadedMB = 0;
+      state.cacheLoadedMB = 0;
+      state.totalMB = 0;
+      state.status = 'idle';
+      state.loadState = 'READY';
+    }
+    void (async () => {
+      const h = window.QuikHarness;
+      const picked = (h && h.scheduler && typeof h.scheduler.pickAutoLoadModel === 'function')
+        ? await h.scheduler.pickAutoLoadModel().catch(() => null)
+        : null;
+      const nextId = picked && picked.modelId ? picked.modelId : LAI_DEFAULT_MODEL;
+      laiState.modelId = nextId;
+      state.modelId = nextId;
+      saveLaiPrefs();
+      await checkOfflineReady(nextId);
+      syncFloatProgress();
+      const host = activeChatHost();
+      if (host && !laiState.running) renderLocalAiPage(host);
+    })();
   });
 
   function clearWatchdog() {
@@ -2296,6 +2367,8 @@
       startedAt: now,
       lastActivityAt: now,
       lastProgress: state.progress || 0,
+      lastLoadedMB: Math.max(state.loadedMB || 0, state.cacheLoadedMB || 0),
+      lastLoadState: state.loadState || '',
       gotToken: false,
       wasCachedOrReady: !!(opts && opts.wasCachedOrReady),
     };
@@ -2303,19 +2376,29 @@
       if (!laiState.running || !laiWatchRun) { clearWatchdog(); return; }
       const t = Date.now();
       const curState = getState();
-      if (curState.status === 'downloading' && curState.progress > laiWatchRun.lastProgress) {
+      const curMB = Math.max(curState.loadedMB || 0, curState.cacheLoadedMB || 0);
+      const isLoadingPhase = curState.status === 'downloading'
+        || curState.loadState === 'DOWNLOADING'
+        || curState.loadState === 'LOADING_FROM_CACHE'
+        || curState.loadState === 'INITIALIZING_GPU'
+        || curState.loadState === 'VERIFYING';
+      if (curState.progress > laiWatchRun.lastProgress || curMB > laiWatchRun.lastLoadedMB || curState.loadState !== laiWatchRun.lastLoadState) {
         laiWatchRun.lastProgress = curState.progress;
+        laiWatchRun.lastLoadedMB = curMB;
+        laiWatchRun.lastLoadState = curState.loadState;
         laiWatchRun.lastActivityAt = t;
       }
       const idleMs = t - laiWatchRun.lastActivityAt;
       const isWasm = laiState.preferDevice === 'wasm' || String(curState.device || '').startsWith('wasm');
       const readyFirstTokenLimit = isWasm ? 45000 : 22000;
       if (!laiWatchRun.gotToken) {
-        if (curState.status === 'downloading' && idleMs > 40000) {
+        if ((curState.status === 'downloading' || curState.loadState === 'DOWNLOADING') && idleMs > 60000) {
           handleAutoTroubleshoot(page, 'download-stalled');
         } else if (curState.ready && idleMs > readyFirstTokenLimit) {
           handleAutoTroubleshoot(page, 'first-token-timeout');
-        } else if (curState.status === 'thinking' && idleMs > 50000) {
+        } else if (!curState.ready && !isLoadingPhase && curState.status === 'thinking' && idleMs > 65000) {
+          handleAutoTroubleshoot(page, 'init-timeout');
+        } else if (!curState.ready && isLoadingPhase && idleMs > 120000) {
           handleAutoTroubleshoot(page, 'init-timeout');
         }
       } else if (idleMs > 30000) {
@@ -4012,8 +4095,10 @@
       dsOpenSidebar('details');
       dsSetMascot('waiting_for_user');
       const missingReq = (bp.fields || []).filter((f) => f.required && (bp.values?.[f.key] == null || String(bp.values[f.key]).trim() === ''));
+      const missingList = missingReq.slice(0, 4).map((f) => f.label.toLowerCase());
+      const missingExtra = missingReq.length > 4 ? ', and any additional details' : '';
       const askHint = missingReq.length
-        ? `Fill in ${missingReq.slice(0, 3).map((f) => f.label.toLowerCase()).join(', ')}${missingReq.length > 3 ? ', etc.' : ''} in the sidebar or reply in chat.`
+        ? `To complete it, please share the ${missingList.join(', ')}${missingExtra} (reply in chat or fill the Details panel).`
         : 'Review the draft in the sidebar or ask me to adjust the tone, length, or details.';
       dsPostAssistant(`Prepared ${dsRecordTitle()} with tailored fields in the Details panel. ${askHint}`, {
         widget: {
@@ -4613,7 +4698,8 @@
       const sections = (bp && bp.sections) || [];
       const bodySec = sections.find((s) => s.id === 'body');
       const syncedBody = bodySec ? bodySec.bodyTemplate : sections.map((s) => s.bodyTemplate || '').join('\n\n');
-      const shownBody = (doc.body && String(doc.body).trim()) ? doc.body : syncedBody;
+      const rawShownBody = (doc.body && String(doc.body).trim()) ? doc.body : syncedBody;
+      const shownBody = String(rawShownBody || '').replace(/\{\{[a-zA-Z0-9_.-]+\}\}/g, '').trim();
       const td = b ? b.findType(doc.type) : {};
       const subjectVal = (bp && bp.values && bp.values.subject != null ? bp.values.subject : '') || doc.subject || td.subject || bp?.title || '';
       const hasSubjectBp = bp && Array.isArray(bp.fields) && bp.fields.some((f) => f.key === 'subject');
@@ -4707,7 +4793,7 @@
       <div class="rd-panel ds-panel" data-ds-panel="${escHtml(panel)}">
         <div class="rd-head ds-head">
           <div class="rd-title">
-            <h2>${escHtml(titleText)}</h2>
+            <h2 title="${escHtml(titleText)}">${escHtml(titleText)}</h2>
           </div>
           <button type="button" class="btn mini primary" data-ds-act="goto-preview" title="Open Save &amp; Preview modal">Preview</button>
           <button type="button" class="btn mini ghost ds-undo-btn" data-ds-act="undo" ${sess.undo && sess.undo.canUndo() ? '' : 'disabled'} title="Undo the last change (10 steps)">Undo</button>
@@ -5473,7 +5559,7 @@
     { re: /\b(open|launch|show)\s*(the\s+)?email\s*signature\b/i, href: '#/emailsig', label: 'Email Signature Builder', nav: true },
     { re: /\b(file\s*tools?|compress\s*pdf|protect\s*pdf|pdf\s*password|metadata|exif)\b/i, href: '#/filetools', label: 'File Tools', nav: true },
     { re: /\b(writing\s*tools?|paraphras|grammar\s*check)\b/i, href: '#/writing', label: 'Writing Studio', nav: true },
-    { re: /\b(people|roster|team\s*members?|employees)\b/i, href: '#/team', label: 'People & Roster', nav: true },
+    { re: /\b(?:open|go\s+to|launch|show|manage|view|switch\s+to)\s+(?:the\s+)?(people(?:\s*(?:&|and)\s*roster)?|roster|team\s*members?|employees(?:\s*list)?)\b|^\s*(?:people\s*(?:&|and)\s*roster|team\s*roster|roster)\s*$/i, href: '#/team', label: 'People & Roster', nav: true },
     { re: /\b(all\s*invoices|invoice\s*list|receivables|payables|reconcil)\b/i, href: '#/invoices', label: 'Invoicing & Books', nav: true },
     { re: /\b(all\s*documents|saved\s*documents|open\s*docs)\b/i, sidebar: 'docs', label: 'Saved Documents Sidebar' },
     { re: /\b(sessions|backups?|snapshots?)\b/i, sidebar: 'sessions', label: 'Sessions & Backups Sidebar' },
@@ -5792,20 +5878,25 @@
     const low = text.toLowerCase();
     const sess = laiState.docSession && laiState.docSession.active ? laiState.docSession : null;
 
-    // Explicit PDF studio / subtools (check before doc-export "pdf")
-    for (const st of SUBTOOL_ROUTES) {
-      if (st.re.test(text)) {
-        laiState.prompt = '';
-        laiState.context = '';
-        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
-        if (st.sidebar && window.QDRightSidebar) {
-          window.QDRightSidebar.setMode(st.sidebar);
-          dsPostAssistant(`Opened the ${st.label} right beside your chat.`, { widget: null });
-        } else {
-          dsPostAssistant(`Opening ${st.label} now.`, { widget: { kind: 'subtool', href: st.href, btnLabel: `Open ${st.label}` } });
-          location.hash = st.href;
+    // Explicit PDF studio / subtools (check before doc-export "pdf"), but do not hijack document creation prompts
+    const explicitNavVerb = /\b(open|go\s+to|launch|show|switch\s+to|view|pdf\s*studio|image\s*studio|file\s*tools|writing\s*tools|all\s*invoices|all\s*documents)\b/i.test(text);
+    const isDocWriteIntent = /\b(create|make|write|draft|compose|prepare|generate)\b/i.test(text)
+      && /\b(document|doc|letter|invitation|invite|notice|memo|proposal|report|email|certificate|marksheet|payslip|invoice|cv|resume)\b/i.test(text);
+    if (explicitNavVerb || !isDocWriteIntent) {
+      for (const st of SUBTOOL_ROUTES) {
+        if (st.re.test(text)) {
+          laiState.prompt = '';
+          laiState.context = '';
+          laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+          if (st.sidebar && window.QDRightSidebar) {
+            window.QDRightSidebar.setMode(st.sidebar);
+            dsPostAssistant(`Opened the ${st.label} right beside your chat.`, { widget: null });
+          } else {
+            dsPostAssistant(`Opening ${st.label} now.`, { widget: { kind: 'subtool', href: st.href, btnLabel: `Open ${st.label}` } });
+            location.hash = st.href;
+          }
+          return true;
         }
-        return true;
       }
     }
 
@@ -5983,12 +6074,18 @@
         .slice(-4)
         .map((m) => String(m.prompt || '').trim())
         .filter(Boolean);
+      const recentAssistantMessages = laiState.messages
+        .filter((m) => m.role === 'assistant')
+        .slice(-3)
+        .map((m) => String(m.text || '').trim())
+        .filter(Boolean);
       const intent = intentApi.analyzeRequestIntent(text, {
         activeDocument: activeDocSummary,
         existingDocuments: existingDocsSummary,
         pendingIntent: laiState.pendingDocIntent || null,
         activePill: laiState.mode,
         recentMessages,
+        recentAssistantMessages,
       });
 
       // Rule A: Ask for missing purpose/recipient BEFORE choosing or opening any form
@@ -6324,11 +6421,7 @@
       toolbarActions.innerHTML = buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar);
     }
 
-    const progressHtml = (ai.status === 'downloading' || ai.loadState === 'LOADING_FROM_CACHE')
-      ? `<div class="lai-progress" role="progressbar" aria-valuenow="${Number(ai.progress || 0)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="lai-progress-fill" style="width:${Math.max(2, Number(ai.progress || 0))}%"></div>
-        </div>`
-      : '';
+    const progressHtml = '';
 
     const needsCtxBox = m.id !== 'ask' || laiState.showContext || !!laiState.context;
     const composeHtml = `
@@ -6546,6 +6639,61 @@
       });
     }
   } catch (err) { /* docgen sidebar sync is optional */ }
+
+  try {
+    const hSched = window.QuikHarness && window.QuikHarness.scheduler;
+    if (hSched && typeof hSched.subscribe === 'function') {
+      let prevChatKey = '';
+      hSched.subscribe((snaps) => {
+        const chatSnap = Array.isArray(snaps) ? snaps.find((s) => s && s.slot === 'chat') : null;
+        if (!chatSnap) return;
+        const activeTarget = chatSnap.loadedModelId || chatSnap.desiredModelId;
+        if (activeTarget && laiModelDef(activeTarget) && laiState.modelId !== activeTarget && !laiState.running) {
+          laiState.modelId = activeTarget;
+          state.modelId = activeTarget;
+        }
+        const key = `${chatSnap.state}:${chatSnap.loadState || ''}:${chatSnap.loadedModelId || ''}:${chatSnap.desiredModelId || ''}:${chatSnap.percent || 0}`;
+        if (key === prevChatKey) return;
+        prevChatKey = key;
+        if (chatSnap.state === 'loading') {
+          const isCachedLoad = chatSnap.cacheHit === true || chatSnap.loadState === 'LOADING_FROM_CACHE' || chatSnap.loadState === 'CACHE_HIT' || chatSnap.loadState === 'INITIALIZING_GPU' || chatSnap.loadState === 'CHECKING_CACHE' || chatSnap.loadState === 'VERIFYING';
+          state.ready = false;
+          state.cacheHit = isCachedLoad;
+          state.loadState = chatSnap.loadState || (isCachedLoad ? 'LOADING_FROM_CACHE' : 'DOWNLOADING');
+          state.progress = Math.max(0, Math.min(100, Number(chatSnap.percent) || 0));
+          state.status = state.loadState === 'DOWNLOADING' ? 'downloading' : 'thinking';
+          state.stage = chatSnap.stage || (state.loadState === 'DOWNLOADING' ? 'Downloading model…' : 'Loading cached model…');
+          syncFloatProgress();
+          const host = activeChatHost();
+          if (host) paintLaiToolbar(host);
+          emit();
+        } else if (chatSnap.state === 'ready') {
+          state.ready = true;
+          state.offlineReady = true;
+          state.loadState = 'READY';
+          state.cacheHit = Boolean(chatSnap.cacheHit);
+          if (chatSnap.device) state.device = chatSnap.device;
+          if (!laiState.running) {
+            state.status = 'idle';
+            state.stage = 'Ready';
+          }
+          syncFloatProgress();
+          const host = activeChatHost();
+          if (host) paintLaiToolbar(host);
+          emit();
+        } else if ((chatSnap.state === 'idle' || chatSnap.state === 'offloaded') && !laiState.running) {
+          state.ready = false;
+          state.progress = 0;
+          state.status = 'idle';
+          state.loadState = 'READY';
+          syncFloatProgress();
+          const host = activeChatHost();
+          if (host) paintLaiToolbar(host);
+          emit();
+        }
+      });
+    }
+  } catch (err) { /* scheduler sync is optional */ }
 
   if (window.QuikHarness && typeof window.QuikHarness.onAuthChange === 'function') {
     window.QuikHarness.onAuthChange(() => {
@@ -6798,13 +6946,15 @@
           },
           onProgress: (p) => {
             if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
-            const fromCache = Boolean(
-              p.isCachedRead
-              || state.cacheHit
-              || state.loadState === 'LOADING_FROM_CACHE'
-              || state.loadState === 'CACHE_HIT'
-              || state.loadState === 'INITIALIZING_GPU'
-              || (p.loadState && p.loadState !== 'DOWNLOADING')
+            const explicitDownloading = p.loadState === 'DOWNLOADING' || p.isCachedRead === false;
+            const explicitCached = p.isCachedRead === true
+              || p.loadState === 'LOADING_FROM_CACHE'
+              || p.loadState === 'CACHE_HIT'
+              || p.loadState === 'INITIALIZING_GPU'
+              || p.loadState === 'VERIFYING';
+            const fromCache = !explicitDownloading && Boolean(
+              explicitCached
+              || (state.cacheHit && state.loadState !== 'DOWNLOADING')
             );
             if (fromCache) {
               state.cacheHit = true;
@@ -6815,6 +6965,7 @@
               setStatus('thinking', state.loadState === 'INITIALIZING_GPU' ? 'Initializing GPU…' : 'Loading cached model…');
               syncDownloadChrome();
             } else {
+              state.cacheHit = false;
               state.loadState = 'DOWNLOADING';
               if (p.networkBytes) state.actualBytesDownloaded = Math.max(state.actualBytesDownloaded || 0, Number(p.networkBytes) || 0);
               showProgress(p.percent, state.stage || 'Downloading model…', p.loadedMB, p.totalMB);

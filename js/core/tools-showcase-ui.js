@@ -172,8 +172,22 @@ const ToolsShowcaseUI = (function () {
     if (!C) return '';
     const theme = UI_THEME[tool.slug] || 'generic';
     const related = (tool.related || []).map((slug) => C.bySlug[slug]).filter(Boolean);
+    const loggedIn = typeof document !== 'undefined' && document.body && document.body.dataset.cloud === 'user';
     const crumbs = JSON.stringify([['#/tools', 'All tools'], ['', tool.name]]);
     return `
+    <header class="tp-pub-nav" aria-label="Landing navigation">
+      <div class="tp-pub-nav-inner">
+        <a class="brand qd-land-brand-link tp-pub-brand" href="#/" aria-label="QuikTools home">
+          <img class="mark" src="/assets/logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
+          <span class="brand-text"><strong>Quik<span>Tools</span></strong></span>
+        </a>
+        <div class="tp-pub-nav-actions">
+          <a class="btn ghost mini" href="#/" data-tp-all-tools>All tools</a>
+          <a class="btn ghost mini" href="${esc(tool.route)}">Open studio</a>
+          <a class="btn primary qd-land-login" href="${loggedIn ? '#/documents' : '#/login'}">${loggedIn ? 'My documents' : 'Log in'}</a>
+        </div>
+      </div>
+    </header>
     <div class="page wide tp-page" data-crumbs='${esc(crumbs)}'>
       <header class="page-head">
         <div>
@@ -278,6 +292,11 @@ const ToolsShowcaseUI = (function () {
       return;
     }
     app.innerHTML = detailHtml(tool);
+    app.querySelectorAll('[data-tp-all-tools], a[href="#/tools"]').forEach((lnk) => {
+      lnk.addEventListener('click', () => {
+        if (typeof window !== 'undefined') window.__qdJumpLandingTools = true;
+      });
+    });
     window.scrollTo(0, 0);
   }
 

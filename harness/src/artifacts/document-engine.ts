@@ -982,13 +982,18 @@ export function blueprintFromInvoice(inv: Record<string, any>, customer: Record<
 
 /* --------------------------- Custom document builder ---------------------- */
 
-const CUSTOM_VERB_RE = /^(?:please\s+)?(?:can\s+you\s+|could\s+you\s+|i\s+(?:want|need)\s+(?:you\s+)?to\s+)?(?:create|make|generate|prepare|build|draft|write|new|start|issue)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?/i;
+const CONVERSATIONAL_LEAD_RE = /^(?:(?:nice|great|ok|okay|sure|thanks|thank\s+you|alright|cool|awesome|good|fine|hey|hi|hello|yes|yeah|yep|well|now|so|actually|hey\s+ai)[,!.\s]+)+/i;
+const CUSTOM_VERB_RE = /^(?:please\s+)?(?:can\s+you\s+|could\s+you\s+|would\s+you\s+|will\s+you\s+|i\s+(?:want|need)\s+(?:you\s+)?to\s+|let'?s\s+)?(?:create|make|generate|prepare|build|draft|write|new|start|issue)\s+(?:it\s+)?(?:me\s+|us\s+)?(?:as\s+)?(?:a\s+|an\s+|the\s+|my\s+)?/i;
+const DOC_WRAPPER_RE = /^(?:document|doc|page|template|letter|draft)\s+(?:saying|titled|called|named|about|for|on|regarding)\s+/i;
 
 export function customDocTitleFromPrompt(prompt: string): string {
   let s = String(prompt || '').replace(/\s+/g, ' ').trim();
-  s = s.replace(CUSTOM_VERB_RE, '');
-  s = s.replace(/[.?!]+$/g, '').trim();
-  if (!s) s = 'Custom document';
+  s = s.replace(CONVERSATIONAL_LEAD_RE, '').trim();
+  s = s.replace(CUSTOM_VERB_RE, '').trim();
+  s = s.replace(DOC_WRAPPER_RE, '').trim();
+  s = s.replace(CUSTOM_VERB_RE, '').trim();
+  s = s.replace(/^["'“”]+|["'“”]+$/g, '').replace(/[.?!]+$/g, '').trim();
+  if (!s || /^(?:a\s+)?(?:document|doc|file)$/i.test(s)) s = 'Custom document';
   if (s.length > 70) s = `${s.slice(0, 67).trim()}…`;
   return s.replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -1079,9 +1084,9 @@ export function buildCustomBlueprintFromPrompt(prompt: string, ctx: CanonicalCon
     sections.push({ id: 'items', heading: 'Details', bodyTemplate: '{{itemSummary}}\nQuantity: {{quantity}} · Unit price: {{unitPrice}}\nTotal: {{amount}}' });
     sections.push({ id: 'notes', heading: 'Notes', bodyTemplate: '{{notes}}' });
   } else {
-    sections.push({ id: 'purpose', heading: 'Purpose', bodyTemplate: '{{purpose}}' });
-    sections.push({ id: 'body', heading: 'Details', bodyTemplate: '{{body}}' });
-    sections.push({ id: 'notes', heading: 'Additional notes', bodyTemplate: '{{notes}}' });
+    sections.push({ id: 'purpose', heading: 'Purpose', bodyTemplate: 'Prepared regarding {{purpose}}.' });
+    sections.push({ id: 'body', heading: 'Details', bodyTemplate: '[Add main document details or use the Details panel to customise this section.]' });
+    sections.push({ id: 'notes', heading: 'Additional notes', bodyTemplate: '[Optional closing remarks, conditions, or next steps.]' });
   }
   sections.push({
     id: 'signature',

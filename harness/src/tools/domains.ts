@@ -31,8 +31,8 @@ export const DOMAIN_LABELS: Record<DomainId, string> = {
 };
 
 const DOMAIN_PATTERNS: Array<{ domain: DomainId; re: RegExp; weight: number }> = [
-  { domain: 'workspace', re: /\b(invoice|invoicing|bill|receipt|gst|vat|quotation|proforma|customer|client|vendor|people|person|employee|team|staff|brand|branding|letterhead|logo|company profile|gstin)\b/i, weight: 2 },
-  { domain: 'docs', re: /\b(payslip|salary slip|joining letter|offer letter|relieving|experience letter|termination|nda|agreement|contract|letter|certificate|bonafide|marksheet|document|form|bulk|rows|template)\b/i, weight: 2 },
+  { domain: 'workspace', re: /\b(invoice|invoicing|bill|receipt|gst|vat|quotation|proforma|customer|client|vendor|people\s+roster|my\s+people|search\s+people|open\s+people|manage\s+people|team\s*members?|employees?|staff|roster|brand|branding|letterhead|logo|company profile|gstin)\b/i, weight: 2 },
+  { domain: 'docs', re: /\b(payslip|salary slip|joining letter|offer letter|relieving|experience letter|termination|nda|agreement|contract|letter|certificate|bonafide|marksheet|document|invitation|rsvp|announcement|circular|agenda|memo|proposal|report|form|bulk|rows|template)\b/i, weight: 2 },
   { domain: 'sheets', re: /\b(spreadsheet|spreadsheets|sheet|sheets|excel|xlsx|csv|workbook|expense tracker|invoice ledger|monthly budget|payroll sheet|inventory tracker|attendance sheet|sales pipeline|project tracker|formula|formulas|sum|totals?|gst totals|column|columns|append rows?|add rows?)\b/i, weight: 3 },
   { domain: 'pdf_files', re: /\b(pdf|pdfs|merge|combine|split|rotate|extract\s+(?:text|pages)|ocr|scan(?:ned)?|pages?)\b/i, weight: 2 },
   { domain: 'image_studio', re: /\b(image|images|photo|photos|picture|webp|thumbnail|zip|batch|convert|background|bg removal|remove bg|crop|resize|compress|upscale|stitch|erase|metadata|exif|passport photo)\b/i, weight: 2 },

@@ -1066,6 +1066,14 @@ function restoreAppRenderState(snap) {
 function render() {
   const routeKey = location.hash || '#/';
   const sameRoute = routeKey === lastRenderedRouteKey && Boolean($('#app')?.firstElementChild);
+  const routeNow = parseRoute();
+  const exitToPublicView = !sameRoute && ['home', 'tools', 'login', 'signup', 'share', 'join', 'terms', 'privacy'].includes(routeNow.view);
+  if (exitToPublicView) {
+    if (rightSidebarMode !== 'none') setRightSidebar('none');
+    document.body.classList.remove('rail-open', 'docs-sidebar-open', 'doc-studio-sidebar', 'ai-sidebar-open', 'models-sidebar-open');
+    const sbHost = $('#docsSidebar');
+    if (sbHost) sbHost.setAttribute('aria-hidden', 'true');
+  }
   const snap = sameRoute ? captureAppRenderState() : null;
   renderRoute(sameRoute);
   lastRenderedRouteKey = routeKey;
@@ -2449,7 +2457,7 @@ function viewHome() {
     <!-- Brand logo & login floating inside full-bleed landing content -->
     <div class="qd-land-float-bar">
       <a class="brand qd-land-brand-link" href="#/" aria-label="QuikTools home">
-        <img class="mark" src="/logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
+        <img class="mark" src="/assets/logo.png?v=20261219w" alt="" width="34" height="34" aria-hidden="true" />
         <span class="brand-text"><strong>Quik<span>Tools</span></strong></span>
       </a>
       <a class="btn primary qd-land-login" href="${loggedIn ? '#/documents' : '#/login'}">${loggedIn ? 'My documents' : 'Log in'}</a>
@@ -4133,7 +4141,7 @@ function dsMockTemplateHtml(rawDoc, opts = {}) {
     brand: mockBrand,
     team: [emp, ...(ws.team || []).filter((e) => e.id !== emp.id)],
   };
-  return renderDocument(mockWs, mockDoc);
+  return renderDocument(mockWs, mockDoc, { missingChips: false });
 }
 
 function dsMockLetterheadHtml(lhId, opts = {}) {

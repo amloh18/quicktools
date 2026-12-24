@@ -455,7 +455,7 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
           </details>
         </div>
         <div class="qt-model-actions">
-          ${canAct && !st.cached && !st.loading && compat?.allowed ? `<button type="button" class="btn mini primary" data-qt-install="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${st.partial ? 'Resume / Download' : 'Download'}</button>` : ''}
+          ${!st.cached && !st.loading && compat?.allowed ? `<button type="button" class="btn mini primary" data-qt-install="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${st.partial ? 'Resume / Download' : (slotBusy ? 'Switch &amp; download' : 'Download')}</button>` : ''}
           ${canAct && st.cached && !st.loaded && !st.loading ? `<button type="button" class="btn mini${isSelected ? '' : ' primary'}" data-qt-use="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${isSelected ? 'Load' : 'Switch &amp; load'}</button>` : ''}
           ${canAct && upd ? `<button type="button" class="btn mini" data-qt-update="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">Update</button>` : ''}
           ${st.loaded && st.loadedSlot ? `<button type="button" class="btn mini" data-qt-offload="${st.loadedSlot}">Offload</button>` : ''}
@@ -503,8 +503,8 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
       return `<section class="qt-runtime-group" data-qt-runtime="${s.slot}">
         <div class="qt-model-slot${s.loadedModelId && s.state !== 'loading' ? ' is-loaded' : ''}">
           <div class="qt-model-info">
-            <b>${escapeHtml(SLOT_LABELS[s.slot] || s.slot)} <span class="qt-model-tag">${escapeHtml(s.state)}</span></b>
-            <small>${activeLine}${loadingText}${s.stage ? ` · ${escapeHtml(s.stage)}` : ''}</small>
+            <b>${escapeHtml(SLOT_LABELS[s.slot] || s.slot)} <span class="qt-model-tag" data-qt-slot-state="${s.slot}">${escapeHtml(s.state)}</span></b>
+            <small data-qt-slot-line="${s.slot}">${activeLine}${loadingText}${s.stage ? ` · ${escapeHtml(s.stage)}` : ''}</small>
           </div>
           <div class="qt-model-actions">
             ${isLoading && s.state === 'loading' ? `<button type="button" class="btn mini" data-qt-cancel="${s.slot}">Cancel</button>` : ''}
@@ -543,6 +543,29 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
     refreshTimer = window.setTimeout(() => { refreshTimer = 0; void render(); }, 140);
   };
 
+  const patchProgressInPlace = (snaps: RuntimeSnapshot[]): void => {
+    if (!body || closed) return;
+    for (const s of snaps) {
+      const lineEl = body.querySelector(`[data-qt-slot-line="${s.slot}"]`);
+      if (lineEl) {
+        const loadingText = s.state === 'loading' && s.percent ? ` · ${Math.round(s.percent)}%` : '';
+        const activeLine = s.loadedModelId
+          ? `${s.state === 'loading' ? 'Loading' : 'Loaded'}: ${s.loadedModelId}${s.device ? ` · ${s.device}` : ''}`
+          : s.desiredModelId
+            ? `Selected: ${s.desiredModelId} (not loaded)`
+            : 'Nothing selected';
+        lineEl.textContent = `${activeLine}${loadingText}${s.stage ? ` · ${s.stage}` : ''}`;
+      }
+      if (s.loadedModelId) {
+        const badge = body.querySelector(`[data-qt-install="${s.loadedModelId}"]`)?.closest('.qt-model-row')?.querySelector('.qt-model-tag.is-warn');
+        if (badge) {
+          badge.textContent = `${s.loadState === 'DOWNLOADING' ? 'Downloading' : 'Loading cached'}${s.percent ? ` ${Math.round(s.percent)}%` : ''}`;
+        }
+      }
+    }
+  };
+
+  let activeLoadToken = 0;
   const onClick = (ev: MouseEvent): void => {
     const target = ev.target as HTMLElement | null;
     if (!target) return;
@@ -551,21 +574,31 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
     const cancelBtn = target.closest('[data-qt-cancel]') as HTMLElement | null;
     if (cancelBtn) {
       const slot = (cancelBtn.dataset.qtCancel || 'chat') as SlotId;
+      activeLoadToken += 1;
+      busy = false;
       deps.scheduler.abortLoad(slot);
       scheduleRender();
       return;
     }
     const installBtn = target.closest('[data-qt-install],[data-qt-use],[data-qt-update]') as HTMLElement | null;
     if (installBtn) {
-      if (busy) return;
       const modelId = installBtn.dataset.qtInstall || installBtn.dataset.qtUse || installBtn.dataset.qtUpdate || '';
       const slot = (installBtn.dataset.qtSlot || 'chat') as SlotId;
       const isUpdate = Boolean(installBtn.dataset.qtUpdate);
       if (!modelId) return;
+      const curSlot = deps.scheduler.getSlotState(slot);
+      if (curSlot.state === 'loading') {
+        deps.scheduler.abortLoad(slot);
+      }
+      const token = ++activeLoadToken;
       busy = true;
       deps.scheduler.setDesiredModel(slot, modelId);
+      if (slot === 'chat') {
+        try { window.dispatchEvent(new CustomEvent('qd:ai-model-selected', { detail: { modelId } })); } catch { /* ignore */ }
+      }
       void deps.scheduler.load(slot, { modelId, force: isUpdate }).then(
         () => {
+          if (token !== activeLoadToken) return;
           scanStale = true;
           toast(`${modelId} is ready in your browser.`, 'ok');
           if (slot === 'chat') {
@@ -573,11 +606,12 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
           }
         },
         (err) => {
+          if (token !== activeLoadToken) return;
           const msg = String((err as Error)?.message || err || 'Could not load model.');
-          if (!/cancelled|stopped/i.test(msg)) toast(msg, 'bad');
+          if (!/cancelled|stopped|abort/i.test(msg)) toast(msg, 'bad');
         },
       ).finally(() => {
-        busy = false;
+        if (token === activeLoadToken) busy = false;
         scanStale = true;
         scheduleRender();
       });
@@ -608,16 +642,18 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
           confirmLabel: 'Delete from disk',
         });
         if (!ok) return;
+        activeLoadToken += 1;
         busy = true;
         try {
           await deps.scheduler.deleteModel(id);
           scanStale = true;
+          try { window.dispatchEvent(new CustomEvent('qd:ai-model-deleted', { detail: { modelId: id } })); } catch { /* ignore */ }
           toast(`${name} was deleted from this browser.`, 'ok');
         } catch (err) {
           toast(String((err as Error)?.message || err || 'The model could not be deleted.'), 'bad');
         } finally {
           busy = false;
-          scheduleRender();
+          void render(true);
         }
       })();
     }
@@ -625,14 +661,16 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
 
   panel.addEventListener('click', onClick);
 
-  lastStates = deps.scheduler.snapshot().map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ''}`).join('|');
+  lastStates = deps.scheduler.snapshot().map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ''}:${s.desiredModelId || ''}`).join('|');
   const unsub = deps.scheduler.subscribe((snaps) => {
-    const key = snaps.map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ''}`).join('|');
+    const key = snaps.map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ''}:${s.desiredModelId || ''}`).join('|');
     if (key !== lastStates) {
       lastStates = key;
       scanStale = true;
+      scheduleRender();
+    } else {
+      patchProgressInPlace(snaps);
     }
-    scheduleRender();
   });
 
   activeCleanup = (): void => {

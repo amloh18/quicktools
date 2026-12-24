@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import {
   applyDocumentPatch,
+  customDocTitleFromPrompt,
   documentBlueprintSchema,
   type BlueprintField,
   type BlueprintSection,
@@ -140,6 +141,7 @@ export interface AnalyzeIntentOptions {
   pendingIntent?: RequestIntent | null;
   activePill?: string | null;
   recentMessages?: string[];
+  recentAssistantMessages?: string[];
 }
 
 export interface ValidationReport {
@@ -251,7 +253,67 @@ export function extractKnownInformation(text: string): Record<string, unknown> {
   const recipientChange = extractMatch(src, /\bchange\s+(?:the\s+)?recipient\s+to\s+(?:the\s+)?([^,.!?\n]{2,80})/i);
   if (recipientChange) info.recipient = cleanSpaces(recipientChange);
 
+  const guestCountMatch = /\b(\d{1,4})\s+(?:mock\s+)?(?:people|guests|invitees|persons|members|attendees)\b/i.exec(src);
+  if (guestCountMatch) {
+    info.guest_count = guestCountMatch[1];
+  }
+
+  const venueMatch = extractMatch(src, /\b(?:at|venue[:\s]+)\s+([A-Z][a-zA-Z0-9\s.'&-]{2,60}?)(?=\s+(?:on|at|from|for)\b|[,.]|$)/);
+  if (venueMatch && !/\brailway\s+station\b/i.test(venueMatch) && !/^(my|our|the)\s+/i.test(venueMatch)) {
+    info.venue = venueMatch;
+  }
+
+  const timeMatch = /\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)(?:\s+onwards)?)\b/i.exec(src);
+  if (timeMatch) {
+    info.event_time = cleanSpaces(timeMatch[1]).toUpperCase();
+  }
+
+  const explicitOccasion =
+    extractMatch(src, /\b([a-zA-Z0-9\s&'-]{2,45}?)\s+(?:invitation|invite)\b/i)
+    || extractMatch(src, /\b(?:invitation|invite)\s+(?:for|to)\s+(?:a|an|the|our|my)?\s*([^,.!?\n]{2,60})/i);
+  if (explicitOccasion) {
+    let occ = explicitOccasion
+      .replace(/^(?:.*?\b(?:document|doc|page|letter|draft)\b\s*)+/i, '')
+      .replace(/^(?:(?:nice|great|ok|okay|please|create|make|generate|prepare|build|draft|write|new|start|issue)\s+(?:me\s+|it\s+|us\s+)?(?:as\s+)?(?:a|an|the|my)?\s*(?:saying|titled|called)?\s*)+/i, '')
+      .replace(/^(?:it|a|an|the|my|our|saying|titled|called)\s+/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (
+      occ
+      && occ.length >= 3
+      && !/\b(?:create|make|generate|document|doc|saying|make it|people|mock)\b/i.test(occ)
+      && !/^(?:a|an|the|it|document|doc|saying|people|\d+\s*(?:mock\s+)?(?:people|guests|invitees|persons)|for\s+people)$/i.test(occ)
+      && !/^\d+\s*(?:mock\s+)?(?:people|guests|invitees|persons)$/i.test(occ)
+    ) {
+      info.event_title = titleCase(occ);
+    }
+  }
+
   return info;
+}
+
+/** Extract an explicit numbered/bulleted invitee or recipient list from prior conversation messages. Never invents names. */
+function extractInviteeListFromConversation(texts: string[]): string | undefined {
+  for (let i = texts.length - 1; i >= 0; i -= 1) {
+    const raw = String(texts[i] || '').trim();
+    if (!raw) continue;
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const items: string[] = [];
+    for (const line of lines) {
+      const m = /^(?:\d{1,2}[.)]\s+|[-*•]\s+)(.{2,90})$/.exec(line);
+      if (m && m[1]) {
+        const entry = cleanSpaces(m[1]).replace(/\*\*([^*]+)\*\*/g, '$1');
+        // Exclude prose instructions or step lists
+        if (!/^(step\s+\d+|select\b|click\b|open\b|fill\b|download\b|what\s+is\b|for\s+example\b)/i.test(entry)) {
+          items.push(`${items.length + 1}. ${entry}`);
+        }
+      }
+    }
+    if (items.length >= 2) {
+      return items.slice(0, 30).join('\n');
+    }
+  }
+  return undefined;
 }
 
 function detectDomainIntent(text: string): {
@@ -439,6 +501,82 @@ function detectDomainIntent(text: string): {
     };
   }
 
+  // Event / party / ceremony invitation -> tailored invitation flow document
+  if (/\b(invitation|invite|rsvp)\b/i.test(low)) {
+    const knownInv = extractKnownInformation(s);
+    const eventTitle = typeof knownInv.event_title === 'string' ? knownInv.event_title : '';
+    const missing: string[] = [];
+    if (!eventTitle) missing.push('event_title');
+    if (!knownInv.host_name) missing.push('host_name');
+    if (!knownInv.letter_date) missing.push('event_date');
+    if (!knownInv.venue) missing.push('venue');
+    missing.push('invitees');
+    return {
+      documentFamily: 'flow_document',
+      documentType: 'event_invitation',
+      artifactType: 'invitation',
+      purpose: eventTitle ? `Invitation for ${eventTitle}` : 'Create an event invitation',
+      recipient: 'Guests / Invitees',
+      tone: 'warm',
+      needsClarification: false,
+      missing,
+    };
+  }
+
+  // Named flow-document categories (notice, announcement, memo, proposal, report, policy, meeting minutes)
+  const structuredFlowMatch = /\b(notice|announcement|circular|memo|memorandum|proposal|report|minutes\s+of\s+meeting|meeting\s+minutes|policy|resignation\s+letter|offer\s+letter|cover\s+letter|recommendation\s+letter)\b/i.exec(low);
+  if (structuredFlowMatch && !/\bletter\b/i.test(low.replace(structuredFlowMatch[0], ''))) {
+    const cleanTopic = customDocTitleFromPrompt(s);
+    const kind = structuredFlowMatch[1].toLowerCase().replace(/\s+/g, '_');
+    const isGenericKindOnly = cleanTopic.toLowerCase() === structuredFlowMatch[1].toLowerCase();
+    return {
+      documentFamily: 'flow_document',
+      documentType: 'general_document',
+      artifactType: kind,
+      purpose: isGenericKindOnly ? `Create ${structuredFlowMatch[1].toLowerCase()}` : cleanTopic,
+      recipient: extractMatch(s, /\b(?:to|for)\s+(?:the\s+)?([A-Za-z][A-Za-z\s.'-]{1,45}?)(?:\s+(?:about|regarding|on|for)|[,.]|$)/i) || null,
+      tone: 'professional',
+      needsClarification: false,
+      missing: ['prepared_by', 'summary', 'details'],
+    };
+  }
+
+  // Explicit "document saying <topic>" / "document titled <topic>" / "document about <topic>"
+  const docSayingTopic = extractMatch(s, /\b(?:document|doc)\s+(?:saying|titled|called|named|about|for|regarding)\s+(.+)$/i);
+  if (docSayingTopic) {
+    const cleanTopic = customDocTitleFromPrompt(docSayingTopic);
+    if (cleanTopic && !/^(?:custom\s+document|document|doc)$/i.test(cleanTopic)) {
+      return {
+        documentFamily: 'flow_document',
+        documentType: 'general_document',
+        artifactType: 'document',
+        purpose: cleanTopic,
+        recipient: null,
+        tone: 'professional',
+        needsClarification: false,
+        missing: ['prepared_by', 'details'],
+      };
+    }
+  }
+
+  // Bare / vague document creation request without type or purpose ("create me a document", "make a doc", "i need a document")
+  const strippedVague = s
+    .replace(/^(?:(?:nice|great|ok|okay|please|hey|hi|hello|can\s+you|could\s+you|would\s+you|i\s+(?:want|need)(?:\s+you)?(?:\s+to)?)\s+)+/i, '')
+    .trim();
+  if (/^(?:(?:create|make|generate|prepare|build|draft|write|start|new)(?:\s+me)?(?:\s+a|\s+an|\s+the)?\s+)?(?:document|doc|file)(?:\s+for\s+me)?[.?!]*$/i.test(strippedVague)) {
+    return {
+      documentFamily: 'flow_document',
+      documentType: undefined,
+      artifactType: 'document',
+      purpose: null,
+      recipient: null,
+      tone: 'professional',
+      needsClarification: true,
+      clarificationQuestion: 'What kind of document would you like to create (for example, an invitation, letter, notice, memo, proposal, or report), and who is it for?',
+      missing: ['document_type', 'purpose'],
+    };
+  }
+
   // Email drafting
   if (/\b(write|draft|compose|create)\s+(?:an?\s+)?email\b/i.test(low)) {
     const about = extractMatch(s, /\bemail\s+(?:about|asking\s+for|regarding|for|to)\s+(.+)$/i) || s;
@@ -534,16 +672,21 @@ export function analyzeRequestIntent(input: string, opts: AnalyzeIntentOptions =
   }
 
   // Handle answer to a pending clarification question (preserve ALL prior chat context & known facts!)
+  const assistantHistory = Array.isArray(opts.recentAssistantMessages) ? opts.recentAssistantMessages : [];
+  const userHistory = Array.isArray(opts.recentMessages) ? opts.recentMessages : [];
+  const carryInvitees = extractInviteeListFromConversation([...assistantHistory, ...userHistory]);
+
   if (pending && pending.needsClarification) {
-    const recentTail = Array.isArray(opts.recentMessages) ? opts.recentMessages.slice(-3).join(' ') : '';
+    const recentTail = userHistory.slice(-3).join(' ');
     const priorContext = cleanSpaces([pending.sourceText || '', recentTail].filter(Boolean).join(' '));
     const combinedText = cleanSpaces([priorContext, raw].filter(Boolean).join(' '));
     const resolvedDomain = detectDomainIntent(`${pending.recipient || ''} ${combinedText}`);
-    const known = {
+    const known: Record<string, unknown> = {
       ...extractKnownInformation(priorContext),
       ...(pending.knownInformation || {}),
       ...extractKnownInformation(raw),
     };
+    if (carryInvitees && !known.invitees) known.invitees = carryInvitees;
     if (resolvedDomain.documentType) {
       return requestIntentSchema.parse({
         intent: 'create_document',
@@ -584,7 +727,10 @@ export function analyzeRequestIntent(input: string, opts: AnalyzeIntentOptions =
   }
 
   const low = raw.toLowerCase();
-  const known = extractKnownInformation(raw);
+  const known: Record<string, unknown> = extractKnownInformation(raw);
+  if (carryInvitees && !known.invitees && /\b(invitation|invite|rsvp|guests?|people|list)\b/i.test(low)) {
+    known.invitees = carryInvitees;
+  }
 
   // Explicit request to continue/resume an existing document in workspace
   if (/\b(continue|resume|go back to|switch back to|open my existing)\b/i.test(low)) {
@@ -1170,6 +1316,109 @@ export function generateDocumentDefinition(intent: RequestIntent): DocumentDefin
     });
   }
 
+  if (dt === 'event_invitation') {
+    const eventTitle = fieldVal(known, 'event_title');
+    const hostName = fieldVal(known, 'host_name');
+    const invitees = fieldVal(known, 'invitees');
+    const guestCount = fieldVal(known, 'guest_count');
+    const eventDate = fieldVal(known, 'letter_date') || todayIso();
+    const eventTime = fieldVal(known, 'event_time');
+    const venue = fieldVal(known, 'venue');
+    const rsvp = fieldVal(known, 'rsvp_details');
+    const subjectVal = eventTitle ? `You're Invited: ${String(eventTitle)}` : 'Invitation';
+    const messageVal = fieldVal(known, 'message')
+      || `You are warmly invited to join us${eventTitle ? ` for ${String(eventTitle)}` : ''} on ${eventDate}${eventTime ? ` at ${String(eventTime)}` : ''}${venue ? ` at ${String(venue)}` : ''}. We look forward to celebrating with you.`;
+
+    const fields: DocumentField[] = [
+      { id: 'event_title', label: 'Event / occasion title', type: 'text', required: true, value: eventTitle, placeholder: 'e.g. Annual Dinner, Birthday Celebration', group: 'Event Details' },
+      { id: 'host_name', label: 'Host / organiser name', type: 'text', required: true, value: hostName, placeholder: 'Your name or organisation', group: 'Host & Guests' },
+      { id: 'invitees', label: 'Invited guests', type: 'textarea', required: true, value: invitees, placeholder: 'Guest names or group (or list 10 guest names)', group: 'Host & Guests' },
+      { id: 'guest_count', label: 'Expected guest count', type: 'text', required: false, value: guestCount, placeholder: 'e.g. 10 guests', group: 'Host & Guests' },
+      { id: 'event_date', label: 'Event date', type: 'date', required: true, value: eventDate, group: 'Schedule & Venue' },
+      { id: 'event_time', label: 'Event time', type: 'text', required: false, value: eventTime, placeholder: 'e.g. 7:00 PM onwards', group: 'Schedule & Venue' },
+      { id: 'venue', label: 'Venue & address', type: 'text', required: true, value: venue, placeholder: 'Location or venue address', group: 'Schedule & Venue' },
+      { id: 'rsvp_details', label: 'RSVP details', type: 'text', required: false, value: rsvp, placeholder: 'Phone number, email, or reply-by date', group: 'RSVP & Notes' },
+      { id: 'subject', label: 'Invitation heading', type: 'text', required: true, value: subjectVal, group: 'Invitation Message' },
+      { id: 'message', label: 'Invitation message', type: 'textarea', required: true, value: messageVal, placeholder: 'Personal note for your guests', group: 'Invitation Message' },
+    ];
+
+    const v = {
+      event_title: placeholderToken('Event / Occasion Title', eventTitle),
+      host_name: placeholderToken('Host Name', hostName),
+      invitees: placeholderToken('Guest Names / Invitees', invitees),
+      venue: placeholderToken('Venue & Address', venue),
+      event_time: eventTime ? String(eventTime) : '[Event Time]',
+    };
+    const bodyText =
+      `Dear ${invitees ? 'Guests' : '[Guest Name(s)]'},\n\n`
+      + `You are cordially invited${eventTitle ? ` to ${v.event_title}` : ' to join us'}.\n\n`
+      + `${String(messageVal)}\n\n`
+      + `Date: ${eventDate}\n`
+      + `Time: ${v.event_time}\n`
+      + `Venue: ${v.venue}`
+      + `${guestCount ? `\nGuests: ${String(guestCount)}` : ''}`
+      + `${invitees ? `\n\nInvited Guests:\n${v.invitees}` : ''}`
+      + `${rsvp ? `\n\nRSVP: ${String(rsvp)}` : ''}\n\n`
+      + `Warm regards,\n${v.host_name}`;
+
+    const sections = [
+      { id: 'header', heading: 'Invitation', bodyTemplate: subjectVal },
+      { id: 'recipient', heading: 'Guests', bodyTemplate: guestCount ? `${String(guestCount)} guests` : v.invitees },
+      { id: 'body', heading: 'Invitation body', bodyTemplate: bodyText },
+    ];
+    return documentDefinitionSchema.parse({
+      title: eventTitle ? `Invitation — ${String(eventTitle)}` : 'Invitation',
+      documentType: 'event_invitation',
+      artifactType: 'invitation',
+      purpose: eventTitle ? `Invitation for ${String(eventTitle)}` : 'Event invitation',
+      recipient: 'Guests / Invitees',
+      tone: 'warm',
+      hideBrandHeader: true,
+      fields,
+      sections,
+      body: bodyText,
+      missingCriticalInformation: fields.filter((f) => f.required && (f.value == null || f.value === '')).map((f) => f.id),
+    });
+  }
+
+  if (dt === 'general_document') {
+    const docTitle = customDocTitleFromPrompt(String(intent.purpose || intent.requestedAction || 'Document'));
+    const preparedBy = fieldVal(known, 'sender_name');
+    const recipient = fieldVal(known, 'recipient') || intent.recipient || undefined;
+    const date = fieldVal(known, 'letter_date') || todayIso();
+    const summaryVal = fieldVal(known, 'requested_action') || intent.purpose || docTitle;
+    const fields: DocumentField[] = [
+      { id: 'document_title', label: 'Document title', type: 'text', required: true, value: docTitle, group: 'Overview' },
+      { id: 'prepared_by', label: 'Prepared by', type: 'text', required: true, value: preparedBy, placeholder: 'Your name or department', group: 'Overview' },
+      { id: 'recipient', label: 'Audience / recipient', type: 'text', required: false, value: recipient, placeholder: 'Who will read this document', group: 'Overview' },
+      { id: 'document_date', label: 'Date', type: 'date', required: true, value: date, group: 'Overview' },
+      { id: 'subject', label: 'Subject / subtitle', type: 'text', required: true, value: docTitle, group: 'Content' },
+      { id: 'details', label: 'Main content', type: 'textarea', required: true, value: summaryVal, placeholder: 'Key facts, points, or message to include', group: 'Content' },
+      { id: 'next_steps', label: 'Notes / next steps', type: 'textarea', required: false, value: fieldVal(known, 'notes'), placeholder: 'Optional closing notes or action items', group: 'Content' },
+    ];
+    const bodyText =
+      `${recipient ? `To: ${String(recipient)}\n` : ''}Date: ${date}\n\n`
+      + `${String(summaryVal)}\n\n`
+      + `Prepared by: ${placeholderToken('Prepared By', preparedBy)}`;
+    const sections = [
+      { id: 'header', heading: 'Title', bodyTemplate: docTitle },
+      { id: 'body', heading: 'Document body', bodyTemplate: bodyText },
+    ];
+    return documentDefinitionSchema.parse({
+      title: docTitle,
+      documentType: 'general_document',
+      artifactType: intent.artifactType || 'document',
+      purpose: docTitle,
+      recipient: recipient ? String(recipient) : null,
+      tone: intent.tone || 'professional',
+      hideBrandHeader: true,
+      fields,
+      sections,
+      body: bodyText,
+      missingCriticalInformation: fields.filter((f) => f.required && (f.value == null || f.value === '')).map((f) => f.id),
+    });
+  }
+
   // General dynamic letter/email/document inferred from intent
   const recipient = String(fieldVal(known, 'recipient') || intent.recipient || 'Recipient');
   const date = fieldVal(known, 'letter_date') || todayIso();
@@ -1437,6 +1686,47 @@ export function syncDynamicBlueprintContent(bp: DocumentBlueprint, opts: { force
       { id: 'header', heading: 'Invoice', bodyTemplate: `Invoice ${valStr('invoice_number')} — Bill To: ${valStr('customer_name')}` },
       { id: 'details', heading: 'Dates & Currency', bodyTemplate: `Issue Date: ${valStr('issue_date')} · Currency: ${valStr('currency')}${optVal('due_date') ? ` · Due: ${optVal('due_date')}` : ''}` },
       { id: 'items', heading: 'Line Items', bodyTemplate: valStr('line_items') },
+    ];
+  } else if (dt === 'event_invitation') {
+    const subj = optVal('subject') || (optVal('event_title') ? `You're Invited: ${optVal('event_title')}` : 'Invitation');
+    const guestCount = optVal('guest_count');
+    const invitees = optVal('invitees');
+    const eventTime = optVal('event_time');
+    const rsvp = optVal('rsvp_details');
+    sections = [
+      { id: 'header', heading: 'Invitation', bodyTemplate: subj },
+      { id: 'recipient', heading: 'Guests', bodyTemplate: guestCount ? `${guestCount} guests` : valStr('invitees') },
+      {
+        id: 'body',
+        heading: 'Invitation body',
+        bodyTemplate:
+          `Dear ${invitees ? 'Guests' : '[Guest Name(s)]'},\n\n`
+          + `You are cordially invited${optVal('event_title') ? ` to ${optVal('event_title')}` : ' to join us'}.\n\n`
+          + `${valStr('message')}\n\n`
+          + `Date: ${valStr('event_date')}\n`
+          + `Time: ${eventTime || '[Event Time]'}\n`
+          + `Venue: ${valStr('venue')}`
+          + `${guestCount ? `\nGuests: ${guestCount}` : ''}`
+          + `${invitees ? `\n\nInvited Guests:\n${invitees}` : ''}`
+          + `${rsvp ? `\n\nRSVP: ${rsvp}` : ''}\n\n`
+          + `Warm regards,\n${valStr('host_name')}`,
+      },
+    ];
+  } else if (dt === 'general_document') {
+    const docTitle = optVal('subject') || optVal('document_title') || bp.title;
+    const rec = optVal('recipient');
+    const notes = optVal('next_steps');
+    sections = [
+      { id: 'header', heading: 'Title', bodyTemplate: docTitle },
+      {
+        id: 'body',
+        heading: 'Document body',
+        bodyTemplate:
+          `${rec ? `To: ${rec}\n` : ''}Date: ${valStr('document_date')}\n\n`
+          + `${valStr('details')}`
+          + `${notes ? `\n\n${notes}` : ''}\n\n`
+          + `Prepared by: ${valStr('prepared_by')}`,
+      },
     ];
   } else {
     const recipientFieldExists = bp.fields.some((f) => f.key === 'recipient');

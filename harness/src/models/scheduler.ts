@@ -1330,22 +1330,24 @@ export class QuiktoolsResourceScheduler {
   async deleteModel(modelId: string): Promise<void> {
     const manifest = getManifest(modelId);
     const runtime: RuntimeKind = manifest ? manifest.runtime : (/-MLC$/i.test(modelId) ? 'webllm' : 'transformers');
-    // 1. Release any slot that holds it.
+    // 1. Release any slot that holds or is loading this model.
     for (const id of SLOT_IDS) {
       const slot = this.slots[id];
       if (slot.loadedModelId === modelId || slot.desiredModelId === modelId) {
+        this.abortLoad(id);
         await this.offload(id, 'delete-model');
+        if (slot.desiredModelId === modelId) {
+          slot.desiredModelId = null;
+        }
+        if (slot.diagnostics && slot.diagnostics.modelId === modelId) {
+          slot.diagnostics = null;
+        }
       }
     }
-    // 2. Ask a temporary worker to call the runtime's own delete API.
-    const url = runtime === 'webllm'
-      ? this.opts.workerUrls.llm
-      : (manifest && manifest.task === 'voice_asr'
-        ? this.opts.workerUrls.voice || this.opts.workerUrls.onnx
-        : (manifest && manifest.task === 'chat' ? this.opts.workerUrls.onnx : this.opts.workerUrls.vision || this.opts.workerUrls.onnx));
-    if (url) {
+    // 2. For WebLLM, ask a temporary worker to clear its internal cache index too.
+    if (runtime === 'webllm' && this.opts.workerUrls.llm) {
       try {
-        const worker = new Worker(url);
+        const worker = new Worker(this.opts.workerUrls.llm);
         await new Promise<void>((resolve) => {
           const requestId = this.nextRequestId('del');
           let settled = false;
@@ -1356,7 +1358,7 @@ export class QuiktoolsResourceScheduler {
             terminateWorker(worker);
             resolve();
           };
-          const timer = setTimeout(finish, 20000);
+          const timer = setTimeout(finish, 4000);
           worker.onmessage = (ev: MessageEvent) => {
             const data = ev.data as WorkerEvent;
             if (data && (data.type === 'UNLOADED' || data.type === 'ERROR') && data.requestId === requestId) finish();
@@ -1365,7 +1367,7 @@ export class QuiktoolsResourceScheduler {
           worker.postMessage({ type: 'DELETE_CACHE', requestId, modelId } satisfies WorkerRequest);
         });
       } catch {
-        /* fall through to the direct cache sweep */
+        /* fall through to direct cache sweep */
       }
     }
     // 3. Direct Cache Storage sweep for this model's files.
@@ -1378,8 +1380,8 @@ export class QuiktoolsResourceScheduler {
     await deleteMeta(modelId);
     for (const id of SLOT_IDS) {
       const slot = this.slots[id];
-      if (!slot.loadedModelId && slot.desiredModelId === modelId && slot.state !== 'offloaded') {
-        this.setSlot(slot, { state: 'offloaded', stage: 'Model removed from this device', percent: 0 });
+      if (!slot.loadedModelId && !slot.desiredModelId) {
+        this.setSlot(slot, { state: 'idle', loadState: 'READY', cacheHit: false, actualBytesDownloaded: 0, stage: 'Model removed from this device', percent: 0 });
       }
     }
     await refreshStorage();

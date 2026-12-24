@@ -2457,19 +2457,20 @@ function templateFor(doc) {
 /* ============================================================
    Document assembly
    ============================================================ */
-function renderDocument(ws, rawDoc) {
+function renderDocument(ws, rawDoc, renderOpts = {}) {
+  const showMissingChips = renderOpts.missingChips !== false;
   // Modular / blueprint documents dispatch explicitly by documentFamily first, preserving legacy fallback paths.
   if (rawDoc && rawDoc.type === 'custom' && rawDoc.blueprint && window.QuikHarness) {
     const bp = rawDoc.blueprint;
     if ((bp.documentFamily || bp.design) && window.QuikHarness.composition && typeof window.QuikHarness.composition.render === 'function') {
       try {
-        const res = window.QuikHarness.composition.render(bp, { brand: ws.brand, missingChips: true });
+        const res = window.QuikHarness.composition.render(bp, { brand: ws.brand, missingChips: showMissingChips });
         if (res && res.html) return res.html;
       } catch (err) { /* fall through to renderCustomDocHtml / standard renderer */ }
     }
     if (window.QuikHarness.documents) {
       try {
-        return window.QuikHarness.documents.renderCustomDocHtml(bp, { brand: ws.brand, missingChips: true });
+        return window.QuikHarness.documents.renderCustomDocHtml(bp, { brand: ws.brand, missingChips: showMissingChips });
       } catch (err) { /* fall through to the standard renderer */ }
     }
   }

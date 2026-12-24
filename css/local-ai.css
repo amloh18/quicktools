@@ -879,7 +879,18 @@ body[data-view="local-ai"] #aiTopBtn{display:none}
 /* ============================================================
    Document Studio Right Sidebar (.ds-panel inside #docsSidebar)
    ============================================================ */
-.ds-panel .rd-head,.ds-head{flex:0 0 auto}
+.ds-panel .rd-head,.ds-head{flex:0 0 auto;flex-wrap:nowrap}
+.docs-sidebar .rd-title{flex:1 1 auto;min-width:0;overflow:hidden}
+.docs-sidebar .rd-title h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.docs-sidebar .ds-head .btn,.docs-sidebar .ds-head .icon-btn{flex:0 0 auto;white-space:nowrap}
+.docs-sidebar .ds-sec h4,.docs-sidebar .rd-sec-head{flex-wrap:nowrap;gap:8px;min-width:0}
+.docs-sidebar .ds-sec h4 > span,.docs-sidebar .rd-sec-head h3,.docs-sidebar .ds-tpl-card b,.docs-sidebar .ds-tpl-card small,.docs-sidebar .ds-stamp-row b,.docs-sidebar .ds-stamp-row small,.docs-sidebar label.field > span,.docs-sidebar .ds-item-grid label span{
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.docs-sidebar .ds-tpl-card b,.docs-sidebar .ds-tpl-card small,.docs-sidebar .ds-stamp-row b,.docs-sidebar .ds-stamp-row small{display:block;max-width:100%}
+.docs-sidebar .btn,.docs-sidebar .check-pill,.docs-sidebar .seg-mini button,.docs-sidebar .ds-sec h4 small{white-space:nowrap;flex:0 0 auto}
+.docs-sidebar .ds-row,.docs-sidebar .ds-stamp-row,.docs-sidebar .ds-logo-prev{flex-wrap:nowrap}
+.docs-sidebar .ds-stamp-row > span{min-width:0;flex:1 1 auto}
 .ds-tabs{
   flex:0 0 auto;display:flex;align-items:center;gap:4px;padding:8px 10px;min-height:44px;
   border-bottom:1px solid var(--ax-line);background:var(--ax-surface-2);overflow-x:auto;

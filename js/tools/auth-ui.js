@@ -90,7 +90,7 @@ var AuthUI = (() => {
       <section class="auth-page">
         <div class="auth-art">
           <a class="auth-brand" href="#/" aria-label="QuikTools home">
-            <img class="mark" src="/logo.png?v=20261105v9" alt="" width="36" height="36" aria-hidden="true" />
+            <img class="mark" src="/assets/logo.png?v=20261105v9" alt="" width="36" height="36" aria-hidden="true" />
             <strong>Quik<span>Tools</span></strong>
           </a>
           <div class="auth-stage">

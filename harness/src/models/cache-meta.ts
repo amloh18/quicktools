@@ -255,9 +255,11 @@ export async function deleteModelCacheFiles(modelId: string): Promise<number> {
       const cache = await caches.open(key);
       const reqs = await cache.keys();
       for (const req of reqs) {
-        const url = String(req.url || '').toLowerCase();
-        if (!url.includes(slug)) continue;
-        if (!/huggingface|mlc|onnx|transformers/i.test(url) && !/transformers|webllm|mlc/i.test(key)) continue;
+        const rawUrl = String(req.url || '');
+        let low = rawUrl.toLowerCase();
+        try { low = decodeURIComponent(low); } catch { /* keep raw */ }
+        if (!low.includes(slug)) continue;
+        if (!/huggingface|hf\.co|xethub|mlc|onnx|transformers/i.test(low) && !/transformers|webllm|mlc/i.test(key)) continue;
         if (await cache.delete(req)) removed += 1;
       }
     }
@@ -387,7 +389,7 @@ export async function reconcileModelCaches(
 
   for (const meta of metas) {
     const inv = inventory.scanned ? inventory.byModel[meta.modelId] : undefined;
-    const onDisk = inv ? inv.bytes : meta.bytes;
+    const onDisk = inventory.scanned ? (inv ? inv.bytes : 0) : meta.bytes;
     if (inventory.scanned && (onDisk <= 0 || inv?.partial)) {
       evicted.push(meta);
       await deleteMeta(meta.modelId);
