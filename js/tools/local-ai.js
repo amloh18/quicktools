@@ -950,7 +950,7 @@
       // The harness facade speaks the same protocol as ai-worker.js, but runs the
       // model inside the resource scheduler (Web Locks, offload-not-delete, quota checks).
       const harness = window.QuikHarness;
-      worker = (harness && typeof harness.createChatWorker === 'function' && harness.createChatWorker()) || new Worker('/ai-worker.js?v=20261221z10');
+      worker = (harness && typeof harness.createChatWorker === 'function' && harness.createChatWorker()) || new Worker('/js/tools/ai-worker.js?v=20261221z10');
       worker.onmessage = onWorkerMessage;
       worker.onerror = (ev) => {
         workerFailed = true;

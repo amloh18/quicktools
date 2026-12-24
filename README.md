@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="logo.png" alt="QuikTools logo" width="76" height="76" />
+<img src="assets/logo.png" alt="QuikTools logo" width="76" height="76" />
 
 # QuikTools
 
@@ -170,7 +170,7 @@ npm run dev               # Runs on http://localhost:8080
 ### Architecture & Reference Docs
 
 - [Local AI Architecture Guide](docs/LOCAL_AI_ARCHITECTURE.md) — Hosted harness, browser runtime, model tiers, and storage lifecycle
-- [Harness Implementation Guide](guide.md) — Detailed engineering architecture for the browser AI runtime, tool registry, and document/slide engines
+- [Harness Implementation Guide](docs/guide.md) — Detailed engineering architecture for the browser AI runtime, tool registry, and document/slide engines
 
 ---
 
