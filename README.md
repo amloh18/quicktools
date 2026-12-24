@@ -8,7 +8,7 @@
 
 *Zero uploads. Zero paywalls. Meet **Quik**, your local AI & document studio assistant.*
 
-[![Live Domain](https://img.shields.io/badge/web-thequiktools.com-161605?style=for-the-badge)](https://thequiktools.com)
+[![Live Domain](https://img.shields.io/badge/web-thequiktools.com-161605?style=for-the-badge)](https://thequiktools.com,https://thequiktools.com)
 [![Privacy](https://img.shields.io/badge/privacy-100%25%20local%20in%20browser-16a34a?style=for-the-badge)](#-privacy--architecture)
 [![AI Engine](https://img.shields.io/badge/Local%20AI-WebLLM%20%2B%20Transformers.js-2563eb?style=for-the-badge)](#-home-ai-chat--conversational-studio)
 [![License & Free](https://img.shields.io/badge/access-Free%20for%20everyone-f59e0b?style=for-the-badge)](#-support-quiktools)
@@ -175,5 +175,5 @@ npm run dev               # Runs on http://localhost:8080
 ---
 
 <div align="center">
-  Made with care for an open, private, and free web · <a href="https://thequiktools.com">thequiktools.com</a>
+  Made with care for an open, private, and free web · <a href="[https://howbowdat.com,https://thequiktools.com]">thequiktools.com</a>
 </div>
