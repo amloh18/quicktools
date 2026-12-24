@@ -73,18 +73,16 @@ export function mascotStateFromRuntime(status: string, ready = false, opts: { wa
   return status === 'ready' ? 'idle' : currentState === 'waiting_for_user' ? 'waiting_for_user' : 'idle';
 }
 
-function ensureCopyBubble(): HTMLElement | null {
-  if (typeof document === 'undefined' || !document.body) return null;
-  let el = document.getElementById('qtMascotCopy');
+function ensureRailCopy(rail: HTMLElement): HTMLElement {
+  let el = rail.querySelector<HTMLElement>('[data-mascot-copy]');
   if (el) return el;
-  el = document.createElement('div');
-  el.id = 'qtMascotCopy';
-  el.className = 'qt-mascot-copy';
+  el = document.createElement('p');
+  el.className = 'rail-pet-status';
+  el.dataset.mascotCopy = '';
   el.setAttribute('role', 'status');
   el.setAttribute('aria-live', 'polite');
   el.hidden = true;
-  el.innerHTML = '<span class="qt-mascot-copy-pet pet" data-pet aria-hidden="true"><span class="pet-body">' + MINI_SVG + '</span></span><span class="qt-mascot-copy-text"></span>';
-  document.body.appendChild(el);
+  rail.appendChild(el);
   return el;
 }
 
@@ -94,15 +92,23 @@ function applyToDom(state: MascotState, copy: string): void {
   document.querySelectorAll<HTMLElement>('.pet').forEach((pet) => {
     pet.dataset.mascotState = state;
   });
-  const bubble = ensureCopyBubble();
-  if (bubble) {
-    const textEl = bubble.querySelector<HTMLElement>('.qt-mascot-copy-text');
-    if (textEl) textEl.textContent = copy;
-    bubble.hidden = !copy;
-    bubble.dataset.state = state;
-    const pet = bubble.querySelector<HTMLElement>('.pet');
-    if (pet) pet.dataset.mascotState = state;
+  /* Status copy lives inside the sidebar mascot card, below the pet — never as a floating popup. */
+  const oldPopup = document.getElementById('qtMascotCopy');
+  if (oldPopup) oldPopup.remove();
+  const rail = document.getElementById('railPet');
+  if (rail) {
+    const copyEl = ensureRailCopy(rail);
+    copyEl.textContent = copy;
+    copyEl.hidden = !copy;
+    copyEl.dataset.state = state;
+    rail.classList.toggle('has-status', Boolean(copy));
   }
+  document.querySelectorAll<HTMLElement>('[data-mascot-copy]').forEach((el) => {
+    if (el.closest('#railPet')) return;
+    el.textContent = copy;
+    el.hidden = !copy;
+    el.dataset.state = state;
+  });
   const isWaiting = state === 'waiting_for_user';
   const activeKind = (document.body && document.body.dataset.studioKind) || 'doc';
   document.querySelectorAll<HTMLElement>('[data-ds-wait-foot]').forEach((foot) => {

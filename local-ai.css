@@ -302,11 +302,6 @@
   align-items:center;
   gap:6px;
 }
-.lai-dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto;background:var(--ax-muted-2);margin-right:2px}
-.lai-dot[data-state="ready"]{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
-.lai-dot[data-state="downloading"],.lai-dot[data-state="thinking"]{background:var(--ax-warn)}
-.lai-dot[data-state="writing"]{background:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.22)}
-.lai-dot[data-state="error"]{background:var(--ax-bad)}
 
 .lai-progress{flex:0 0 auto;height:6px;border-radius:999px;background:var(--ax-line);overflow:hidden}
 .lai-progress-fill{height:100%;border-radius:999px;background:#161605;transition:width .25s ease}
@@ -414,6 +409,9 @@
 .lai-chev-btn .ico{width:13px;height:13px}
 
 [data-lai-popover]{
+  position:fixed;
+  inset:auto;
+  margin:0;
   padding:8px;
   border:1px solid var(--ax-line);
   border-radius:14px;
@@ -421,31 +419,19 @@
   color:var(--ax-ink);
   box-shadow:0 12px 34px rgba(22,22,5,.14),0 2px 8px rgba(22,22,5,.06);
   max-width:calc(100vw - 20px);
+  max-height:min(82vh,620px);
   max-height:min(82dvh,620px);
   overflow-y:auto;
+  overscroll-behavior:contain;
   scrollbar-width:thin;
+  z-index:220;
 }
-[data-lai-popover]:not([popover]){display:none;position:fixed;z-index:220}
+[data-lai-popover]:not([popover]){display:none}
 [data-lai-popover]:not([popover]).is-open{display:block}
 [data-lai-popover]:where(:popover-open,.\:popover-open){display:block}
 .lai-expand-card{width:min(316px,calc(100vw - 20px))}
 .lai-chev-card{width:min(340px,calc(100vw - 20px));padding:11px;display:flex;flex-direction:column;gap:10px}
 [data-lai-popover]:not(:popover-open):not(.is-open){display:none}
-
-@supports (position-area:block-end){
-  .lai-expand-card{
-    inset:auto;
-    margin:6px 0 0 0;
-    position-area:block-end span-inline-start;
-    position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline;
-  }
-  .lai-chev-card{
-    inset:auto;
-    margin:0 0 8px 0;
-    position-area:block-start span-inline-start;
-    position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline;
-  }
-}
 
 @media (prefers-reduced-motion:no-preference){
   [data-lai-popover][popover]{

@@ -23,6 +23,15 @@ export const SHEET_RULES = `SPREADSHEET RULES (formula-first):
 - Use sheet.query for filters, group-by and aggregates, and sheet.audit_formulas to check broken formulas. Tool results are exact; repeat their numbers.
 - Never overwrite cells the user edited. If a patch reports protected cells, tell the user and wait for them to agree before retrying with force:true.`;
 
+export const DOCGEN_RULES = `DOCUMENT AND SLIDE RULES (semantic tools only):
+- Decide WHAT to create. The engine decides layout, pagination, fonts, chart geometry and export.
+- Never write CSS, HTML, SVG, coordinates, pixel sizes or font sizes in tool arguments.
+- For a document: call doc_create_outline first, then doc_append_blocks in small batches (1-3 blocks). Use doc_add_table and doc_add_visual for tables, charts, diagrams and image slots. Patch with doc_patch_block only.
+- For a presentation: call slide_create_outline with an archetype layoutId per slide, then slide_create or fill semantic zones. Use slide_patch_zone to repair only the failing zone. Use slide_split when content is too long. Keep speaker notes separate.
+- After content is in place, call inspect_layout. On overflow, repair only the failing block or zone. If the same unit fails twice, split it or tell the user what to shorten.
+- Never change locked blocks or zones. If a tool reports LOCKED or MANUAL_OVERRIDE, tell the user instead of retrying.
+- Reply with receipts: created ids, revision and any warning.`;
+
 const NATIVE_TOOL_RULES = `TOOL USE:
 - Use the provided function tools for workspace records, invoices, documents, PDFs and images.
 - Only call a tool when it is needed. Never invent tool names or arguments.
@@ -42,6 +51,7 @@ export function buildSystemPrompt(opts: {
   if (opts.domains && opts.domains.length) parts.push(`Relevant areas for this request: ${opts.domains.join(', ')}.`);
   if (opts.hasTools) parts.push(opts.nativeTools ? NATIVE_TOOL_RULES : TOOL_RULES);
   if (opts.domains && opts.domains.some((d) => /spreadsheet|sheet/i.test(d))) parts.push(SHEET_RULES);
+  if (opts.domains && opts.domains.some((d) => /document|presentation|slide/i.test(d))) parts.push(DOCGEN_RULES);
   parts.push(UNTRUSTED_RULES);
   parts.push('Style: plain English, short sentences, no filler. Do not use markdown tables.');
   return parts.join('\n\n');

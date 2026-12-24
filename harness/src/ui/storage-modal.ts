@@ -1,11 +1,20 @@
-/* Models & Storage modal, Runtime Status pill and Guest badge.
-   - Runtime status pill: Idle / Loading / Running / Offloaded / Recovering. Click → Models & Storage.
-   - Modal lists every manifest: download size, cached bytes, loaded state, Offload GPU (keeps files)
-     and an explicit Delete from disk button (with confirmation). Storage usage bar + persist state.
+/* Models & Storage sidebar, Runtime Status pill and Guest badge.
+   - Runtime status pill: Idle / Loading / Running / Offloaded / Recovering. Click → Models & Storage sidebar.
+   - Sidebar lists every manifest grouped under its category (Chat, Voice, Vision, Image generation,
+     Embeddings), with real cached bytes from Cache Storage, active runtimes with Cancel / Offload,
+     and an explicit Delete from disk button (with confirmation).
+   - Storage bar + real split: model files vs other site data + persist state.
    - Guest badge: "Guest mode — sign in to save chats & settings" (hidden when logged in). */
 import type { ModelManifest, RuntimeSnapshot, SlotId, SlotState } from '../types';
 import type { QuiktoolsResourceScheduler } from '../models/scheduler';
-import type { ModelMetaEntry } from '../models/cache-meta';
+import {
+  reconcileModelCaches,
+  type ModelMetaEntry,
+  type CacheInventory,
+} from '../models/cache-meta';
+import { probeDevice } from '../models/device';
+import { MODEL_CATEGORY_INFO } from '../models/manifest';
+import { assessCatalogue, checkBrowserSupport, type ModelCompatibility } from '../models/compatibility';
 import { escapeHtml } from '../util/misc';
 import { formatBytes } from '../context/attachment-utils';
 import { confirmDialog } from './confirm';
@@ -34,7 +43,20 @@ export function slotPillText(snaps: RuntimeSnapshot[]): { text: string; state: S
   const titleParts = list.map((s) => `${s.slot}: ${s.state}${s.loadedModelId ? ` (${s.loadedModelId})` : ''}`);
   const title = `${titleParts.join(' · ')}. Click for Models & Storage.`;
   if (target.state === 'running') return { text: target.slot === 'imggen' ? 'Generating image' : target.slot === 'vision' ? 'Running vision' : 'Running', state: 'running', title };
-  if (target.state === 'loading') return { text: `Loading${target.percent ? ` ${Math.round(target.percent)}%` : ''}`, state: 'loading', title };
+  if (target.state === 'loading') {
+    const label = target.loadState === 'DOWNLOADING'
+      ? `Downloading${target.percent ? ` ${Math.round(target.percent)}%` : ''}`
+      : target.loadState === 'CHECKING_CACHE'
+        ? 'Checking storage'
+        : target.loadState === 'VERIFYING'
+          ? 'Verifying'
+          : target.loadState === 'INITIALIZING_GPU'
+            ? 'Initializing GPU'
+            : (target.loadState === 'LOADING_FROM_CACHE' || target.loadState === 'CACHE_HIT')
+              ? `Loading cached${target.percent ? ` ${Math.round(target.percent)}%` : ''}`
+              : `Loading${target.percent ? ` ${Math.round(target.percent)}%` : ''}`;
+    return { text: label, state: 'loading', title };
+  }
   if (target.state === 'recovering') return { text: 'Recovering', state: 'recovering', title };
   if (target.state === 'failed') return { text: 'Error', state: 'failed', title };
   if (target.state === 'ready') return { text: 'Ready', state: 'ready', title };
@@ -48,22 +70,65 @@ export function storageBarPercent(usage: number, quota: number): number {
   return Math.max(0, Math.min(100, Math.round((usage / quota) * 100)));
 }
 
-export function modelRowState(manifest: ModelManifest, cachedBytes: Record<string, number>, snaps: RuntimeSnapshot[]): { cached: boolean; cachedBytes: number; loadedSlot: SlotId | null; loaded: boolean; taskLabel: string } {
+export function modelRowState(
+  manifest: ModelManifest,
+  cachedBytes: Record<string, number>,
+  snaps: RuntimeSnapshot[],
+  partialModels?: Record<string, boolean>,
+): { cached: boolean; partial: boolean; cachedBytes: number; loadedSlot: SlotId | null; loaded: boolean; loading: boolean; taskLabel: string } {
   const bytes = Number(cachedBytes[manifest.id] || 0);
+  const partial = Boolean(partialModels && partialModels[manifest.id] && bytes > 0);
   const hit = (snaps || []).find((s) => s.loadedModelId === manifest.id);
-  const slotForTask: Record<string, SlotId> = { chat: 'chat', vision_bg: 'vision', vision_inpaint: 'vision', vision_upscale: 'vision', image_gen: 'imggen' };
+  const isLoading = Boolean(hit && hit.state === 'loading');
+  const slotForTask: Record<string, SlotId> = { chat: 'chat', vision_bg: 'vision', vision_inpaint: 'vision', vision_upscale: 'vision', image_gen: 'imggen', voice_asr: 'voice' };
   const fallbackSlot = (snaps || []).find((s) => s.slot === slotForTask[manifest.task] && s.desiredModelId === manifest.id);
-  const loadedSlot = hit ? hit.slot : (fallbackSlot && fallbackSlot.state === 'ready' ? fallbackSlot.slot : null);
+  const loadedSlot = hit && !isLoading ? hit.slot : (fallbackSlot && fallbackSlot.state === 'ready' ? fallbackSlot.slot : null);
   const TASK_LABEL: Record<string, string> = {
-    chat: 'Chat', vision_bg: 'Background removal', vision_inpaint: 'Object erase', vision_upscale: 'Upscale', image_gen: 'Image generation', embedding: 'Embeddings',
+    chat: 'Chat', vision_bg: 'Background removal', vision_inpaint: 'Object erase', vision_upscale: 'Upscale', image_gen: 'Image generation',
+    voice_asr: 'Voice', embedding: 'Embeddings',
   };
   return {
-    cached: bytes > 0,
+    cached: bytes > 0 && !partial,
+    partial,
     cachedBytes: bytes,
     loadedSlot,
     loaded: Boolean(loadedSlot),
+    loading: isLoading,
     taskLabel: TASK_LABEL[manifest.task] || manifest.task,
   };
+}
+
+export interface ModelCategoryGroup {
+  key: string;
+  title: string;
+  subtitle: string;
+  models: ModelManifest[];
+}
+
+const MODEL_CATEGORIES: Array<{ key: string; title: string; subtitle: string; match: (m: ModelManifest) => boolean }> = [
+  { key: 'lite', title: MODEL_CATEGORY_INFO.lite.title, subtitle: MODEL_CATEGORY_INFO.lite.subtitle, match: (m) => m.task === 'chat' && (m.category || 'lite') === 'lite' },
+  { key: 'standard', title: MODEL_CATEGORY_INFO.standard.title, subtitle: MODEL_CATEGORY_INFO.standard.subtitle, match: (m) => m.task === 'chat' && m.category === 'standard' },
+  { key: 'advanced', title: MODEL_CATEGORY_INFO.advanced.title, subtitle: MODEL_CATEGORY_INFO.advanced.subtitle, match: (m) => m.task === 'chat' && m.category === 'advanced' },
+  { key: 'voice', title: 'Voice models', subtitle: 'Speech recognition and translation', match: (m) => m.task === 'voice_asr' },
+  { key: 'vision', title: 'Vision models', subtitle: 'Background removal, erase and upscale', match: (m) => ['vision_bg', 'vision_inpaint', 'vision_upscale'].includes(m.task) },
+  { key: 'image', title: 'Image generation models', subtitle: 'Create images on your device', match: (m) => m.task === 'image_gen' },
+  { key: 'embedding', title: 'Embedding models', subtitle: 'Local search and memory', match: (m) => m.task === 'embedding' },
+];
+
+/** Group model manifests under their category banner for the Models & Storage sidebar. */
+export function groupModelsByCategory(manifests: ModelManifest[]): ModelCategoryGroup[] {
+  const list = Array.isArray(manifests) ? manifests : [];
+  const groups: ModelCategoryGroup[] = [];
+  const used = new Set<string>();
+  for (const cat of MODEL_CATEGORIES) {
+    const models = list.filter((m) => cat.match(m));
+    if (!models.length) continue;
+    models.forEach((m) => used.add(m.id));
+    groups.push({ key: cat.key, title: cat.title, subtitle: cat.subtitle, models });
+  }
+  const rest = list.filter((m) => !used.has(m.id));
+  if (rest.length) groups.push({ key: 'other', title: 'Other models', subtitle: 'Additional local models', models: rest });
+  return groups;
 }
 
 /* ------------------------------ runtime pill ------------------------------ */
@@ -172,50 +237,71 @@ export function mountGuestBadge(isLoggedIn: () => boolean, onAuthChange: (fn: ()
   }
 }
 
-/* ---------------------------- Models & Storage modal ---------------------------- */
+/* ---------------------------- Models & Storage sidebar ---------------------------- */
 
 export interface StorageModalDeps {
   scheduler: QuiktoolsResourceScheduler;
   manifests: ModelManifest[];
   refreshStorage: () => Promise<{ quota: number; usage: number; free: number }>;
   listMeta: () => Promise<ModelMetaEntry[]>;
+  /** Real Cache Storage scan grouped by manifest id. */
+  scanCaches?: () => Promise<CacheInventory>;
 }
 
-const TASK_ORDER: Record<string, number> = { chat: 0, vision_bg: 1, vision_inpaint: 2, vision_upscale: 3, image_gen: 4, embedding: 5 };
+const SLOT_LABELS: Record<SlotId, string> = { chat: 'Chat model', vision: 'Vision model', imggen: 'Image generation', voice: 'Voice model' };
 
-export function openStorageModal(deps: StorageModalDeps): void {
-  if (typeof document === 'undefined') return;
-  const existing = document.getElementById('qtStorageBackdrop');
-  if (existing) existing.remove();
-  const backdrop = document.createElement('div');
-  backdrop.className = 'qt-modal-backdrop';
-  backdrop.id = 'qtStorageBackdrop';
-  backdrop.innerHTML = `
-    <div class="qt-modal qt-storage-modal" role="dialog" aria-modal="true" aria-labelledby="qtStorageTitle">
-      <div class="qt-storage-head">
-        <h3 id="qtStorageTitle">Models &amp; Storage</h3>
-        <button type="button" class="qt-storage-close" data-qt-storage-close aria-label="Close">✕</button>
+let activeCleanup: (() => void) | null = null;
+let activeHost: HTMLElement | null = null;
+
+export function unmountStorageSidebar(): void {
+  if (activeCleanup) {
+    const fn = activeCleanup;
+    activeCleanup = null;
+    try { fn(); } catch { /* ignore */ }
+  }
+  if (activeHost && activeHost.querySelector('.qt-storage-panel')) {
+    try { activeHost.replaceChildren(); } catch { /* ignore */ }
+  }
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('models-sidebar-open');
+  }
+  activeHost = null;
+}
+
+/** Render the Models & Storage panel inside the app's right push sidebar host. */
+export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): void {
+  if (!host || typeof document === 'undefined') return;
+  if (activeCleanup) {
+    const fn = activeCleanup;
+    activeCleanup = null;
+    try { fn(); } catch { /* ignore */ }
+  }
+  activeHost = host;
+
+  const panel = document.createElement('div');
+  panel.className = 'rd-panel qt-storage-panel';
+  panel.innerHTML = `
+    <div class="rd-head">
+      <div class="rd-title"><h2>Models &amp; Storage</h2></div>
+      <div class="rd-head-actions">
+        <button type="button" class="btn mini ghost" data-qt-storage-refresh>Refresh</button>
+        <button type="button" class="icon-btn" data-qt-storage-close aria-label="Close models and storage" title="Close">✕</button>
       </div>
-      <div data-qt-storage-body>
-        <p class="qt-storage-note">Loading storage details…</p>
-      </div>
+    </div>
+    <div class="rd-list qt-storage-body" data-qt-storage-body>
+      <p class="qt-storage-note">Loading storage details…</p>
     </div>`;
+  host.replaceChildren(panel);
+
+  const body = panel.querySelector('[data-qt-storage-body]') as HTMLElement | null;
   let closed = false;
-  let unsub: (() => void) | null = null;
   let refreshTimer = 0;
   let busy = false;
-
-  const close = (): void => {
-    if (closed) return;
-    closed = true;
-    if (refreshTimer) window.clearTimeout(refreshTimer);
-    document.removeEventListener('keydown', onKey, true);
-    if (unsub) unsub();
-    backdrop.remove();
-  };
-  const onKey = (ev: KeyboardEvent): void => {
-    if (ev.key === 'Escape') { ev.preventDefault(); close(); }
-  };
+  let scan: CacheInventory | null = null;
+  let scanAt = 0;
+  let scanStale = true;
+  let lastStates = '';
+  let renderSeq = 0;
 
   const toast = (message: string, kind?: string): void => {
     try {
@@ -224,68 +310,231 @@ export function openStorageModal(deps: StorageModalDeps): void {
     } catch { /* optional */ }
   };
 
-  async function render(): Promise<void> {
-    if (closed) return;
-    const body = backdrop.querySelector('[data-qt-storage-body]') as HTMLElement | null;
-    if (!body) return;
+  const closeSidebar = (): void => {
+    const rs = (window as unknown as { QDRightSidebar?: { setMode?: (m: string) => void; getMode?: () => string } }).QDRightSidebar;
+    if (rs && typeof rs.setMode === 'function' && (!rs.getMode || rs.getMode() === 'models')) {
+      rs.setMode('none');
+    } else {
+      unmountStorageSidebar();
+    }
+  };
+
+  async function refreshScan(force = false): Promise<CacheInventory | null> {
+    if (!deps.scanCaches) return null;
+    if (!force && scan && Date.now() - scanAt < 1200) return scan;
+    try {
+      scan = await deps.scanCaches();
+      scanAt = Date.now();
+      scanStale = false;
+    } catch {
+      scan = null;
+    }
+    return scan;
+  }
+
+  async function render(forceScan = false): Promise<void> {
+    if (closed || !body) return;
+    const seq = ++renderSeq;
+    if (forceScan) scanStale = true;
+    if (scanStale || !scan) await refreshScan(true);
+
     let usage = 0; let quota = 0; let free = 0;
     try {
       const est = await deps.refreshStorage();
       usage = est.usage; quota = est.quota; free = est.free;
     } catch { /* ignore */ }
     let metaList: ModelMetaEntry[] = [];
-    try { metaList = await deps.listMeta(); } catch { metaList = []; }
-    const cachedBytes: Record<string, number> = {};
-    for (const meta of metaList) cachedBytes[meta.modelId] = Math.max(Number(meta.bytes) || 0, 1);
-    const snaps = deps.scheduler.snapshot();
+    let evictedList: ModelMetaEntry[] = [];
+    let updatesMap = new Map<string, { installedVersion: string; latestVersion: string }>();
+    try {
+      const reconciled = await reconcileModelCaches(deps.manifests);
+      metaList = reconciled.installed;
+      evictedList = reconciled.evicted;
+      for (const u of reconciled.updatesAvailable) updatesMap.set(u.modelId, u);
+    } catch {
+      try { metaList = await deps.listMeta(); } catch { metaList = []; }
+    }
+    const deviceCaps = await probeDevice(true).catch(() => null);
+    const browserSupport = deviceCaps ? checkBrowserSupport(deviceCaps) : checkBrowserSupport();
     let persisted: boolean | null = null;
     try {
       if (navigator.storage && typeof navigator.storage.persisted === 'function') persisted = await navigator.storage.persisted();
     } catch { persisted = null; }
-    if (closed) return;
+    if (closed || !body || seq !== renderSeq) return;
+
+    const cachedBytes: Record<string, number> = {};
+    const partialModels: Record<string, boolean> = {};
+    if (scan && scan.scanned) {
+      for (const m of deps.manifests) {
+        const entry = scan.byModel[m.id];
+        const bytes = Number(entry?.bytes || 0);
+        if (bytes > 0) {
+          cachedBytes[m.id] = bytes;
+          if (entry?.partial) partialModels[m.id] = true;
+        }
+      }
+    } else {
+      for (const meta of metaList) cachedBytes[meta.modelId] = Math.max(Number(meta.bytes) || 0, 1);
+    }
+    const cachedIds = new Set(Object.keys(cachedBytes).filter((id) => !partialModels[id]));
+    const compatMap: Map<string, ModelCompatibility> = deviceCaps
+      ? assessCatalogue(deps.manifests, deviceCaps, cachedIds)
+      : new Map();
+    const metaById = new Map(metaList.map((m) => [m.modelId, m]));
+
+    const metaModelBytes = metaList.reduce((sum, meta) => sum + Math.max(Number(meta.bytes) || 0, 0), 0);
+    const modelBytes = scan && scan.scanned ? scan.totalBytes : metaModelBytes;
+    const otherBytes = Math.max(0, usage - modelBytes);
+    const snaps = deps.scheduler.snapshot();
 
     const pct = storageBarPercent(usage, quota);
-    const persistText = persisted === true ? 'Persistent storage is on (the browser will not clear model files on its own).' : persisted === false ? 'Persistent storage was not granted; the browser may clear cached models if space runs low.' : '';
+    const persistText = persisted === true
+      ? 'Persistent storage is on (the browser will not clear model files on its own).'
+      : persisted === false
+        ? 'Persistent storage was not granted; the browser may clear cached models if space runs low.'
+        : '';
+    const breakdown = quota > 0
+      ? `${modelBytes > 0 ? `Models on disk: ${formatBytes(modelBytes)}.` : 'No model files on this device.'}${otherBytes > 0 ? ` Other site data: ${formatBytes(otherBytes)}.` : ''}`
+      : '';
     const storageHtml = `
       <div class="qt-storage-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
-      <p class="qt-storage-note">${quota > 0 ? `${formatBytes(usage)} used of ${formatBytes(quota)} available (${pct}%) · ${formatBytes(free)} free.` : 'Storage estimate is not available in this browser.'} ${escapeHtml(persistText)}</p>`;
+      <p class="qt-storage-note">${quota > 0 ? `${formatBytes(usage)} used of ${formatBytes(quota)} available (${pct}%) · ${formatBytes(free)} free. ${escapeHtml(breakdown)}` : 'Storage estimate is not available in this browser.'} ${escapeHtml(persistText)}</p>`;
 
-    const slotLabels: Record<SlotId, string> = { chat: 'Chat model', vision: 'Vision model', imggen: 'Image generation', voice: 'Voice model' };
-    const slotRows = snaps.map((s) => {
+    const compatBannerHtml = !browserSupport.supported
+      ? `<div class="qt-storage-alert is-bad"><b>Browser AI unavailable</b><p>${escapeHtml(browserSupport.reason)}</p></div>`
+      : '';
+    const evictedBannerHtml = evictedList.length
+      ? `<div class="qt-storage-alert is-warn"><b>Cached model cleared by browser</b><p>${escapeHtml(evictedList.map((e) => e.modelId).join(', '))} was evicted from browser storage. Re-download any compatible model below when ready — all non-AI tools continue working.</p></div>`
+      : '';
+
+    const slotForManifest = (m: ModelManifest): SlotId => {
+      if (m.task === 'vision_bg' || m.task === 'vision_inpaint' || m.task === 'vision_upscale') return 'vision';
+      if (m.task === 'image_gen') return 'imggen';
+      if (m.task === 'voice_asr') return 'voice';
+      return 'chat';
+    };
+
+    const renderModelRow = (m: ModelManifest, slotSnap?: RuntimeSnapshot): string => {
+      const st = modelRowState(m, cachedBytes, snaps, partialModels);
+      const compat = compatMap.get(m.id);
+      const meta = metaById.get(m.id);
+      const upd = updatesMap.get(m.id);
+      const targetSlot = slotForManifest(m);
+      const slotBusy = slotSnap?.state === 'loading' || slotSnap?.state === 'running';
+      const isSelected = slotSnap?.desiredModelId === m.id;
+      const canAct = !slotBusy;
+      const compatClass = compat
+        ? (compat.verdict === 'blocked' ? 'is-bad' : compat.verdict === 'caution' ? 'is-warn' : compat.verdict === 'recommended' ? 'is-cached' : '')
+        : '';
+      const advItems = [
+        `ID: ${m.id}`,
+        `Runtime: ${m.runtime}${compat ? ` (${compat.effectiveBackend})` : ''}`,
+        m.quantisation ? `Format: ${m.artifactFormat || m.runtime} · ${m.quantisation}` : '',
+        `Est. memory: ~${m.estimatedRuntimeMemoryMB} MB`,
+        m.defaultContextTokens ? `Context: ${m.defaultContextTokens} tokens` : '',
+        m.license ? `License: ${m.license}` : '',
+        meta?.verifiedAt ? `Verified: ${new Date(meta.verifiedAt).toLocaleDateString()}` : '',
+      ].filter(Boolean).join(' · ');
+
+      const loadingBadge = st.loading
+        ? `<span class="qt-model-tag is-warn">${slotSnap?.loadState === 'DOWNLOADING' ? 'Downloading' : 'Loading cached'}${slotSnap?.percent ? ` ${Math.round(slotSnap.percent)}%` : ''}</span>`
+        : '';
+      const diskBadge = st.cached
+        ? '<span class="qt-model-tag is-cached">On disk</span>'
+        : (st.partial ? '<span class="qt-model-tag is-warn">Partial cache</span>' : '');
+
+      return `<div class="qt-model-row${st.loaded ? ' is-loaded' : ''}${compat && !compat.allowed && !st.cached ? ' is-blocked' : ''}">
+        <div class="qt-model-info">
+          <b>${escapeHtml(m.displayName)}${diskBadge}${st.loaded ? '<span class="qt-model-tag is-loaded">In memory</span>' : ''}${loadingBadge}${upd ? '<span class="qt-model-tag is-exp">Update available</span>' : ''}${compat ? `<span class="qt-model-tag ${compatClass}">${escapeHtml(compat.badge)}</span>` : ''}${m.experimental ? '<span class="qt-model-tag is-exp">Experimental</span>' : ''}</b>
+          <small>Download ${formatBytes(m.downloadBytes)}${st.cached ? ` · cached ${formatBytes(st.cachedBytes)}` : st.partial ? ` · partial ${formatBytes(st.cachedBytes)} on disk` : ''}${m.intendedUse ? ` · ${escapeHtml(m.intendedUse)}` : m.note ? ` · ${escapeHtml(m.note)}` : ''}</small>
+          ${m.recommendedRequirements ? `<small>${escapeHtml(m.recommendedRequirements)}</small>` : ''}
+          ${compat && (compat.verdict === 'blocked' || compat.verdict === 'caution') ? `<small class="qt-compat-msg ${compatClass}">${escapeHtml(compat.reason)}</small>` : ''}
+          <details class="qt-adv-details">
+            <summary>Advanced model info</summary>
+            <small>${escapeHtml(advItems)}</small>
+          </details>
+        </div>
+        <div class="qt-model-actions">
+          ${canAct && !st.cached && !st.loading && compat?.allowed ? `<button type="button" class="btn mini primary" data-qt-install="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${st.partial ? 'Resume / Download' : 'Download'}</button>` : ''}
+          ${canAct && st.cached && !st.loaded && !st.loading ? `<button type="button" class="btn mini${isSelected ? '' : ' primary'}" data-qt-use="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${isSelected ? 'Load' : 'Switch &amp; load'}</button>` : ''}
+          ${canAct && upd ? `<button type="button" class="btn mini" data-qt-update="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">Update</button>` : ''}
+          ${st.loaded && st.loadedSlot ? `<button type="button" class="btn mini" data-qt-offload="${st.loadedSlot}">Offload</button>` : ''}
+          ${st.cached || st.partial ? `<button type="button" class="btn mini qt-danger" data-qt-delete="${escapeHtml(m.id)}" data-qt-name="${escapeHtml(m.displayName)}">Delete from disk</button>` : ''}
+        </div>
+      </div>`;
+    };
+
+    const groups = groupModelsByCategory(deps.manifests);
+    const groupsForSlot = (slotId: SlotId): ModelCategoryGroup[] => {
+      if (slotId === 'chat') return groups.filter((g) => g.key === 'lite' || g.key === 'standard' || g.key === 'advanced');
+      if (slotId === 'vision') return groups.filter((g) => g.key === 'vision');
+      if (slotId === 'imggen') return groups.filter((g) => g.key === 'image');
+      if (slotId === 'voice') return groups.filter((g) => g.key === 'voice');
+      return [];
+    };
+
+    const runtimeGroupsHtml = snaps.map((s) => {
+      const isLoading = s.state === 'loading' || s.state === 'unloading';
       const canOffload = s.state === 'ready' || s.state === 'running' || s.state === 'recovering' || s.state === 'failed';
-      return `<div class="qt-model-row${s.loadedModelId ? ' is-loaded' : ''}">
-        <div class="qt-model-info">
-          <b>${escapeHtml(slotLabels[s.slot] || s.slot)} <span class="qt-model-tag">${escapeHtml(s.state)}</span></b>
-          <small>${s.loadedModelId ? `Loaded: ${escapeHtml(s.loadedModelId)}${s.device ? ` · ${escapeHtml(s.device)}` : ''}` : s.desiredModelId ? `Selected: ${escapeHtml(s.desiredModelId)} (not loaded)` : 'Nothing selected'}${s.stage ? ` · ${escapeHtml(s.stage)}` : ''}</small>
+      const loadingText = s.state === 'loading' && s.percent ? ` · ${Math.round(s.percent)}%` : '';
+      const activeLine = s.loadedModelId
+        ? `${s.state === 'loading' ? 'Loading' : 'Loaded'}: ${escapeHtml(s.loadedModelId)}${s.device ? ` · ${escapeHtml(s.device)}` : ''}`
+        : s.desiredModelId
+          ? `Selected: ${escapeHtml(s.desiredModelId)} (not loaded)`
+          : 'Nothing selected';
+
+      const slotCats = groupsForSlot(s.slot);
+      const slotModelsHtml = slotCats.map((group) => {
+        const rows = group.models.map((m) => renderModelRow(m, s)).join('');
+        if (s.slot === 'chat') {
+          return `<div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
+            <div class="qt-model-cat">
+              <b>${escapeHtml(group.title)}</b>
+              <small>${escapeHtml(group.subtitle)}</small>
+            </div>
+            <div class="qt-storage-list">${rows}</div>
+          </div>`;
+        }
+        return `<div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
+          <div class="qt-storage-list">${rows}</div>
+        </div>`;
+      }).join('');
+
+      return `<section class="qt-runtime-group" data-qt-runtime="${s.slot}">
+        <div class="qt-model-slot${s.loadedModelId && s.state !== 'loading' ? ' is-loaded' : ''}">
+          <div class="qt-model-info">
+            <b>${escapeHtml(SLOT_LABELS[s.slot] || s.slot)} <span class="qt-model-tag">${escapeHtml(s.state)}</span></b>
+            <small>${activeLine}${loadingText}${s.stage ? ` · ${escapeHtml(s.stage)}` : ''}</small>
+          </div>
+          <div class="qt-model-actions">
+            ${isLoading && s.state === 'loading' ? `<button type="button" class="btn mini" data-qt-cancel="${s.slot}">Cancel</button>` : ''}
+            ${canOffload ? `<button type="button" class="btn mini" data-qt-offload="${s.slot}">Offload</button>` : ''}
+          </div>
         </div>
-        <div class="qt-model-actions">
-          ${canOffload ? `<button type="button" class="btn mini" data-qt-offload="${s.slot}">Offload GPU</button>` : ''}
-        </div>
-      </div>`;
+        <div class="qt-runtime-models">${slotModelsHtml || '<p class="qt-storage-note">No models registered for this runtime.</p>'}</div>
+      </section>`;
     }).join('');
 
-    const manifests = deps.manifests.slice().sort((a, b) => (TASK_ORDER[a.task] ?? 9) - (TASK_ORDER[b.task] ?? 9));
-    const modelRows = manifests.map((m) => {
-      const st = modelRowState(m, cachedBytes, snaps);
-      return `<div class="qt-model-row${st.loaded ? ' is-loaded' : ''}">
-        <div class="qt-model-info">
-          <b>${escapeHtml(m.displayName)}${st.cached ? '<span class="qt-model-tag is-cached">On disk</span>' : ''}${st.loaded ? '<span class="qt-model-tag is-loaded">In memory</span>' : ''}${m.experimental ? '<span class="qt-model-tag is-exp">Experimental</span>' : ''}</b>
-          <small>${escapeHtml(m.id)} · ${escapeHtml(st.taskLabel)} · download ${formatBytes(m.downloadBytes)}${st.cached ? ` · cached ${formatBytes(st.cachedBytes)}` : ''} · needs ${escapeHtml(m.minDeviceTier)} tier${m.note ? ` · ${escapeHtml(m.note)}` : ''}</small>
+    const extraGroups = groups.filter((g) => !['lite', 'standard', 'advanced', 'vision', 'image', 'voice'].includes(g.key));
+    const extraHtml = extraGroups.map((group) => `
+      <div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
+        <div class="qt-model-cat">
+          <b>${escapeHtml(group.title)}</b>
+          <small>${escapeHtml(group.subtitle)}</small>
         </div>
-        <div class="qt-model-actions">
-          ${st.cached ? `<button type="button" class="btn mini qt-danger" data-qt-delete="${escapeHtml(m.id)}" data-qt-name="${escapeHtml(m.displayName)}">Delete from disk</button>` : ''}
-        </div>
-      </div>`;
-    }).join('');
+        <div class="qt-storage-list">${group.models.map((m) => renderModelRow(m)).join('')}</div>
+      </div>`).join('');
 
+    const prevScroll = body.scrollTop;
     body.innerHTML = `
+      ${compatBannerHtml}
+      ${evictedBannerHtml}
       ${storageHtml}
-      <div class="qt-storage-actions"><button type="button" class="btn mini ghost" data-qt-storage-refresh>Refresh</button></div>
-      <div class="qt-section-title">Active runtimes</div>
-      <div class="qt-storage-list">${slotRows || '<p class="qt-storage-note">No runtime slots.</p>'}</div>
-      <div class="qt-section-title">Models on this device</div>
-      <p class="qt-storage-note">Offloading frees GPU memory but keeps cached files on disk. Delete removes the downloaded files from this browser only. Cached models are shared by guests and signed-in users on this device.</p>
-      <div class="qt-storage-list">${modelRows}</div>`;
+      <div class="qt-section-title">Active runtimes &amp; models</div>
+      <div class="qt-runtime-list">${runtimeGroupsHtml || '<p class="qt-storage-note">No runtime slots.</p>'}</div>
+      ${extraHtml}
+      <p class="qt-storage-note qt-storage-tip">Download once into browser storage and reuse across visits. Offloading frees GPU memory while keeping cached files on disk. Non-AI tools always work without downloading a model.</p>`;
+    body.scrollTop = prevScroll;
   }
 
   const scheduleRender = (): void => {
@@ -294,11 +543,47 @@ export function openStorageModal(deps: StorageModalDeps): void {
     refreshTimer = window.setTimeout(() => { refreshTimer = 0; void render(); }, 140);
   };
 
-  backdrop.addEventListener('click', (ev) => {
+  const onClick = (ev: MouseEvent): void => {
     const target = ev.target as HTMLElement | null;
     if (!target) return;
-    if (target === backdrop || target.closest('[data-qt-storage-close]')) { close(); return; }
-    if (target.closest('[data-qt-storage-refresh]')) { void render(); return; }
+    if (target.closest('[data-qt-storage-close]')) { closeSidebar(); return; }
+    if (target.closest('[data-qt-storage-refresh]')) { void render(true); return; }
+    const cancelBtn = target.closest('[data-qt-cancel]') as HTMLElement | null;
+    if (cancelBtn) {
+      const slot = (cancelBtn.dataset.qtCancel || 'chat') as SlotId;
+      deps.scheduler.abortLoad(slot);
+      scheduleRender();
+      return;
+    }
+    const installBtn = target.closest('[data-qt-install],[data-qt-use],[data-qt-update]') as HTMLElement | null;
+    if (installBtn) {
+      if (busy) return;
+      const modelId = installBtn.dataset.qtInstall || installBtn.dataset.qtUse || installBtn.dataset.qtUpdate || '';
+      const slot = (installBtn.dataset.qtSlot || 'chat') as SlotId;
+      const isUpdate = Boolean(installBtn.dataset.qtUpdate);
+      if (!modelId) return;
+      busy = true;
+      deps.scheduler.setDesiredModel(slot, modelId);
+      void deps.scheduler.load(slot, { modelId, force: isUpdate }).then(
+        () => {
+          scanStale = true;
+          toast(`${modelId} is ready in your browser.`, 'ok');
+          if (slot === 'chat') {
+            try { window.dispatchEvent(new CustomEvent('qd:ai-model-selected', { detail: { modelId } })); } catch { /* ignore */ }
+          }
+        },
+        (err) => {
+          const msg = String((err as Error)?.message || err || 'Could not load model.');
+          if (!/cancelled|stopped/i.test(msg)) toast(msg, 'bad');
+        },
+      ).finally(() => {
+        busy = false;
+        scanStale = true;
+        scheduleRender();
+      });
+      scheduleRender();
+      return;
+    }
     const offloadBtn = target.closest('[data-qt-offload]') as HTMLElement | null;
     if (offloadBtn) {
       if (busy) return;
@@ -306,6 +591,7 @@ export function openStorageModal(deps: StorageModalDeps): void {
       const slot = (offloadBtn.dataset.qtOffload || 'chat') as SlotId;
       void deps.scheduler.offload(slot, 'user').catch((err) => toast(String((err as Error)?.message || err || 'Could not offload the model.'), 'bad')).finally(() => {
         busy = false;
+        scanStale = true;
         scheduleRender();
       });
       return;
@@ -325,6 +611,7 @@ export function openStorageModal(deps: StorageModalDeps): void {
         busy = true;
         try {
           await deps.scheduler.deleteModel(id);
+          scanStale = true;
           toast(`${name} was deleted from this browser.`, 'ok');
         } catch (err) {
           toast(String((err as Error)?.message || err || 'The model could not be deleted.'), 'bad');
@@ -334,12 +621,51 @@ export function openStorageModal(deps: StorageModalDeps): void {
         }
       })();
     }
+  };
+
+  panel.addEventListener('click', onClick);
+
+  lastStates = deps.scheduler.snapshot().map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ''}`).join('|');
+  const unsub = deps.scheduler.subscribe((snaps) => {
+    const key = snaps.map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ''}`).join('|');
+    if (key !== lastStates) {
+      lastStates = key;
+      scanStale = true;
+    }
+    scheduleRender();
   });
 
-  document.addEventListener('keydown', onKey, true);
-  document.body.appendChild(backdrop);
-  unsub = deps.scheduler.subscribe(() => scheduleRender());
-  void render();
+  activeCleanup = (): void => {
+    if (closed) return;
+    closed = true;
+    if (refreshTimer) window.clearTimeout(refreshTimer);
+    try { panel.removeEventListener('click', onClick); } catch { /* ignore */ }
+    try { unsub(); } catch { /* ignore */ }
+  };
+
+  void render(true);
+}
+
+/** Open the Models & Storage sidebar (toggles closed when it is already open). */
+export function openStorageSidebar(deps: StorageModalDeps): void {
+  if (typeof document === 'undefined') return;
+  const rs = (window as unknown as { QDRightSidebar?: { setMode?: (m: string) => void; getMode?: () => string } }).QDRightSidebar;
+  if (rs && typeof rs.setMode === 'function') {
+    const current = typeof rs.getMode === 'function' ? rs.getMode() : '';
+    rs.setMode(current === 'models' ? 'none' : 'models');
+    return;
+  }
+  // Fallback when the app sidebar controller is unavailable: use the existing push sidebar host.
+  const host = document.getElementById('docsSidebar');
+  if (!host) return;
+  host.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('docs-sidebar-open', 'models-sidebar-open');
+  mountStorageSidebar(host, deps);
+}
+
+/** Backwards-compatible alias: the old modal entry point now opens the sidebar. */
+export function openStorageModal(deps: StorageModalDeps): void {
+  openStorageSidebar(deps);
 }
 
 /* ------------------------------- privacy pill ------------------------------- */

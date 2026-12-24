@@ -56,6 +56,15 @@
   const state = {
     open: false,
     status: 'idle',
+    loadState: 'READY',
+    cacheHit: false,
+    actualBytesDownloaded: 0,
+    cacheLoadedMB: 0,
+    persisted: null,
+    storageWarning: '',
+    modelMissing: false,
+    cacheVerified: false,
+    storageHealth: null,
     progress: 0,
     progressText: '',
     loadedMB: 0,
@@ -107,6 +116,14 @@
   function getState() {
     return {
       status: state.status,
+      loadState: state.loadState,
+      cacheHit: state.cacheHit,
+      actualBytesDownloaded: state.actualBytesDownloaded,
+      cacheLoadedMB: state.cacheLoadedMB,
+      persisted: state.persisted,
+      storageWarning: state.storageWarning,
+      modelMissing: state.modelMissing,
+      cacheVerified: state.cacheVerified,
       progress: state.progress,
       progressText: state.progressText,
       loadedMB: state.loadedMB,
@@ -220,7 +237,7 @@
         const stgEl = box.querySelector('[data-lai-setup-stage]');
         const barEl = box.querySelector('[data-lai-setup-bar]');
         if (pctEl) pctEl.textContent = `${Number(snap.progress || 0)}%`;
-        if (stgEl) stgEl.textContent = snap.stage || 'Downloading…';
+        if (stgEl) stgEl.textContent = snap.stage || (snap.loadState === 'DOWNLOADING' ? 'Downloading…' : 'Preparing model…');
         if (barEl) barEl.style.width = `${Math.max(4, Number(snap.progress || 0))}%`;
         return;
       }
@@ -287,7 +304,7 @@
       host.replaceChildren(panel);
     }
     state.open = true;
-    checkOfflineReady(laiState.modelId);
+    void autoDetectAndLoadCachedModel(panel);
     renderLocalAiPage(panel);
     ensureDeviceAssessed(panel);
     if (sidebarUnsub) sidebarUnsub();
@@ -351,6 +368,184 @@
 
   let floatEl = null;
 
+  let statusCardEl = null;
+
+  function storageHealthApi() {
+    return window.QuikHarness && window.QuikHarness.storageHealth ? window.QuikHarness.storageHealth : null;
+  }
+
+  function chromeGuideHtml(isChrome) {
+    if (!isChrome) {
+      return `
+        <div class="qt-onboard-chrome-guide">
+          <p><b>How to keep cached AI models in your browser</b></p>
+          <p>1. Allow this site to store on-device website data in your browser privacy/storage settings.</p>
+          <p>2. Avoid "clear site data on close" or private/incognito sessions if you want the model to stay available on future visits.</p>
+          <p>Quiktools cannot directly read or change your browser settings; even with temporary storage, you can continue using AI whenever needed.</p>
+        </div>`;
+    }
+    return `
+      <div class="qt-onboard-chrome-guide">
+        <p><b>Recommended Chrome setting</b></p>
+        <p>Open <b>Chrome → Settings → Privacy and security → Site settings → Additional content settings → On-device site data</b> and choose <b>"Allow sites to save data on your device"</b>.</p>
+        <p>These settings can cause stored models to be removed: <b>"Delete data sites have saved to your device when you close all windows"</b> or <b>"Don't allow sites to save data on your device"</b>.</p>
+        <p>Browsers do not expose which exact setting you selected, and denying persistent storage does not mean site data is disabled — Quiktools works either way.</p>
+      </div>`;
+  }
+
+  function openStorageOnboardingModal(opts) {
+    const o = opts || {};
+    const sh = storageHealthApi();
+    const isChrome = sh && typeof sh.detectIsChrome === 'function' ? sh.detectIsChrome() : /Chrome|CriOS/i.test(navigator.userAgent || '');
+    const showRecoveryCopy = Boolean(o.missing);
+    const root = $('#modalRoot') || document.body;
+    const prev = document.getElementById('qtStorageOnboardWrap');
+    if (prev) prev.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'qtStorageOnboardWrap';
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="modal qt-onboard-modal" role="dialog" aria-modal="true" aria-labelledby="qtOnboardTitle" tabindex="-1">
+        <div class="modal-head">
+          <h2 id="qtOnboardTitle">${showRecoveryCopy ? 'Model cache missing — keep your AI model on this device' : 'Keep your AI model on this device'}</h2>
+          <button class="icon-btn" type="button" data-qt-ob="close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p>${showRecoveryCopy
+            ? 'Your previously downloaded AI model could not be found in browser storage. You can re-download it now and check Chrome site data settings so it stays saved across restarts.'
+            : 'Quiktools stores your downloaded AI model in your browser so you don’t have to download it again.'}</p>
+          <p>For the best experience, allow Chrome to save website data on your device and avoid automatically clearing Quiktools site data when closing your browser.</p>
+          <div id="qtObGuideSlot" hidden>${chromeGuideHtml(isChrome)}</div>
+          <div class="modal-actions" style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
+            <button class="btn ghost" type="button" data-qt-ob="guide">${isChrome ? 'How to configure Chrome' : 'Storage settings help'}</button>
+            <button class="btn ghost" type="button" data-qt-ob="dismiss">Not now</button>
+            <button class="btn primary" type="button" data-qt-ob="continue">${showRecoveryCopy ? 'Re-download model' : 'Continue to download'}</button>
+          </div>
+        </div>
+      </div>`;
+    root.appendChild(backdrop);
+    if (sh && typeof sh.setOnboardingState === 'function' && sh.getOnboardingState() === 'NOT_SHOWN') {
+      sh.setOnboardingState('SHOWN');
+    }
+
+    const close = (nextState) => {
+      if (sh && nextState && typeof sh.setOnboardingState === 'function') sh.setOnboardingState(nextState);
+      backdrop.remove();
+    };
+    backdrop.addEventListener('click', async (ev) => {
+      const actEl = ev.target.closest('[data-qt-ob]');
+      const act = actEl ? actEl.dataset.qtOb : '';
+      if (ev.target === backdrop || act === 'close' || act === 'dismiss') {
+        close('DISMISSED');
+        return;
+      }
+      if (act === 'guide') {
+        const slot = $('#qtObGuideSlot', backdrop);
+        if (slot) slot.hidden = !slot.hidden;
+        return;
+      }
+      if (act === 'continue') {
+        let pState = 'COMPLETED';
+        if (sh && typeof sh.requestPersistenceOnDownload === 'function' && o.modelId) {
+          const reqRes = await sh.requestPersistenceOnDownload(o.modelId).catch(() => null);
+          if (reqRes && !reqRes.persisted) pState = 'STORAGE_WARNING';
+        }
+        close(pState);
+        if (typeof o.onContinue === 'function') o.onContinue();
+      }
+    });
+  }
+
+  function closeStatusCard() {
+    if (statusCardEl) {
+      statusCardEl.remove();
+      statusCardEl = null;
+    }
+  }
+
+  function openStatusCard() {
+    if (statusCardEl && document.contains(statusCardEl)) {
+      closeStatusCard();
+      return;
+    }
+    const card = document.createElement('div');
+    card.id = 'qdAiStatusPopover';
+    card.className = 'qt-float-status-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Local AI storage and runtime status');
+    const mod = (typeof laiModelDef === 'function' ? laiModelDef(state.modelId) : null);
+    const modelName = (mod && mod.label) || state.modelId || 'Local AI';
+    const sh = storageHealthApi();
+    const isChrome = sh && typeof sh.detectIsChrome === 'function' ? sh.detectIsChrome() : true;
+    const h = state.storageHealth;
+    const downloadedStr = state.modelMissing
+      ? 'Model cache missing'
+      : state.status === 'downloading'
+        ? `Downloading (${state.progress || 0}%)`
+        : state.offlineReady || state.ready
+          ? 'Saved on this browser'
+          : 'Not downloaded';
+    const verifiedStr = state.cacheVerified || (h && h.cacheStatus === 'complete')
+      ? 'Verified'
+      : (h && h.cacheStatus === 'partial' ? 'Partial files' : 'Not verified');
+    const persistStr = state.persisted === true
+      ? 'Granted'
+      : state.persisted === false
+        ? 'Storage not persistent'
+        : (h && h.storageApiAvailable === false ? 'Storage unavailable' : 'Checking…');
+    const runtimeStr = state.ready
+      ? 'Ready'
+      : state.loadState === 'LOADING_FROM_CACHE'
+        ? 'Loading from browser storage'
+        : state.loadState === 'INITIALIZING_GPU'
+          ? 'Initializing GPU'
+          : state.loadState === 'VERIFYING'
+            ? 'Verifying files'
+            : state.loadState === 'DOWNLOADING'
+              ? 'Downloading'
+              : (state.status === 'error' ? 'Needs attention' : 'Idle');
+
+    card.innerHTML = `
+      <h4><span>Model status</span><button type="button" class="icon-btn" data-qt-sc="close" aria-label="Close">✕</button></h4>
+      <div class="qt-float-status-rows">
+        <div class="qt-float-status-row"><span>Model</span><b>${escHtml(modelName)}</b></div>
+        <div class="qt-float-status-row"><span>Storage</span><b>${escHtml(downloadedStr)}</b></div>
+        <div class="qt-float-status-row"><span>Cache check</span><b>${escHtml(verifiedStr)}</b></div>
+        <div class="qt-float-status-row"><span>Persistence</span><b>${escHtml(persistStr)}</b></div>
+        <div class="qt-float-status-row"><span>Runtime</span><b>${escHtml(runtimeStr)}</b></div>
+      </div>
+      ${state.storageWarning ? `<p style="margin:0 0 8px;color:var(--ax-muted);font-size:11.5px">${escHtml(state.storageWarning)}</p>` : ''}
+      ${state.lastError ? `<details style="margin:0 0 8px;font-size:11px"><summary>Status details</summary><p style="margin:4px 0 0">${escHtml(state.lastError)}</p></details>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <button type="button" class="btn mini primary" data-qt-sc="models">Models &amp; Storage</button>
+        ${(state.persisted === false || state.modelMissing) ? `<button type="button" class="btn mini ghost" data-qt-sc="guide">${isChrome ? 'Chrome storage help' : 'Storage help'}</button>` : ''}
+      </div>`;
+    document.body.appendChild(card);
+    statusCardEl = card;
+    card.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-qt-sc]');
+      if (!btn) return;
+      const act = btn.dataset.qtSc;
+      if (act === 'close') { closeStatusCard(); return; }
+      if (act === 'models') {
+        closeStatusCard();
+        if (window.QuikHarness && window.QuikHarness.ui && typeof window.QuikHarness.ui.openStorageSidebar === 'function') {
+          window.QuikHarness.ui.openStorageSidebar();
+        }
+        return;
+      }
+      if (act === 'guide') {
+        closeStatusCard();
+        openStorageOnboardingModal({
+          modelId: state.modelId,
+          missing: state.modelMissing,
+          onContinue: () => ensureLoaded({ modelId: state.modelId, force: true }),
+        });
+      }
+    });
+  }
+
   function ensureFloatProgress() {
     if (floatEl) return floatEl;
     if (!document.body) return null;
@@ -374,8 +569,14 @@
         cancelDownload();
         return;
       }
+      if (state.status === 'idle' && !location.hash.startsWith('#/writing')) {
+        openStatusCard();
+        return;
+      }
       if (!location.hash.startsWith('#/writing') && !location.hash.startsWith('#/local-ai')) {
         openPanel({ sidebar: true });
+      } else {
+        openStatusCard();
       }
     });
     floatEl = wrap;
@@ -386,7 +587,10 @@
     const wrap = ensureFloatProgress();
     if (!wrap) return;
     const st = state.status;
-    const visible = st === 'downloading' || st === 'thinking' || st === 'writing' || st === 'error';
+    const ls = state.loadState;
+    const activePhase = st === 'downloading' || st === 'thinking' || st === 'writing' || st === 'error';
+    const hasPersistentBadge = state.ready || state.offlineReady || state.modelMissing || state.persisted === false || location.hash.startsWith('#/local-ai');
+    const visible = activePhase || hasPersistentBadge;
     wrap.hidden = !visible;
     if (!visible) return;
 
@@ -397,24 +601,50 @@
 
     if (ring) {
       ring.dataset.state = st;
-      const pct = st === 'downloading' ? Math.max(2, state.progress || 0) : 100;
+      const pct = (st === 'downloading' || ls === 'LOADING_FROM_CACHE' || ls === 'DOWNLOADING')
+        ? Math.max(2, state.progress || 0)
+        : 100;
       ring.style.setProperty('--ai-progress', `${pct}%`);
     }
     if (pip) {
       pip.classList.toggle('is-happy', st === 'writing');
       pip.dataset.mood = st === 'thinking' ? 'focused' : st === 'writing' ? 'happy' : 'calm';
     }
-    if (cancelBtn) cancelBtn.hidden = st !== 'downloading';
+    if (cancelBtn) cancelBtn.hidden = !(st === 'downloading' || ls === 'DOWNLOADING' || ls === 'LOADING_FROM_CACHE');
     if (textEl) {
-      if (st === 'downloading') {
+      if (st === 'downloading' && ls === 'DOWNLOADING') {
         const mb = state.loadedMB ? ` · ${state.loadedMB}${state.totalMB ? '/' + state.totalMB : ''} MB` : '';
-        textEl.textContent = `Downloading AI ${state.progress || 0}%${mb}`;
+        textEl.textContent = `Downloading ${state.progress || 0}%${mb}`;
       } else if (st === 'thinking') {
-        textEl.textContent = state.stage || 'Loading local AI…';
+        if (ls === 'CHECKING_CACHE') {
+          textEl.textContent = 'Checking storage…';
+        } else if (ls === 'CACHE_HIT') {
+          textEl.textContent = 'Saved on this browser…';
+        } else if (ls === 'LOADING_FROM_CACHE') {
+          const pct = state.progress > 0 && state.progress < 100 ? ` ${state.progress}%` : '';
+          const mb = state.cacheLoadedMB ? ` · ${state.cacheLoadedMB}${state.totalMB ? '/' + state.totalMB : ''} MB` : '';
+          textEl.textContent = `Loading from browser storage${pct}${mb}`;
+        } else if (ls === 'VERIFYING') {
+          textEl.textContent = 'Verifying files…';
+        } else if (ls === 'INITIALIZING_GPU') {
+          textEl.textContent = 'Initializing GPU…';
+        } else {
+          textEl.textContent = state.stage || 'Loading local AI…';
+        }
       } else if (st === 'writing') {
         textEl.textContent = 'Writing locally…';
       } else if (st === 'error') {
-        textEl.textContent = 'Local AI error';
+        textEl.textContent = 'Storage or AI warning';
+      } else if (state.modelMissing) {
+        textEl.textContent = 'Model cache missing';
+      } else if (state.storageHealth && !state.storageHealth.storageApiAvailable) {
+        textEl.textContent = 'Storage unavailable';
+      } else if (state.ready) {
+        textEl.textContent = state.persisted === false ? 'Ready (temp storage)' : 'Ready';
+      } else if (state.offlineReady) {
+        textEl.textContent = state.persisted === false ? 'Storage not persistent' : 'Saved on this browser';
+      } else {
+        textEl.textContent = 'Not downloaded';
       }
     }
   }
@@ -478,19 +708,24 @@
     if (state.ready && state.modelId === targetModel && (!targetDevice || String(state.device || '').includes(targetDevice))) {
       return true;
     }
+    const modelChanged = state.modelId !== targetModel;
     state.modelId = targetModel;
     const w = ensureWorker();
     if (!w) return false;
-    const first = !state.loadAsked || (opts && opts.force) || state.modelId !== targetModel;
+    const first = !state.loadAsked || (opts && opts.force) || modelChanged;
     state.loadAsked = true;
 
     const beginLoad = (isCached) => {
       if (state.ready && state.modelId === targetModel) return;
       if (isCached) {
+        state.cacheHit = true;
+        state.loadState = 'LOADING_FROM_CACHE';
         hideProgress();
-        setStatus('thinking', targetEngine === 'webllm' ? 'Preparing cached WebLLM GPU engine…' : 'Loading cached local AI…');
+        setStatus('thinking', targetEngine === 'webllm' ? 'Loading cached WebLLM model…' : 'Loading cached model…');
         if (ui.state && !state.running) ui.state.textContent = 'Loading cached local AI into memory…';
       } else if (state.status !== 'downloading') {
+        state.cacheHit = false;
+        state.loadState = 'DOWNLOADING';
         setStatus('downloading', 'Downloading local AI to browser cache…');
         showProgress(state.progress, state.stage);
         if (ui.state && !state.running) ui.state.textContent = 'Downloading local AI to browser cache…';
@@ -511,6 +746,8 @@
     if (state.offlineReady && !(opts && opts.modelId)) {
       beginLoad(true);
     } else {
+      state.loadState = 'CHECKING_CACHE';
+      setStatus('thinking', 'Checking storage…');
       checkOfflineReady(targetModel).then((cached) => beginLoad(cached)).catch(() => beginLoad(false));
     }
     return true;
@@ -520,14 +757,37 @@
     state.loadAsked = false;
     state.running = false;
     state.done = true;
+    state.progress = 0;
+    state.loadedMB = 0;
+    state.totalMB = 0;
     if (ticker) { clearInterval(ticker); ticker = 0; }
     try { if (worker) worker.postMessage({ type: 'cancel_download' }); } catch (err) { /* ignore */ }
+    try {
+      const h = window.QuikHarness;
+      if (h && h.scheduler && typeof h.scheduler.abortLoad === 'function') h.scheduler.abortLoad('chat');
+    } catch (err) { /* ignore */ }
+    if (laiAgentAbort) { try { laiAgentAbort.abort(); } catch (err) { /* ignore */ } laiAgentAbort = null; }
+    if (typeof clearWatchdog === 'function') clearWatchdog();
+    if (typeof stopStreamingFlags === 'function') stopStreamingFlags();
+    laiState.running = false;
+    let resetSetup = false;
+    laiState.messages.forEach((m) => {
+      if (m && m.widget && m.widget.kind === 'first-time-setup' && m.widget.downloading) {
+        m.widget.downloading = false;
+        resetSetup = true;
+      }
+    });
     hideProgress();
     setStatus('idle', 'Download cancelled.');
     if (ui.state) ui.state.textContent = 'Download cancelled.';
     updateButtons();
     if (activeRunCallbacks && activeRunCallbacks.onCancel) activeRunCallbacks.onCancel();
     activeRunCallbacks = null;
+    if (resetSetup || laiState.messages.length) {
+      const host = activeChatHost();
+      if (host && document.contains(host) && !host.querySelector('.lai-sign-pad-box, .lai-text-edit-box')) renderLocalAiPage(host);
+    }
+    emit();
   }
 
   /* ---------------- target + typewriter ---------------- */
@@ -711,10 +971,21 @@
     }
 
     if (msg.type === 'status') {
+      if (msg.loadState) state.loadState = msg.loadState;
       if (msg.status === 'downloading') {
+        state.loadState = 'DOWNLOADING';
+        state.cacheHit = false;
         setStatus('downloading', msg.stage || 'Downloading local AI files (cached after first download)…');
         showProgress(state.progress, state.stage);
         if (ui.state) ui.state.textContent = 'Preparing local AI. You can type now; download runs in the background.';
+      } else if (msg.status === 'checking_cache' || msg.status === 'cache_hit' || msg.status === 'loading_cache' || msg.status === 'verifying' || msg.status === 'initializing_gpu') {
+        if (msg.status === 'checking_cache') state.loadState = 'CHECKING_CACHE';
+        else if (msg.status === 'cache_hit') { state.loadState = 'CACHE_HIT'; state.cacheHit = true; }
+        else if (msg.status === 'loading_cache') { state.loadState = 'LOADING_FROM_CACHE'; state.cacheHit = true; }
+        else if (msg.status === 'verifying') state.loadState = 'VERIFYING';
+        else if (msg.status === 'initializing_gpu') state.loadState = 'INITIALIZING_GPU';
+        setStatus('thinking', msg.stage || 'Loading cached model…');
+        if (ui.state) ui.state.textContent = msg.stage || 'Loading cached model…';
       } else if (msg.status === 'thinking') {
         setStatus('thinking', msg.stage || 'Working on it…');
         if (ui.state) ui.state.textContent = msg.stage || 'Working on it…';
@@ -727,10 +998,33 @@
       }
       if (msg.device) state.device = msg.device;
     } else if (msg.type === 'progress') {
-      setStatus('downloading', 'Downloading local AI files…');
-      showProgress(msg.percent, 'Downloading local AI files…', msg.loadedMB, msg.totalMB);
+      const fromCache = Boolean(
+        msg.isCachedRead
+        || state.cacheHit
+        || state.loadState === 'LOADING_FROM_CACHE'
+        || state.loadState === 'CACHE_HIT'
+        || state.loadState === 'INITIALIZING_GPU'
+        || (msg.loadState && msg.loadState !== 'DOWNLOADING')
+      );
+      if (fromCache) {
+        state.cacheHit = true;
+        state.loadState = msg.loadState && msg.loadState !== 'DOWNLOADING' ? msg.loadState : 'LOADING_FROM_CACHE';
+        state.cacheLoadedMB = Number(msg.loadedMB) || 0;
+        if (msg.totalMB != null) state.totalMB = Number(msg.totalMB) || state.totalMB;
+        state.progress = Math.max(0, Math.min(100, Number(msg.percent) || 0));
+        setStatus('thinking', state.loadState === 'INITIALIZING_GPU' ? 'Initializing GPU…' : 'Loading cached model…');
+        syncFloatProgress();
+      } else {
+        state.loadState = 'DOWNLOADING';
+        if (msg.networkBytes) state.actualBytesDownloaded = Math.max(state.actualBytesDownloaded || 0, Number(msg.networkBytes) || 0);
+        setStatus('downloading', 'Downloading local AI files…');
+        showProgress(msg.percent, 'Downloading local AI files…', msg.loadedMB, msg.totalMB);
+      }
     } else if (msg.type === 'ready') {
       state.ready = true;
+      state.loadState = 'READY';
+      state.modelMissing = false;
+      state.cacheVerified = true;
       if (msg.model) state.modelId = msg.model;
       if (msg.device) state.device = msg.device;
       hideProgress();
@@ -743,6 +1037,27 @@
           : 'Local AI is ready. Press ' + ((state.task && state.task.cta) || 'Generate') + ' or Ctrl + Enter.';
       }
       checkOfflineReady(state.modelId);
+      const shReady = storageHealthApi();
+      if (shReady && typeof shReady.checkStorageHealth === 'function') {
+        void shReady.checkStorageHealth(state.modelId, { isReady: true }).then((rep) => {
+          state.storageHealth = rep;
+          state.persisted = rep.persisted;
+          state.cacheVerified = rep.cacheStatus === 'complete';
+          state.storageWarning = rep.persisted === false
+            ? 'Persistent storage was not granted; cached models use temporary browser storage.'
+            : '';
+          syncFloatProgress();
+          // Post contextual confirmation only on first save completion (never repeat on subsequent reloads)
+          if (!state.cacheHit && rep.cacheStatus === 'complete' && !shReady.hasChatNoticeBeenShown('saved:' + state.modelId)) {
+            shReady.markChatNoticeShown('saved:' + state.modelId);
+            if (rep.persisted === false) {
+              dsPostAssistant('Your browser is using temporary storage. The model may need to be downloaded again if website data is cleared.', { noApply: true });
+            } else {
+              dsPostAssistant('Your model is saved. It will be reused on subsequent visits.', { noApply: true });
+            }
+          }
+        }).catch(() => {});
+      }
       updateButtons();
       emit();
     } else if (msg.type === 'chunk') {
@@ -810,6 +1125,13 @@
 
   function unloadModel() {
     try { if (worker) worker.postMessage({ type: 'unload' }); } catch (err) { /* ignore */ }
+    try {
+      const h = window.QuikHarness;
+      if (h && h.scheduler) {
+        if (typeof h.scheduler.abortLoad === 'function') h.scheduler.abortLoad('chat');
+        if (typeof h.scheduler.offload === 'function') h.scheduler.offload('chat', 'user');
+      }
+    } catch (err) { /* ignore */ }
     state.running = false; state.done = true; state.ready = false; state.loadAsked = false; state.progress = 0;
     state.device = ''; state.lastError = ''; state.errorCode = '';
     if (ticker) { clearInterval(ticker); ticker = 0; }
@@ -853,25 +1175,35 @@
   async function checkOfflineReady(modelId) {
     let ready = false;
     const targetId = String(modelId || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX');
-    const slug = targetId.split('/').pop().toLowerCase();
-    const isMlc = /-MLC$/i.test(targetId);
     try {
-      if (typeof caches !== 'undefined') {
+      const h = window.QuikHarness;
+      if (h && h.scheduler && typeof h.scheduler.isCached === 'function') {
+        ready = await h.scheduler.isCached(targetId);
+      } else if (typeof caches !== 'undefined') {
+        const slug = targetId.split('/').pop().toLowerCase();
+        const isMlc = /-MLC$/i.test(targetId);
+        const modDef = (typeof laiModelDef === 'function' ? laiModelDef(targetId) : null);
+        const minExpected = modDef && modDef.sizeMB ? Math.max(10 * 1024 * 1024, Math.floor(modDef.sizeMB * 1048576 * 0.15)) : 10 * 1024 * 1024;
         const keys = await caches.keys();
+        let totalWeightBytes = 0;
         for (const key of keys) {
           const cache = await caches.open(key);
           const reqs = await cache.keys();
-          if (reqs.some((r) => {
+          for (const r of reqs) {
             const u = String(r.url || '').toLowerCase();
-            if (isMlc) return (key.includes('webllm') || u.includes('mlc')) && u.includes(slug);
-            return u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model'));
-          })) {
-            ready = true;
-            break;
+            if (!u.includes(slug)) continue;
+            const isWeight = isMlc
+              ? ((key.includes('webllm') || u.includes('mlc')) && u.includes(slug))
+              : (/\.onnx(?:_data)?(?:\?|$)/.test(u) || /\.bin(?:\?|$)/.test(u));
+            if (!isWeight) continue;
+            const res = await cache.match(r);
+            const len = res ? Number(res.headers.get('content-length') || 0) : 0;
+            totalWeightBytes += len > 0 ? len : (res ? (await res.clone().blob()).size : 0);
           }
         }
+        ready = totalWeightBytes >= minExpected;
       }
-      if (!ready && isMlc && typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+      if (!ready && /-MLC$/i.test(targetId) && typeof caches === 'undefined' && typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
         const dbs = await indexedDB.databases();
         if (dbs.some((db) => /webllm/i.test(String(db.name || '')))) ready = true;
       }
@@ -1254,6 +1586,21 @@
         if (curPage && p) { laiState.landingPrompt = ''; sendChatMessage(curPage, p, ''); }
       }
     },
+    openFlowDocGuide(item) {
+      if (!item || !item.title) return;
+      laiState.flowDocGuide = {
+        id: item.id || '',
+        title: String(item.title),
+        category: String(item.groupLabel || item.category || 'Flow document'),
+        desc: String(item.desc || ''),
+        guidance: String(item.guidance || 'Share the recipient, purpose, dates, and key facts you want included.'),
+      };
+      if (location.hash !== '#/local-ai') location.hash = '#/local-ai';
+      else {
+        const curPage = activeChatHost();
+        if (curPage) applyFlowDocGuide(curPage);
+      }
+    },
     generate: generateCurrent,
     run,
     ensureLoaded,
@@ -1284,15 +1631,48 @@
   const LAI_PREFS_KEY = 'quiktools-local-ai-prefs-v1';
   const LAI_DEFAULT_MODEL = 'onnx-community/Qwen3-0.6B-ONNX';
 
-  const LAI_MODELS = [
-    { id: 'onnx-community/Qwen3-0.6B-ONNX', engine: 'onnx', label: 'Qwen3 0.6B (Fast · Universal)', params: '0.6B', paramB: 0.6, size: '~400 MB', sizeMB: 420, minRamGB: 2, recRamGB: 4, minBufferMB: 256, note: 'Runs on CPU (WASM) & WebGPU' },
-    { id: 'Qwen3-0.6B-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B Turbo (WebLLM)', params: '0.6B', paramB: 0.6, size: '~420 MB', sizeMB: 440, minRamGB: 2, recRamGB: 4, minBufferMB: 256, note: 'Fastest WebGPU throughput' },
-    { id: 'onnx-community/Qwen2.5-1.5B-Instruct', engine: 'onnx', label: 'Qwen2.5 1.5B (CPU / GPU ONNX)', params: '1.5B', paramB: 1.5, size: '~1.0 GB', sizeMB: 1024, minRamGB: 4, recRamGB: 8, minBufferMB: 512, note: 'Mid-size universal ONNX' },
-    { id: 'Qwen3-1.7B-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen2.5-1.5B-Instruct', label: 'Qwen3 1.7B (WebLLM GPU)', params: '1.7B', paramB: 1.7, size: '~1.1 GB', sizeMB: 1126, minRamGB: 4, recRamGB: 8, minBufferMB: 512, note: 'Balanced quality & speed' },
-    { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen2.5-3B-Instruct', label: 'Qwen2.5 3B (WebLLM GPU)', params: '3B', paramB: 3.0, size: '~1.9 GB', sizeMB: 1945, minRamGB: 6, recRamGB: 8, minBufferMB: 1024, note: 'Strong writing & extraction' },
-    { id: 'Qwen3-4B-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen3-4B-ONNX', label: 'Qwen3 4B Pro (WebLLM GPU)', params: '4B', paramB: 4.0, size: '~2.5 GB', sizeMB: 2560, minRamGB: 8, recRamGB: 12, minBufferMB: 1024, note: 'Deep reasoning (WebGPU)' },
-    { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', engine: 'webllm', fallbackId: 'onnx-community/Qwen2.5-3B-Instruct', label: 'Qwen2.5 7B Flagship (WebLLM)', params: '7B', paramB: 7.0, size: '~4.3 GB', sizeMB: 4400, minRamGB: 8, recRamGB: 16, minBufferMB: 2048, note: 'Large model (12–16+ GB RAM & GPU)' },
+  const FALLBACK_LAI_MODELS = [
+    { id: 'onnx-community/Qwen3-0.6B-ONNX', engine: 'onnx', category: 'lite', label: 'Qwen3 0.6B (Fast · Universal)', params: '0.6B', paramB: 0.6, size: '~400 MB', sizeMB: 420, minRamGB: 2, recRamGB: 4, minBufferMB: 256, note: 'Runs on CPU (WASM) & WebGPU', intendedUse: 'Fast tool selection, simple requests, short summaries.' },
+    { id: 'Qwen3-0.6B-q4f16_1-MLC', engine: 'webllm', category: 'lite', fallbackId: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B Turbo (WebLLM)', params: '0.6B', paramB: 0.6, size: '~420 MB', sizeMB: 440, minRamGB: 2, recRamGB: 4, minBufferMB: 256, note: 'Fastest WebGPU throughput', intendedUse: 'Fastest WebGPU throughput for quick formatting and simple chats.' },
+    { id: 'onnx-community/Qwen2.5-1.5B-Instruct', engine: 'onnx', category: 'lite', label: 'Qwen2.5 1.5B (CPU / GPU ONNX)', params: '1.5B', paramB: 1.5, size: '~1.0 GB', sizeMB: 1024, minRamGB: 4, recRamGB: 8, minBufferMB: 512, note: 'Mid-size universal ONNX', intendedUse: 'Simple workflows, rewriting and short summaries.' },
+    { id: 'Qwen3-1.7B-q4f16_1-MLC', engine: 'webllm', category: 'lite', fallbackId: 'onnx-community/Qwen2.5-1.5B-Instruct', label: 'Qwen3 1.7B (WebLLM GPU)', params: '1.7B', paramB: 1.7, size: '~1.1 GB', sizeMB: 1126, minRamGB: 4, recRamGB: 8, minBufferMB: 512, note: 'Balanced quality & speed', intendedUse: 'Balanced Lite tier for fast tool use and rewriting.' },
+    { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', engine: 'webllm', category: 'standard', fallbackId: 'onnx-community/Qwen2.5-3B-Instruct', label: 'Qwen2.5 3B (WebLLM GPU)', params: '3B', paramB: 3.0, size: '~1.9 GB', sizeMB: 1945, minRamGB: 6, recRamGB: 8, minBufferMB: 1024, note: 'Strong writing & extraction', intendedUse: 'Recommended default · Documents, presentation outlines and multi-step workflows.' },
+    { id: 'Qwen3-4B-q4f16_1-MLC', engine: 'webllm', category: 'standard', fallbackId: 'onnx-community/Qwen3-4B-ONNX', label: 'Qwen3 4B Pro (WebLLM GPU)', params: '4B', paramB: 4.0, size: '~2.5 GB', sizeMB: 2560, minRamGB: 8, recRamGB: 12, minBufferMB: 1024, note: 'Deep reasoning (WebGPU)', intendedUse: 'Higher-accuracy Standard tier for complex multi-step workflows.' },
+    { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', engine: 'webllm', category: 'advanced', fallbackId: 'onnx-community/Qwen2.5-3B-Instruct', label: 'Qwen2.5 7B Flagship (WebLLM)', params: '7B', paramB: 7.0, size: '~4.3 GB', sizeMB: 4400, minRamGB: 8, recRamGB: 16, minBufferMB: 2048, note: 'Large model (12–16+ GB RAM & GPU)', intendedUse: 'Optional Advanced tier for long-form writing and complex planning.' },
   ];
+
+  function buildLaiModels() {
+    try {
+      const h = window.QuikHarness;
+      const list = h && h.models && typeof h.models.chat === 'function' ? h.models.chat() : null;
+      if (Array.isArray(list) && list.length) {
+        return list.map((m) => {
+          const mb = Math.round(Number(m.downloadBytes || 0) / 1048576);
+          const size = mb >= 1000 ? `~${(mb / 1024).toFixed(1)} GB` : `~${mb} MB`;
+          const paramB = Number(m.parameterCountB || 0.6);
+          return {
+            id: m.id,
+            engine: m.runtime === 'webllm' ? 'webllm' : 'onnx',
+            category: m.category || 'lite',
+            fallbackId: m.fallbackModelId || '',
+            label: m.displayName,
+            params: paramB >= 1 ? `${paramB}B` : `${paramB}B`,
+            paramB,
+            size,
+            sizeMB: mb || 420,
+            minRamGB: m.minRamGB || 2,
+            recRamGB: m.recRamGB || 4,
+            minBufferMB: m.minBufferMB || 256,
+            note: m.note || '',
+            intendedUse: m.intendedUse || m.note || '',
+          };
+        });
+      }
+    } catch (err) { /* fall back to built-in list */ }
+    return FALLBACK_LAI_MODELS;
+  }
+
+  const LAI_MODELS = buildLaiModels();
 
   const LAI_MODES = [
     {
@@ -1463,6 +1843,16 @@
 
   function evaluateModelForDevice(mod, capOverride) {
     const m = typeof mod === 'string' ? laiModelDef(mod) : (mod || laiModelDef(laiState.modelId));
+    try {
+      const h = window.QuikHarness;
+      if (!capOverride && h && h.compatibility && typeof h.compatibility.assessModelSync === 'function') {
+        const res = h.compatibility.assessModelSync(m.id, { cached: state.offlineReady && state.modelId === m.id, preferDevice: laiState.preferDevice });
+        if (res) {
+          const level = res.verdict === 'blocked' ? 'blocked' : (res.verdict === 'caution' ? 'warn' : 'ok');
+          return { level, tag: res.badge, reason: res.reason, category: res.category };
+        }
+      }
+    } catch (err) { /* fall back to local check */ }
     const cap = capOverride || laiState.deviceCap || {};
     const ram = typeof cap.ramGB === 'number' && cap.ramGB > 0 ? cap.ramGB : null;
     const cores = typeof cap.cores === 'number' && cap.cores > 0 ? cap.cores : null;
@@ -1614,6 +2004,97 @@
     return { allowed: true, level: check.level, check, mod, cached };
   }
 
+  let autoLoadPromise = null;
+  async function autoDetectAndLoadCachedModel(pageToRefresh) {
+    if (autoLoadPromise) return autoLoadPromise;
+    autoLoadPromise = (async () => {
+      try {
+        const h = window.QuikHarness;
+        await ensureDeviceAssessed(pageToRefresh);
+        if (h && h.scheduler && typeof h.scheduler.pickAutoLoadModel === 'function') {
+          const picked = await h.scheduler.pickAutoLoadModel(laiState.modelId);
+          if (picked && picked.modelId) {
+            laiState.modelId = picked.modelId;
+            state.modelId = picked.modelId;
+            state.offlineReady = true;
+            state.modelMissing = false;
+            state.cacheVerified = true;
+            const shHit = storageHealthApi();
+            if (shHit && typeof shHit.checkStorageHealth === 'function') {
+              void shHit.checkStorageHealth(picked.modelId, { activeLoadState: state.loadState, isReady: state.ready }).then((rep) => {
+                state.storageHealth = rep;
+                state.persisted = rep.persisted;
+                state.storageWarning = rep.persisted === false
+                  ? 'Persistent storage was not granted; cached models may be cleared under disk pressure.'
+                  : '';
+                syncFloatProgress();
+              }).catch(() => {});
+            }
+            emit();
+            const slot = h.scheduler.getSlotState ? h.scheduler.getSlotState('chat') : null;
+            if (!state.ready && !state.loadAsked && (!slot || (slot.state !== 'loading' && slot.state !== 'ready' && slot.state !== 'running'))) {
+              // Returning visitor: silently warm cached model from disk (zero network download).
+              ensureLoaded({ modelId: picked.modelId });
+            }
+            if (pageToRefresh && document.contains(pageToRefresh) && !laiState.running) renderLocalAiPage(pageToRefresh);
+            return picked;
+          }
+          // Detect missing previously downloaded model cache and post contextual recovery message once
+          const shMiss = storageHealthApi();
+          if (shMiss && typeof shMiss.checkStorageHealth === 'function') {
+            const rep = await shMiss.checkStorageHealth(laiState.modelId).catch(() => null);
+            if (rep) {
+              state.storageHealth = rep;
+              state.persisted = rep.persisted;
+              state.cacheVerified = rep.cacheStatus === 'complete';
+              state.modelMissing = rep.recoveryAction === 'download_full' || rep.recoveryAction === 'repair_partial';
+              state.storageWarning = rep.warningMessage || '';
+              syncFloatProgress();
+              if (state.modelMissing && !shMiss.hasChatNoticeBeenShown('missing:' + laiState.modelId)) {
+                shMiss.markChatNoticeShown('missing:' + laiState.modelId);
+                dsPostAssistant('Your previously downloaded AI model could not be found in browser storage. You may need to check your browser\'s data retention settings.', {
+                  noApply: true,
+                  widget: {
+                    kind: 'action-chips',
+                    chips: [
+                      { label: 'Re-download model', act: 'open-storage-models', primary: true },
+                    ],
+                  },
+                });
+              }
+            }
+          }
+          // First visit (no cached model): pick recommended tier for hardware if user has no explicit preference yet
+          const savedPrefs = readLaiPrefs();
+          if (!savedPrefs.modelId && h.compatibility && typeof h.compatibility.recommendDefault === 'function') {
+            const rec = await h.compatibility.recommendDefault();
+            if (rec && rec.id && laiModelDef(rec.id)) {
+              laiState.modelId = rec.id;
+              state.modelId = rec.id;
+              if (pageToRefresh && document.contains(pageToRefresh) && !laiState.running) renderLocalAiPage(pageToRefresh);
+            }
+          }
+        } else {
+          await checkOfflineReady(laiState.modelId);
+        }
+      } catch (err) { /* ignore auto-detect failure */ }
+      return null;
+    })().finally(() => { autoLoadPromise = null; });
+    return autoLoadPromise;
+  }
+
+  window.addEventListener('qd:ai-model-selected', (ev) => {
+    const id = ev && ev.detail && ev.detail.modelId;
+    if (id && laiModelDef(id)) {
+      laiState.modelId = id;
+      state.modelId = id;
+      saveLaiPrefs();
+      void checkOfflineReady(id);
+      const host = activeChatHost();
+      if (host && !laiState.running) renderLocalAiPage(host);
+    }
+  });
+
   function clearWatchdog() {
     if (laiWatchdogTimer) { clearInterval(laiWatchdogTimer); laiWatchdogTimer = 0; }
     laiWatchRun = null;
@@ -1729,9 +2210,9 @@
 
     if (laiState.fixAttempts < 2) {
       laiState.fixAttempts += 1;
-      await clearModelCaches();
+      unloadModel();
       if (activeMsg && activeMsg.role === 'assistant') activeMsg.text = '';
-      setLaiBanner('info', 'Cleared a stalled model cache and restarted Local AI — retrying your message now.');
+      setLaiBanner('info', 'Restarted the Local AI runtime (kept your cached model files on disk) and retrying now.');
       renderLocalAiPage(page);
       if (lastUser) sendChatMessage(page, lastUser.prompt, lastUser.context, { reuseLastAssistant: true, keepFixState: true });
       return;
@@ -1761,9 +2242,8 @@
 
     if (cur.status === 'error') {
       hardResetWorker();
-      await clearModelCaches();
       ensureLoaded({ modelId: laiState.modelId, preferDevice: laiState.preferDevice || undefined, force: true });
-      setLaiBanner('ok', 'Fixed a stalled Local AI engine error and refreshed your local cache.');
+      setLaiBanner('ok', 'Restarted the Local AI engine while keeping your cached model files intact.');
       renderLocalAiPage(page);
       return;
     }
@@ -1849,6 +2329,58 @@
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
 
+  function buildChatTranscriptText() {
+    const lines = ['QuikTools Local AI chat', new Date().toLocaleString(), ''];
+    const msgs = Array.isArray(laiState.messages) ? laiState.messages : [];
+    const modLabel = laiModelDef(laiState.modelId).label || 'Local AI';
+    let count = 0;
+    msgs.forEach((msg) => {
+      if (!msg) return;
+      if (msg.widget && msg.widget.kind === 'first-time-setup') return;
+      if (msg.role === 'user') {
+        const prompt = String(msg.prompt || '').trim();
+        if (!prompt) return;
+        lines.push('You:');
+        lines.push(prompt);
+        lines.push('');
+        count += 1;
+      } else if (msg.role === 'assistant' && !msg.streaming) {
+        const text = String(msg.text || '').trim();
+        if (!text) return;
+        lines.push(`Quik (${msg.modelLabel || modLabel}):`);
+        lines.push(text);
+        lines.push('');
+        count += 1;
+      }
+    });
+    return count ? `${lines.join('\n').trim()}\n` : '';
+  }
+
+  function downloadChatTranscript() {
+    const text = buildChatTranscriptText();
+    if (!text) {
+      if (typeof toast === 'function') toast('No chat messages to download yet.', 'info');
+      return;
+    }
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const name = `quiktools-local-ai-chat-${new Date().toISOString().slice(0, 10)}.txt`;
+    try {
+      if (typeof window.downloadBlob === 'function') window.downloadBlob(blob, name);
+      else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+    } catch (err) {
+      if (typeof toast === 'function') toast('The download could not start.', 'bad');
+    }
+  }
+
   function icoSvg(name, fallback) {
     return typeof window.icon === 'function' ? window.icon(name) : (fallback || '');
   }
@@ -1868,29 +2400,46 @@
     return typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
   }
 
-  function laiAnchorPositionSupported() {
-    return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('position-area: block-end');
+  function isLaiPopoverOpen(pop) {
+    if (!pop) return false;
+    if (laiPopoverSupported()) {
+      try { return pop.matches(':popover-open'); } catch (err) { return false; }
+    }
+    return pop.classList.contains('is-open');
   }
 
   function positionPopoverFallback(pop, trigger) {
-    if (!pop || !trigger || laiAnchorPositionSupported()) return;
+    if (!pop || !trigger || !pop.isConnected) return;
     const rect = trigger.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
-    const vw = window.innerWidth || document.documentElement.clientWidth;
-    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const vw = Math.max(0, document.documentElement.clientWidth || window.innerWidth || 0);
+    const vh = Math.max(0, window.innerHeight || document.documentElement.clientHeight || 0);
+    if (!vw || !vh) return;
     const pad = 10;
-    const width = popRect.width || 280;
-    const height = popRect.height || 260;
+    const gap = 8;
     const preferTop = pop.dataset.laiPopover === 'compose';
-    let left = rect.right - width;
-    if (left < pad) left = Math.min(rect.left, vw - width - pad);
-    left = Math.max(pad, Math.min(left, vw - width - pad));
-    let top = preferTop ? rect.top - height - 8 : rect.bottom + 8;
-    if (preferTop && top < pad) top = Math.min(rect.bottom + 8, vh - height - pad);
-    if (!preferTop && top + height > vh - pad) top = Math.max(pad, rect.top - height - 8);
+    const maxW = Math.max(180, vw - pad * 2);
+    const maxH = Math.max(160, vh - pad * 2);
     pop.style.position = 'fixed';
     pop.style.inset = 'auto';
     pop.style.margin = '0';
+    pop.style.maxHeight = `${Math.round(maxH)}px`;
+    const computedW = parseFloat(window.getComputedStyle(pop).width) || 316;
+    const width = Math.min(computedW, maxW);
+    pop.style.width = `${Math.round(width)}px`;
+    const height = Math.min(pop.offsetHeight || pop.scrollHeight || 260, maxH);
+    let left = rect.right - width;
+    if (left < pad) left = rect.left;
+    left = Math.max(pad, Math.min(left, vw - width - pad));
+    let top;
+    if (preferTop) {
+      top = rect.top - height - gap;
+      if (top < pad) top = rect.bottom + gap;
+      if (top + height > vh - pad) top = Math.max(pad, vh - height - pad);
+    } else {
+      top = rect.bottom + gap;
+      if (top + height > vh - pad) top = rect.top - height - gap;
+      if (top < pad) top = Math.max(pad, Math.min(rect.bottom + gap, vh - height - pad));
+    }
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(top)}px`;
   }
@@ -1904,7 +2453,12 @@
     } else {
       pop.classList.add('is-open');
       if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    }
+    if (trigger) {
       positionPopoverFallback(pop, trigger);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => { if (isLaiPopoverOpen(pop)) positionPopoverFallback(pop, trigger); });
+      }
     }
   }
 
@@ -1942,7 +2496,6 @@
     const curEngineLabel = laiEngineLabel(laiState.preferDevice);
 
     return `
-      <span class="lai-dot" data-state="${escHtml(dotState)}" title="${escHtml(dotLabel)}" role="status" aria-label="${escHtml(dotLabel)}"></span>
       ${inSidebar
         ? (ai.status === 'downloading'
           ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
@@ -2018,6 +2571,15 @@
               <span class="lai-card-row-copy">
                 <b>Troubleshoot</b>
                 <small>Check engine health &amp; auto-fix</small>
+              </span>
+            </button>
+          </li>
+          <li class="lai-card-li">
+            <button type="button" class="lai-card-row" data-lai="download-chat" data-lai-close-pop="1">
+              <span class="lai-card-row-ico">${icoSvg('download', '')}</span>
+              <span class="lai-card-row-copy">
+                <b>Download chat</b>
+                <small>Save this conversation as a .txt file</small>
               </span>
             </button>
           </li>
@@ -2228,10 +2790,11 @@
           <div class="lai-setup-models">
             ${LAI_MODELS.map((mod) => {
               const ev = evaluateModelForDevice(mod);
+              const catLabel = mod.category === 'advanced' ? 'Advanced' : mod.category === 'standard' ? 'Standard' : 'Lite';
               return `
               <button type="button" class="lai-setup-mod ${mod.id === chosenId ? 'is-on' : ''} is-${ev.level}" data-lai-setup-pick="${escHtml(mod.id)}" data-msg-idx="${idx}">
                 <b>${escHtml(mod.label)}</b>
-                <small>${escHtml(mod.size)} · ${escHtml(mod.note)}</small>
+                <small>${escHtml(catLabel)} · ${escHtml(mod.size)} · ${escHtml(mod.intendedUse || mod.note)}</small>
                 <span class="lai-setup-tag is-${ev.level}">${escHtml(ev.tag)}</span>
               </button>`;
             }).join('')}
@@ -2326,7 +2889,7 @@
       </div>`;
     }
 
-    const canApplyAiText = !msg.streaming && !msg.widget && msg.text && laiState.docSession && laiState.docSession.active;
+    const canApplyAiText = !msg.streaming && !msg.widget && !msg.noApply && msg.text && laiState.docSession && laiState.docSession.active;
     return `<div class="lai-msg is-assistant" data-lai-msg-idx="${idx}">
       <span class="lai-msg-avatar" aria-hidden="true">${pipHtml('lai-msg-pip')}</span>
       <div class="lai-bubble is-assistant ${isEditing ? 'is-editing' : ''}">
@@ -2335,7 +2898,6 @@
           ${!msg.streaming ? `<div class="lai-msg-hover-actions">
             <button type="button" class="lai-icon-btn" data-lai-copy="${idx}" title="Copy reply" aria-label="Copy reply">${icoSvg('copy', 'Copy')}</button>
             ${!msg.widget ? `<button type="button" class="lai-icon-btn" data-lai-edit="${idx}" title="Edit reply" aria-label="Edit reply">${icoSvg('edit', 'Edit')}</button>` : ''}
-            ${msg.text ? `<button type="button" class="lai-icon-btn" data-lai-save="${idx}" title="Save as .txt" aria-label="Save as .txt">${icoSvg('download', 'Save')}</button>` : ''}
             ${!msg.widget ? `<button type="button" class="lai-icon-btn" data-lai-regen="${idx}" title="Regenerate reply" aria-label="Regenerate reply">${icoSvg('rotate', 'Retry')}</button>` : ''}
           </div>` : ''}
         </div>
@@ -2441,6 +3003,7 @@
       streaming: false,
       widget: o.widget || null,
       isPreviewAck: !!o.isPreviewAck,
+      noApply: !!o.noApply,
       at: new Date().toISOString(),
     };
     laiState.messages.push(msg);
@@ -2465,7 +3028,126 @@
   function qh() { return window.QuikHarness || null; }
   function qhDocs() { const h = qh(); return h && h.documents ? h.documents : null; }
   function qhSheets() { const h = qh(); return h && h.spreadsheets ? h.spreadsheets : null; }
+  function qhDocgen() { const h = qh(); return h && h.docgen ? h.docgen : null; }
+
+  function dgOpenHost(host) {
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') {
+      window.QDRightSidebar.setMode('doc-studio');
+    }
+    host = host || $('#docsSidebar');
+    if (host) {
+      dsRenderSidebar(host);
+      document.body.classList.add('docs-sidebar-open', 'doc-studio-sidebar');
+      host.setAttribute('aria-hidden', 'false');
+    }
+  }
+
+  function dgCloseHost(host) {
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function') {
+      if (window.QDRightSidebar.getMode() === 'doc-studio') window.QDRightSidebar.setMode('none');
+    }
+    document.body.classList.remove('docs-sidebar-open', 'doc-studio-sidebar');
+    host = host || $('#docsSidebar');
+    if (host) host.setAttribute('aria-hidden', 'true');
+  }
+
+  function bindDocgenSidebarEvents(host) {
+    if (!host || host.dataset.dgBound) return;
+    host.dataset.dgBound = '1';
+    host.addEventListener('click', (e) => {
+      const dg = qhDocgen();
+      if (!dg || !dg.session || !dg.session.hasActive()) return;
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const sess = dg.session;
+      const snap = sess.getSnapshot();
+      const rerender = () => dsRenderSidebar(host);
+      const tab = t.closest('[data-dg-tab]');
+      if (tab) { laiState.docgenPanel = tab.dataset.dgTab || 'preview'; rerender(); return; }
+      const actEl = t.closest('[data-dg-act]');
+      if (actEl) {
+        const act = actEl.dataset.dgAct;
+        if (act === 'undo') { if (!sess.undo() && typeof toast === 'function') toast('Nothing to undo yet.'); return; }
+        if (act === 'redo') { if (!sess.redo() && typeof toast === 'function') toast('Nothing to redo yet.'); return; }
+        if (act === 'close') { sess.close(); dgCloseHost(host); return; }
+      }
+      const expBtn = t.closest('[data-dg-export]');
+      if (expBtn) {
+        laiState.docgenMessage = '';
+        try {
+          const res = dg.exportActive(expBtn.dataset.dgExport);
+          if (!res || !res.ok || !res.artifact) {
+            laiState.docgenMessage = (res && res.error) || 'The export could not be generated.';
+            laiState.docgenMessageKind = 'bad';
+            rerender();
+            return;
+          }
+          const h = qh();
+          if (h && h.ui && typeof h.ui.registerArtifacts === 'function') h.ui.registerArtifacts([res.artifact]);
+          if (h && h.ui && typeof h.ui.downloadArtifactById === 'function') h.ui.downloadArtifactById(res.artifact.id);
+          laiState.docgenMessage = res.warnings && res.warnings.length
+            ? `Exported ${res.artifact.downloadName}. ${res.warnings.length} warning(s): ${res.warnings.slice(0, 2).map((w) => w.code).join(', ')}.`
+            : `Exported ${res.artifact.downloadName}.`;
+          laiState.docgenMessageKind = res.warnings && res.warnings.length ? 'ok' : 'ok';
+        } catch (err) {
+          laiState.docgenMessage = 'The export failed: ' + String((err && err.message) || err);
+          laiState.docgenMessageKind = 'bad';
+        }
+        rerender();
+        return;
+      }
+      const themeBtn = t.closest('[data-dg-theme-pick]');
+      if (themeBtn) {
+        const r = sess.dispatch({ operation: 'OP_SET_THEME', payload: { themeId: themeBtn.dataset.dgThemePick }, source: 'user' });
+        laiState.docgenMessage = r && r.status !== 'REJECTED' ? 'Theme updated. Layout re-checked.' : ((r && r.issues && r.issues[0] && r.issues[0].hint) || 'Could not change the theme.');
+        laiState.docgenMessageKind = r && r.status !== 'REJECTED' ? 'ok' : 'bad';
+        rerender();
+        return;
+      }
+      const densBtn = t.closest('[data-dg-density]');
+      if (densBtn) {
+        const r = sess.dispatch({ operation: 'OP_SET_DENSITY', payload: { density: densBtn.dataset.dgDensity }, source: 'user' });
+        laiState.docgenMessage = r && r.status !== 'REJECTED' ? 'Density updated.' : 'Could not change density.';
+        laiState.docgenMessageKind = r && r.status !== 'REJECTED' ? 'ok' : 'bad';
+        rerender();
+        return;
+      }
+      const lockBlockBtn = t.closest('[data-dg-lock-block]');
+      if (lockBlockBtn && snap.kind === 'document' && snap.document) {
+        const b = snap.document.blocksById[lockBlockBtn.dataset.dgLockBlock];
+        if (b) {
+          sess.dispatch({ operation: 'OP_LOCK_BLOCK', targetId: b.id, payload: { locked: !b.locked }, source: 'user' });
+          laiState.docgenMessage = b.locked ? 'Block unlocked.' : 'Block locked. AI edits will be rejected until you unlock it.';
+          laiState.docgenMessageKind = 'ok';
+          rerender();
+        }
+        return;
+      }
+      const resetBlockBtn = t.closest('[data-dg-reset-block]');
+      if (resetBlockBtn) {
+        const r = sess.dispatch({ operation: 'OP_RESET_BLOCK_OVERRIDE', targetId: resetBlockBtn.dataset.dgResetBlock, payload: {}, source: 'user' });
+        laiState.docgenMessage = r && r.status !== 'REJECTED' ? 'Manual override reset.' : 'Could not reset the override.';
+        laiState.docgenMessageKind = r && r.status !== 'REJECTED' ? 'ok' : 'bad';
+        rerender();
+        return;
+      }
+      const lockZoneBtn = t.closest('[data-dg-lock-zone]');
+      if (lockZoneBtn && snap.kind === 'deck' && snap.deck) {
+        const sl = snap.deck.slidesById[lockZoneBtn.dataset.dgLockZone];
+        const zid = lockZoneBtn.dataset.dgZone;
+        if (sl && zid) {
+          const z = sl.zones[zid];
+          sess.dispatch({ operation: 'OP_LOCK_ZONE', targetId: sl.id, payload: { zoneId: zid, locked: !(z && z.locked) }, source: 'user' });
+          laiState.docgenMessage = z && z.locked ? 'Zone unlocked.' : 'Zone locked. AI edits will be rejected until you unlock it.';
+          laiState.docgenMessageKind = 'ok';
+          rerender();
+        }
+        return;
+      }
+    });
+  }
   function qhMascot() { const h = qh(); return h && h.mascot ? h.mascot : null; }
+  function qhIntent() { const h = qh(); return h && h.intent ? h.intent : null; }
   function dsSetMascot(state, opts) {
     const m = qhMascot();
     if (!m) return;
@@ -2586,39 +3268,62 @@
     </div>`;
   }
 
-  /** Details form for a custom document blueprint (same chrome as catalogue docs). */
+  /** Details form for a dynamic or custom document blueprint (reuses existing form components). */
   function dsCustomDetailsHtml(doc, bp) {
     const esc = (x) => escHtml(String(x == null ? '' : x));
-    const fields = (bp.fields || []).filter((f) => f.tab !== 'branding' && f.tab !== 'stamp');
-    const sections = bp.sections || [];
-    const bodyTpl = sections.map((s) => s.bodyTemplate || '').join('\n\n');
-    const fieldHtml = fields.map((f) => {
-      const val = bp.values && bp.values[f.key] != null ? bp.values[f.key] : '';
+    const vals = bp.values || {};
+    const fields = (bp.fields || []).filter((f) => {
+      if (f.tab === 'branding' || f.tab === 'stamp') return false;
+      if (f.visibleWhen && f.visibleWhen.fieldId) {
+        if (vals[f.visibleWhen.fieldId] !== f.visibleWhen.equals) return false;
+      }
+      return true;
+    });
+    const renderField = (f) => {
+      const rawVal = vals[f.key] != null ? vals[f.key] : '';
+      const val = /\{\{[^}]+\}\}/.test(String(rawVal)) ? '' : rawVal;
+      const ph = f.placeholder || f.label;
       const req = f.required ? ' <em class="ds-req">*</em>' : '';
       const label = `<span>${esc(f.label)}${req}</span>`;
+      const help = f.helpText ? `<small class="ds-hint">${esc(f.helpText)}</small>` : '';
+      if (f.type === 'checkbox') {
+        return `<label class="check-pill span2"><input type="checkbox" data-ds-bp-chk="${esc(f.key)}" ${val ? 'checked' : ''} /> <span>${esc(f.label)}</span></label>`;
+      }
+      if (f.type === 'select' && Array.isArray(f.options)) {
+        const optsHtml = f.options.map((o) => {
+          const ov = typeof o === 'string' ? o : o.value;
+          const ol = typeof o === 'string' ? o : o.label;
+          return `<option value="${esc(ov)}" ${String(val) === String(ov) ? 'selected' : ''}>${esc(ol)}</option>`;
+        }).join('');
+        return `<label class="field">${label}<select data-ds-bp="${esc(f.key)}">${optsHtml}</select>${help}</label>`;
+      }
       if (f.type === 'textarea' || f.type === 'table') {
         const rows = Math.min(8, Math.max(2, String(val || '').split('\n').length + 1));
-        return `<label class="field span2">${label}<textarea rows="${rows}" data-ds-bp="${esc(f.key)}" placeholder="${esc(f.label)}">${esc(val)}</textarea></label>`;
+        return `<label class="field span2">${label}<textarea rows="${rows}" data-ds-bp="${esc(f.key)}" placeholder="${esc(ph)}">${esc(val)}</textarea>${help}</label>`;
       }
       const inputType = f.type === 'date' ? 'date' : (f.type === 'number' || f.type === 'currency' ? 'number' : 'text');
       const step = f.type === 'currency' ? ' step="any"' : '';
-      return `<label class="field ${f.type === 'textarea' ? 'span2' : ''}">${label}<input type="${inputType}"${step} data-ds-bp="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.label)}" /></label>`;
-    }).join('');
-    const bodyField = `<label class="field span2"><span>Body text (optional override)</span>
-      <textarea rows="5" class="ds-body-ta" data-ds-bp-body placeholder="Leave blank to use the generated sections above.">${esc(doc.body || '')}</textarea></label>`;
+      return `<label class="field">${label}<input type="${inputType}"${step} data-ds-bp="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(ph)}" />${help}</label>`;
+    };
+
+    const groups = new Map();
+    fields.forEach((f) => {
+      const g = f.group || (bp.mode === 'dynamic' ? 'Document details' : (bp.title || 'Document details'));
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(f);
+    });
+
+    const groupsHtml = Array.from(groups.entries()).map(([gName, gFields]) => `
+      <div class="ds-sec">
+        <h4>${esc(gName)}</h4>
+        <div class="grid2">${gFields.map(renderField).join('')}</div>
+      </div>`).join('');
+
+    const hasBodyTab = doc && doc.type !== 'payslip' && doc.type !== 'marksheet' && doc.type !== 'cv';
     return `
-      <div class="ds-sec">
-        <h4>${esc(bp.title || 'Custom document')}</h4>
-        <p class="ds-hint">Fill these fields in. Values you type here are kept safe from AI overwrites. You can also type details in chat, for example "set ${esc((fields[0] && fields[0].label) || 'field')} to …".</p>
-        <div class="grid2">${fieldHtml || '<p class="ds-hint">This document has no extra fields. Edit the body text below.</p>'}${bodyField}</div>
-      </div>
-      <div class="ds-sec">
-        <h4>Sections <small>${sections.length} block${sections.length === 1 ? '' : 's'}</small></h4>
-        <p class="ds-hint">Missing fields show as clickable [+ Add field] chips in Preview. Placeholders look like {{field_key}}.</p>
-        <pre class="ds-sections-pre">${esc(bodyTpl.slice(0, 600))}</pre>
-      </div>
+      ${groupsHtml || `<div class="ds-sec"><h4>${esc(bp.title || 'Custom document')}</h4><p class="ds-hint">Fill the fields above or switch to the Body tab to edit text.</p></div>`}
       <div class="ds-foot-cta">
-        <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; view preview →</button>
+        <button type="button" class="btn primary block-btn" data-ds-act="${hasBodyTab ? 'goto-body' : 'goto-preview'}">${hasBodyTab ? 'Save details &amp; edit body →' : 'Save &amp; view preview →'}</button>
       </div>`;
   }
 
@@ -2817,6 +3522,16 @@
     if (!bp) return true;
     let v = null;
     try { v = docs.validateForExport(bp); } catch (err) { return true; }
+    const intentApi = qhIntent();
+    if (bp.mode === 'dynamic' && intentApi && typeof intentApi.validateDynamicDocument === 'function') {
+      try {
+        const dv = intentApi.validateDynamicDocument(bp);
+        if (dv && dv.unresolvedTokens && dv.unresolvedTokens.length) {
+          if (typeof toast === 'function') toast(`Resolve template placeholders (${dv.unresolvedTokens[0]}) before exporting.`, 'bad');
+          return false;
+        }
+      } catch (err) { /* ignore */ }
+    }
     if (!v || v.ok) return true;
     const first = v.first || (v.missing && v.missing[0]);
     if (!first) return true;
@@ -3282,8 +3997,10 @@
       if (!docs || !b || typeof b.createCustomDoc !== 'function') { setLaiBanner('warn', 'Document engine is still initializing.'); return; }
       const ws = b.ws();
       const ctx = { brand: (ws && ws.brand) || {}, person: ((ws && ws.team) || [])[0] || {} };
-      let bp = null;
-      try { bp = docs.buildCustomBlueprintFromPrompt(spec.customPrompt || spec.prompt || spec.label || 'Custom document', ctx, { title: spec.label || undefined }); } catch (err) { bp = null; }
+      let bp = spec.blueprint || null;
+      if (!bp) {
+        try { bp = docs.buildCustomBlueprintFromPrompt(spec.customPrompt || spec.prompt || spec.label || 'Custom document', ctx, { title: spec.label || undefined }); } catch (err) { bp = null; }
+      }
       if (!bp) { setLaiBanner('warn', 'Could not build that document.'); return; }
       const doc = b.createCustomDoc(bp);
       if (!doc) return;
@@ -3294,12 +4011,16 @@
       document.body.dataset.studioKind = 'doc';
       dsOpenSidebar('details');
       dsSetMascot('waiting_for_user');
-      dsPostAssistant(`Created "${dsRecordTitle()}" and opened the form in the sidebar. Fill the fields there, or type details in chat like "set ${(bp.fields.find((f) => f.tab === 'details' && !['subject', 'date', 'refNo', 'place'].includes(f.key)) || { label: 'client name' }).label.toLowerCase()} to …".`, {
+      const missingReq = (bp.fields || []).filter((f) => f.required && (bp.values?.[f.key] == null || String(bp.values[f.key]).trim() === ''));
+      const askHint = missingReq.length
+        ? `Fill in ${missingReq.slice(0, 3).map((f) => f.label.toLowerCase()).join(', ')}${missingReq.length > 3 ? ', etc.' : ''} in the sidebar or reply in chat.`
+        : 'Review the draft in the sidebar or ask me to adjust the tone, length, or details.';
+      dsPostAssistant(`Prepared ${dsRecordTitle()} with tailored fields in the Details panel. ${askHint}`, {
         widget: {
           kind: 'action-chips',
           chips: [
-            { label: 'Open form in sidebar', act: 'open-sidebar', val: 'details', primary: true, icon: 'sliders' },
-            { label: 'Preview & save', act: 'open-preview', icon: 'doc' },
+            { label: 'Preview & save', act: 'open-preview', primary: true, icon: 'doc' },
+            { label: 'Open details', act: 'open-sidebar', val: 'details', icon: 'sliders' },
           ],
         },
       });
@@ -3457,6 +4178,29 @@
 
   function dsRenderSidebar(host) {
     host = host || $('#docsSidebar');
+    const dg = qhDocgen();
+    if (dg && dg.session && typeof dg.session.hasActive === 'function' && dg.session.hasActive()) {
+      if (!host) return;
+      const dgSnap = dg.session.getSnapshot();
+      const prevBodyEl = host.querySelector('.dg-body');
+      const prevScroll = prevBodyEl ? prevBodyEl.scrollTop : 0;
+      try {
+        host.innerHTML = dg.renderSidebar(dgSnap, {
+          panel: laiState.docgenPanel || 'preview',
+          message: laiState.docgenMessage || '',
+          messageKind: laiState.docgenMessageKind || 'ok',
+        });
+      } catch (err) {
+        host.innerHTML = '<div class="rd-panel ds-panel ss-panel"><div class="ds-body"><p class="ds-hint">The document panel could not be drawn. Close and reopen it.</p></div></div>';
+      }
+      document.body.dataset.studioKind = 'docgen';
+      const nextBodyEl = host.querySelector('.dg-body');
+      if (nextBodyEl && prevScroll > 0) nextBodyEl.scrollTop = prevScroll;
+      bindDocgenSidebarEvents(host);
+      if (!laiState.running) dsSetMascot('waiting_for_user', { copy: 'Waiting on your document edits →' });
+      dsSyncMascot();
+      return;
+    }
     const sheetsApi = qhSheets();
     if (sheetsApi && sheetsApi.session && typeof sheetsApi.session.hasActive === 'function' && sheetsApi.session.hasActive()) {
       if (!host) return;
@@ -3498,14 +4242,40 @@
     const samePanel = prevPanelEl && prevPanelEl.dataset.dsPanel === panel;
     const prevBody = samePanel ? host.querySelector('.ds-body') : null;
     const prevScroll = prevBody ? prevBody.scrollTop : 0;
+    const prevHostScroll = samePanel ? host.scrollTop : 0;
+    const winX = window.scrollX || 0;
+    const winY = window.scrollY || 0;
+    let dsFocusSel = '';
+    let dsSs = null; let dsSe = null;
+    const dsAct = document.activeElement;
+    if (samePanel && dsAct && host.contains(dsAct)) {
+      if (dsAct.id) dsFocusSel = '#' + CSS.escape(dsAct.id);
+      else if (dsAct.dataset && dsAct.dataset.dsBp) dsFocusSel = `[data-ds-bp="${CSS.escape(dsAct.dataset.dsBp)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsBpChk) dsFocusSel = `[data-ds-bp-chk="${CSS.escape(dsAct.dataset.dsBpChk)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsDoc) dsFocusSel = `[data-ds-doc="${CSS.escape(dsAct.dataset.dsDoc)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsDocChk) dsFocusSel = `[data-ds-doc-chk="${CSS.escape(dsAct.dataset.dsDocChk)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsField) dsFocusSel = `[data-ds-field="${CSS.escape(dsAct.dataset.dsField)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsPerson) dsFocusSel = `[data-ds-person="${CSS.escape(dsAct.dataset.dsPerson)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsInv) dsFocusSel = `[data-ds-inv="${CSS.escape(dsAct.dataset.dsInv)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsInvChk) dsFocusSel = `[data-ds-inv-chk="${CSS.escape(dsAct.dataset.dsInvChk)}"]`;
+      else if (dsAct.dataset && dsAct.dataset.dsCvArr && dsAct.dataset.dsCvIdx != null && dsAct.dataset.dsCvK) {
+        dsFocusSel = `[data-ds-cv-arr="${CSS.escape(dsAct.dataset.dsCvArr)}"][data-ds-cv-idx="${CSS.escape(dsAct.dataset.dsCvIdx)}"][data-ds-cv-k="${CSS.escape(dsAct.dataset.dsCvK)}"]`;
+      } else if (dsAct.dataset && dsAct.dataset.dsEs) dsFocusSel = `[data-ds-es="${CSS.escape(dsAct.dataset.dsEs)}"]`;
+      else if (dsAct.hasAttribute('data-ds-bp-body')) dsFocusSel = '[data-ds-bp-body]';
+      else if (dsAct.hasAttribute('data-ds-inv-cust-pick')) dsFocusSel = '[data-ds-inv-cust-pick]';
+      try { if (typeof dsAct.selectionStart === 'number') { dsSs = dsAct.selectionStart; dsSe = dsAct.selectionEnd; } } catch (err) { /* ignore */ }
+    }
     const b = dsBridge();
     const ws = b ? b.ws() : null;
     const brand = (ws && ws.brand) || {};
     const titleText = dsRecordTitle();
 
+    const hasBodyTab = rec.engine === 'doc' && !['payslip', 'marksheet', 'cv'].includes(rec.doc.type);
     const tabs = rec.engine === 'emailsig'
       ? [['templates', 'Layouts'], ['branding', 'Branding'], ['details', 'Details']]
-      : [['templates', 'Templates'], ['branding', 'Branding'], ['details', 'Details'], ['stamp', 'Stamp']];
+      : hasBodyTab
+        ? [['templates', 'Templates'], ['branding', 'Branding'], ['details', 'Details'], ['body', 'Body'], ['stamp', 'Stamp']]
+        : [['templates', 'Templates'], ['branding', 'Branding'], ['details', 'Details'], ['stamp', 'Stamp']];
 
     let bodyHtml = '';
     if (panel === 'templates' && rec.engine === 'emailsig' && window.EmailSigUI) {
@@ -3770,14 +4540,16 @@
             <h4>${isCv ? 'Header &amp; career objective' : 'Document particulars'}</h4>
             <div class="grid2">
               ${fields.map((f) => {
-                const v = (doc.fields && doc.fields[f.k] != null) ? doc.fields[f.k] : (f.def || '');
+                const rawV = (doc.fields && doc.fields[f.k] != null) ? doc.fields[f.k] : (f.def || '');
+                const v = /\{\{[^}]+\}\}/.test(String(rawV)) ? '' : rawV;
+                const ph = f.ph && !/\{\{[^}]+\}\}/.test(String(f.ph)) ? f.ph : f.label;
                 if (f.type === 'select' && Array.isArray(f.options)) {
                   return `<label class="field"><span>${escHtml(f.label)}</span><select data-ds-field="${escHtml(f.k)}">${f.options.map((o) => `<option value="${escHtml(o)}" ${String(v) === String(o) ? 'selected' : ''}>${escHtml(o)}</option>`).join('')}</select></label>`;
                 }
                 if (f.type === 'textarea') {
-                  return `<label class="field span2"><span>${escHtml(f.label)}</span><textarea rows="3" data-ds-field="${escHtml(f.k)}" placeholder="${escHtml(f.ph || '')}">${escHtml(v)}</textarea></label>`;
+                  return `<label class="field span2"><span>${escHtml(f.label)}</span><textarea rows="3" data-ds-field="${escHtml(f.k)}" placeholder="${escHtml(ph)}">${escHtml(v)}</textarea></label>`;
                 }
-                return `<label class="field${isCv && f.k === 'address' ? ' span2' : ''}"><span>${escHtml(f.label)}</span><input type="${escHtml(f.type === 'date' ? 'date' : (f.type === 'number' ? 'number' : 'text'))}" data-ds-field="${escHtml(f.k)}" value="${escHtml(v)}" placeholder="${escHtml(f.ph || '')}" /></label>`;
+                return `<label class="field${isCv && f.k === 'address' ? ' span2' : ''}"><span>${escHtml(f.label)}</span><input type="${escHtml(f.type === 'date' ? 'date' : (f.type === 'number' ? 'number' : 'text'))}" data-ds-field="${escHtml(f.k)}" value="${escHtml(v)}" placeholder="${escHtml(ph)}" /></label>`;
               }).join('')}
             </div>
           </div>` : ''}
@@ -3831,14 +4603,44 @@
               <button type="button" class="btn mini block-btn" data-ds-cv-add="skills">+ Add skill / interest</button>
             </div>
           ` : ''}
-          ${doc.type !== 'payslip' && doc.type !== 'marksheet' && !isCv ? `<div class="ds-sec">
-            <h4>Body text</h4>
-            <textarea class="ds-body-ta" rows="6" data-ds-doc="body" placeholder="Edit body text…">${escHtml(doc.body || '')}</textarea>
-          </div>` : ''}
           <div class="ds-foot-cta">
-            <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; view preview →</button>
+            <button type="button" class="btn primary block-btn" data-ds-act="${hasBodyTab ? 'goto-body' : 'goto-preview'}">${hasBodyTab ? 'Save details &amp; edit body →' : 'Save &amp; view preview →'}</button>
           </div>`;
       }
+    } else if (panel === 'body' && rec.engine === 'doc') {
+      const doc = rec.doc;
+      const bp = doc.type === 'custom' && doc.blueprint ? doc.blueprint : null;
+      const sections = (bp && bp.sections) || [];
+      const bodySec = sections.find((s) => s.id === 'body');
+      const syncedBody = bodySec ? bodySec.bodyTemplate : sections.map((s) => s.bodyTemplate || '').join('\n\n');
+      const shownBody = (doc.body && String(doc.body).trim()) ? doc.body : syncedBody;
+      const td = b ? b.findType(doc.type) : {};
+      const subjectVal = (bp && bp.values && bp.values.subject != null ? bp.values.subject : '') || doc.subject || td.subject || bp?.title || '';
+      const hasSubjectBp = bp && Array.isArray(bp.fields) && bp.fields.some((f) => f.key === 'subject');
+      const hasManualBodyLock = bp && Array.isArray(bp.userTouchedFields) && bp.userTouchedFields.includes('__body_manual__');
+      bodyHtml = `
+        <div class="ds-sec">
+          <h4>Header &amp; body</h4>
+          <p class="ds-hint">${bp && bp.mode === 'dynamic'
+            ? 'Synced from Details until you edit directly below or in chat. Your manual edits stay protected.'
+            : 'Edit the document subject and body paragraphs directly here or through the Edit body step in chat.'}</p>
+          <div class="grid2">
+            <label class="field span2"><span>Header / Subject</span>
+              <input type="text" ${hasSubjectBp ? 'data-ds-bp="subject"' : 'data-ds-doc="subject"'} value="${escHtml(subjectVal)}" placeholder="Document subject…" />
+            </label>
+            <label class="field span2"><span>Body text</span>
+              <textarea rows="12" class="ds-body-ta" ${bp ? 'data-ds-bp-body' : 'data-ds-doc="body"'} placeholder="Edit document body…">${escHtml(shownBody || '')}</textarea>
+            </label>
+          </div>
+          <div class="ds-row" style="margin-top:8px">
+            <button type="button" class="btn mini primary" data-ds-act="ai-draft-body">${icoSvg('sparkle', '')} Draft body with AI</button>
+            <button type="button" class="btn mini" data-ds-act="edit-in-chat">${icoSvg('edit', '')} Edit body in chat</button>
+            ${bp && bp.mode === 'dynamic' ? `<button type="button" class="btn mini ghost" data-ds-act="reset-body-sync" ${hasManualBodyLock ? '' : 'title="Re-generate body prose from Details fields"'}>Sync from details</button>` : ''}
+          </div>
+        </div>
+        <div class="ds-foot-cta">
+          <button type="button" class="btn primary block-btn" data-ds-act="goto-preview">Save &amp; view preview →</button>
+        </div>`;
     } else if (panel === 'stamp') {
       const targetDoc = rec.engine === 'invoice' ? rec.inv : rec.doc;
       const placedIds = new Set((targetDoc.stamps || []).map((p) => p.stampId));
@@ -3923,6 +4725,23 @@
     if (prevScroll > 0) {
       const nextBody = host.querySelector('.ds-body');
       if (nextBody) nextBody.scrollTop = prevScroll;
+    }
+    if (prevHostScroll > 0) host.scrollTop = prevHostScroll;
+    if (samePanel) {
+      if (dsFocusSel) {
+        const nextFocus = host.querySelector(dsFocusSel);
+        if (nextFocus && typeof nextFocus.focus === 'function') {
+          try { nextFocus.focus({ preventScroll: true }); } catch (err) { nextFocus.focus(); }
+          if (dsSs != null && typeof nextFocus.setSelectionRange === 'function') {
+            try { nextFocus.setSelectionRange(dsSs, dsSe); } catch (err) { /* ignore */ }
+          }
+        }
+      }
+      if (prevScroll > 0) {
+        const nextBody2 = host.querySelector('.ds-body');
+        if (nextBody2) nextBody2.scrollTop = prevScroll;
+      }
+      window.scrollTo(winX, winY);
     }
 
     if (panel === 'templates') {
@@ -4154,6 +4973,34 @@
         dsRenderSidebar(host);
         return;
       }
+      if (act === 'goto-body') {
+        if (laiState.docSession) laiState.docSession.completed.details = true;
+        dsOpenSidebar('body');
+        const nextHost = document.getElementById('docsSidebar');
+        const ta = nextHost && nextHost.querySelector('.ds-body-ta');
+        if (ta) setTimeout(() => ta.focus(), 40);
+        return;
+      }
+      if (act === 'goto-stamp') {
+        dsOpenSidebar('stamp');
+        return;
+      }
+      if (act === 'reset-body-sync' && rec && rec.engine === 'doc' && rec.doc.blueprint && b) {
+        dsPushUndo();
+        let bpSync = rec.doc.blueprint;
+        bpSync.userTouchedFields = (bpSync.userTouchedFields || []).filter((k) => k !== '__body_manual__');
+        const intentApiR = qhIntent();
+        if (intentApiR && typeof intentApiR.syncDynamicBlueprintContent === 'function') {
+          bpSync = intentApiR.syncDynamicBlueprintContent(bpSync, { forceBody: true });
+          rec.doc.blueprint = bpSync;
+        }
+        rec.doc.body = '';
+        rec.doc.updatedAt = new Date().toISOString();
+        b.save();
+        dsRenderSidebar(host);
+        if (typeof toast === 'function') toast('Body re-synced from Details.');
+        return;
+      }
       if (act === 'goto-preview') {
         if (laiState.docSession) {
           laiState.docSession.completed.details = true;
@@ -4201,6 +5048,13 @@
       if (act === 'edit-in-chat') {
         dsOpenInlineTextEditor();
         if (document.body.dataset.view !== 'local-ai') openPanel({ sidebar: true });
+        return;
+      }
+      if (act === 'ai-draft-body') {
+        const hostPage = activeChatHost();
+        if (document.body.dataset.view !== 'local-ai') openPanel({ sidebar: true });
+        const targetPage = activeChatHost() || hostPage;
+        if (targetPage) dsRunAiBodyDraft(targetPage, 'Draft and update the document body using all filled details.', '');
         return;
       }
       if (act === 'sign-in-chat') {
@@ -4261,7 +5115,7 @@
       }
       if (el.dataset.dsBp && rec && rec.engine === 'doc' && rec.doc.blueprint) {
         const keyBp = el.dataset.dsBp;
-        const bpDoc = rec.doc.blueprint;
+        let bpDoc = rec.doc.blueprint;
         bpDoc.values = bpDoc.values || {};
         bpDoc.values[keyBp] = el.value;
         if (!Array.isArray(bpDoc.userTouchedFields)) bpDoc.userTouchedFields = [];
@@ -4269,16 +5123,33 @@
         dsNoteFieldTouched(keyBp);
         const sessBp = dsEnsureSessionExtras(laiState.docSession);
         if (sessBp && sessBp.aiFilled) sessBp.aiFilled = sessBp.aiFilled.filter((k) => k !== keyBp);
-        if (keyBp === 'subject' && el.value) { rec.doc.subject = el.value; bpDoc.title = bpDoc.title || el.value; }
-        if (keyBp === 'date') rec.doc.date = el.value;
+        if ((keyBp === 'subject' || keyBp === 'complaint_subject') && el.value) { rec.doc.subject = el.value; }
+        if (keyBp === 'date' || keyBp === 'letter_date') rec.doc.date = el.value;
         if (keyBp === 'refNo') rec.doc.refNo = el.value;
-        if (keyBp === 'place') rec.doc.place = el.value;
+        if (keyBp === 'place' || keyBp === 'railway_station') rec.doc.place = el.value;
+        const intentApi = qhIntent();
+        if (bpDoc.mode === 'dynamic' && intentApi && typeof intentApi.syncDynamicBlueprintContent === 'function') {
+          bpDoc = intentApi.syncDynamicBlueprintContent(bpDoc);
+          rec.doc.blueprint = bpDoc;
+          const bodySec = (bpDoc.sections || []).find((s) => s.id === 'body');
+          const bodyTa = host.querySelector('[data-ds-bp-body]');
+          if (bodySec && bodyTa && !bpDoc.userTouchedFields.includes('__body_manual__')) {
+            bodyTa.value = bodySec.bodyTemplate;
+          }
+        }
         rec.doc.updatedAt = new Date().toISOString();
         if (b) b.save();
         return;
       }
       if (el.hasAttribute('data-ds-bp-body') && rec && rec.engine === 'doc') {
         rec.doc.body = el.value;
+        if (rec.doc.blueprint) {
+          const bpB = rec.doc.blueprint;
+          if (!Array.isArray(bpB.userTouchedFields)) bpB.userTouchedFields = [];
+          if (!bpB.userTouchedFields.includes('__body_manual__')) bpB.userTouchedFields.push('__body_manual__');
+          const bSec = (bpB.sections || []).find((s) => s.id === 'body');
+          if (bSec) bSec.bodyTemplate = el.value;
+        }
         rec.doc.updatedAt = new Date().toISOString();
         if (b) b.save();
         return;
@@ -4380,6 +5251,38 @@
       if (el.hasAttribute('data-ds-inv-cust-pick') && rec && rec.engine === 'invoice') {
         rec.inv.customerId = el.value || '';
         InvoiceEngine.persist();
+        dsRenderSidebar(host);
+        return;
+      }
+      if (el.dataset.dsBpChk && rec && rec.engine === 'doc' && rec.doc.blueprint) {
+        const keyChk = el.dataset.dsBpChk;
+        let bpChk = rec.doc.blueprint;
+        bpChk.values = bpChk.values || {};
+        bpChk.values[keyChk] = !!el.checked;
+        if (!Array.isArray(bpChk.userTouchedFields)) bpChk.userTouchedFields = [];
+        if (!bpChk.userTouchedFields.includes(keyChk)) bpChk.userTouchedFields.push(keyChk);
+        const intentApi = qhIntent();
+        if (bpChk.mode === 'dynamic' && intentApi && typeof intentApi.syncDynamicBlueprintContent === 'function') {
+          bpChk = intentApi.syncDynamicBlueprintContent(bpChk);
+          rec.doc.blueprint = bpChk;
+        }
+        rec.doc.updatedAt = new Date().toISOString();
+        if (b) b.save();
+        dsRenderSidebar(host);
+        return;
+      }
+      if (el.tagName === 'SELECT' && el.dataset.dsBp && rec && rec.engine === 'doc' && rec.doc.blueprint) {
+        const keySel = el.dataset.dsBp;
+        let bpSel = rec.doc.blueprint;
+        bpSel.values = bpSel.values || {};
+        bpSel.values[keySel] = el.value;
+        const intentApi = qhIntent();
+        if (bpSel.mode === 'dynamic' && intentApi && typeof intentApi.syncDynamicBlueprintContent === 'function') {
+          bpSel = intentApi.syncDynamicBlueprintContent(bpSel);
+          rec.doc.blueprint = bpSel;
+        }
+        rec.doc.updatedAt = new Date().toISOString();
+        if (b) b.save();
         dsRenderSidebar(host);
         return;
       }
@@ -4500,15 +5403,23 @@
     } else {
       const td = b ? b.findType(rec.doc.type) : {};
       const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
+      const bpTe = rec.doc.type === 'custom' && rec.doc.blueprint ? rec.doc.blueprint : null;
+      const bodySecTe = bpTe && Array.isArray(bpTe.sections) ? bpTe.sections.find((s) => s.id === 'body') : null;
+      const fallbackBodyTe = bodySecTe ? bodySecTe.bodyTemplate : ((bpTe && Array.isArray(bpTe.sections)) ? bpTe.sections.map((s) => s.bodyTemplate || '').join('\n\n') : '');
+      const currentHeaderVal = (bpTe && bpTe.values && bpTe.values.subject != null ? String(bpTe.values.subject) : '') || rec.doc.subject || td.subject || bpTe?.title || '';
+      const currentBodyVal = prefillBody != null
+        ? prefillBody
+        : (usesNote ? (rec.doc.note || '') : ((rec.doc.body && String(rec.doc.body).trim()) ? rec.doc.body : fallbackBodyTe));
+      if (!usesNote && rec.doc.type !== 'cv') dsOpenSidebar('body');
       dsPostAssistant(
-        `Edit header and ${usesNote ? 'footer note' : 'body text'} for ${dsRecordTitle()}:`,
+        `Edit header and ${usesNote ? 'footer note' : 'body text'} for ${dsRecordTitle()} (also synced in the Body sidebar tab):`,
         {
           widget: {
             kind: 'text-edit',
             headerLabel: 'Document header / subject',
-            headerVal: rec.doc.subject || td.subject || '',
+            headerVal: currentHeaderVal,
             bodyLabel: usesNote ? 'Footer note' : 'Body text',
-            bodyVal: prefillBody != null ? prefillBody : (usesNote ? (rec.doc.note || '') : (rec.doc.body || '')),
+            bodyVal: currentBodyVal,
             done: false,
           },
         },
@@ -4615,6 +5526,265 @@
       return { engine: 'doc', type: 'custom', label: docsApi.customDocTitleFromPrompt(text), customPrompt: text };
     }
     return null;
+  }
+
+  function dsCollectFilledDetailsContext(rec) {
+    if (!rec) return '';
+    const lines = [];
+    const b = dsBridge();
+    const brand = (b && b.ws && b.ws().brand) || {};
+    if (brand.name) lines.push(`Sender organization: ${brand.name}`);
+    if (brand.city || brand.address) lines.push(`Organization address: ${[brand.address, brand.city].filter(Boolean).join(', ')}`);
+    if (rec.engine === 'invoice' && rec.inv) {
+      const inv = rec.inv;
+      if (inv.headerTitle) lines.push(`Document title: ${inv.headerTitle}`);
+      if (inv.number) lines.push(`Invoice number: ${inv.number}`);
+      if (inv.date) lines.push(`Date: ${inv.date}`);
+      if (inv.clientName) lines.push(`Client: ${inv.clientName}`);
+      if (inv.clientAddress) lines.push(`Client address: ${inv.clientAddress}`);
+      if (inv.notes) lines.push(`Current notes: ${inv.notes}`);
+      return lines.join('\n');
+    }
+    const doc = rec.doc;
+    if (!doc) return '';
+    const bp = doc.type === 'custom' && doc.blueprint ? doc.blueprint : null;
+    const isUnresolved = (v) => /\{\{[^{}]+\}\}/.test(String(v || ''));
+    const cleanVal = (v) => {
+      const s = String(v == null ? '' : v).trim();
+      return s && !isUnresolved(s) ? s : '';
+    };
+    const title = (bp && bp.title) || doc.subject || doc.type || 'Document';
+    lines.push(`Document title: ${title}`);
+    if (cleanVal(doc.subject)) lines.push(`Subject / Header: ${cleanVal(doc.subject)}`);
+    if (cleanVal(doc.date)) lines.push(`Date: ${cleanVal(doc.date)}`);
+    if (cleanVal(doc.refNo)) lines.push(`Reference No.: ${cleanVal(doc.refNo)}`);
+    if (cleanVal(doc.place)) lines.push(`Place: ${cleanVal(doc.place)}`);
+    if (cleanVal(doc.customName || doc.toName)) lines.push(`Recipient Name: ${cleanVal(doc.customName || doc.toName)}`);
+    if (cleanVal(doc.customDesignation)) lines.push(`Recipient Designation: ${cleanVal(doc.customDesignation)}`);
+    if (cleanVal(doc.customDepartment)) lines.push(`Recipient Department: ${cleanVal(doc.customDepartment)}`);
+    const fMap = doc.fields || {};
+    Object.keys(fMap).forEach((k) => {
+      if (k === 'body') return;
+      const v = cleanVal(fMap[k]);
+      if (v) lines.push(`${k}: ${v}`);
+    });
+    if (bp && Array.isArray(bp.fields)) {
+      bp.fields.forEach((f) => {
+        const val = cleanVal(bp.values && bp.values[f.key] != null ? bp.values[f.key] : '');
+        if (val) lines.push(`${f.label || f.key}: ${val}`);
+      });
+    } else if (bp && bp.values) {
+      Object.keys(bp.values).forEach((k) => {
+        if (k === 'body' || k === 'bodyTemplate') return;
+        const val = cleanVal(bp.values[k]);
+        if (val) lines.push(`${k}: ${val}`);
+      });
+    }
+    const cf = doc.customFields || {};
+    Object.keys(cf).forEach((k) => {
+      const v = cleanVal(cf[k]);
+      if (v) lines.push(`${k}: ${v}`);
+    });
+    const currentBody = cleanVal(doc.body) || (bp && Array.isArray(bp.sections) ? cleanVal((bp.sections.find((s) => s.id === 'body') || {}).bodyTemplate) : '');
+    if (currentBody) lines.push(`Current body:\n${currentBody}`);
+    return lines.join('\n');
+  }
+
+  function dsApplyBodyTextToRecord(rec, newBody, newSubject) {
+    if (!rec) return;
+    const b = dsBridge();
+    const bodyClean = String(newBody || '').trim();
+    const subjClean = newSubject != null ? String(newSubject).trim() : '';
+    if (rec.engine === 'invoice' && rec.inv) {
+      if (bodyClean) rec.inv.notes = bodyClean;
+      if (subjClean) rec.inv.headerTitle = subjClean;
+      InvoiceEngine.persist();
+    } else if (rec.doc) {
+      dsPushUndo();
+      if (rec.doc.type === 'cv') {
+        rec.doc.fields = rec.doc.fields || {};
+        if (bodyClean) rec.doc.fields.objective = bodyClean;
+      } else {
+        const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
+        if (subjClean) rec.doc.subject = subjClean;
+        if (usesNote) {
+          if (bodyClean) rec.doc.note = bodyClean;
+        } else if (bodyClean) {
+          rec.doc.body = bodyClean;
+          if (rec.doc.blueprint) {
+            const bp = rec.doc.blueprint;
+            bp.values = bp.values || {};
+            if (subjClean) bp.values.subject = subjClean;
+            if (!Array.isArray(bp.userTouchedFields)) bp.userTouchedFields = [];
+            if (!bp.userTouchedFields.includes('__body_manual__')) bp.userTouchedFields.push('__body_manual__');
+            const bSec = Array.isArray(bp.sections) ? bp.sections.find((s) => s.id === 'body') : null;
+            if (bSec) bSec.bodyTemplate = bodyClean;
+            const hSec = subjClean && Array.isArray(bp.sections) ? bp.sections.find((s) => s.id === 'header') : null;
+            if (hSec) hSec.heading = subjClean;
+          }
+        }
+      }
+      rec.doc.updatedAt = new Date().toISOString();
+      if (b) b.save();
+    }
+    const host = document.getElementById('docsSidebar');
+    if (host && document.body.classList.contains('doc-studio-sidebar')) dsRenderSidebar(host);
+  }
+
+  function dsRunAiBodyDraft(page, userInstruction, extraCtx) {
+    const rec = dsResolveRecord();
+    if (!rec) return false;
+    const filledDetails = dsCollectFilledDetailsContext(rec);
+    const instr = String(userInstruction || 'Update and refine the document body using all filled details.').trim();
+    const curPage = page || activeChatHost();
+    const mod = laiModelDef(laiState.modelId);
+    const len = LENGTH_OPTS.find((l) => l.id === laiState.length) || LENGTH_OPTS[2] || LENGTH_OPTS[1];
+    const tone = TONE_OPTS.find((t) => t.id === laiState.tone) || TONE_OPTS[1] || TONE_OPTS[0];
+    const temp = TEMP_OPTS.find((t) => t.id === laiState.creativity) || TEMP_OPTS[0];
+
+    // If model is NOT downloaded yet, fall back gracefully with deterministic detail sync + AI offer (never paste raw instruction text!)
+    if (!state.ready && !state.offlineReady) {
+      let syncedOk = false;
+      if (rec.doc && rec.doc.blueprint && rec.doc.blueprint.mode === 'dynamic') {
+        const intentApiR = qhIntent();
+        if (intentApiR && typeof intentApiR.syncDynamicBlueprintContent === 'function') {
+          let bpSync = rec.doc.blueprint;
+          bpSync.userTouchedFields = (bpSync.userTouchedFields || []).filter((k) => k !== '__body_manual__');
+          bpSync = intentApiR.syncDynamicBlueprintContent(bpSync, { forceBody: true });
+          const bSec = Array.isArray(bpSync.sections) ? bpSync.sections.find((s) => s.id === 'body') : null;
+          if (bSec && bSec.bodyTemplate) {
+            rec.doc.blueprint = bpSync;
+            dsApplyBodyTextToRecord(rec, bSec.bodyTemplate);
+            syncedOk = true;
+          }
+        }
+      }
+      dsOpenSidebar('body');
+      dsPostAssistant(
+        syncedOk
+          ? `Updated the body text for ${dsRecordTitle()} using the filled Details in the sidebar. For free-form AI rewriting/expansion, download a local AI model first.`
+          : `To draft or rewrite the body using AI, pick and download a local AI model first.`,
+        {
+          widget: {
+            kind: 'first-time-setup',
+            modelId: laiState.modelId,
+            prompt: instr,
+            context: filledDetails,
+            downloading: false,
+          },
+        },
+      );
+      return true;
+    }
+
+    const msgIdx = laiState.messages.length;
+    laiState.messages.push({
+      role: 'assistant',
+      modelLabel: mod.label,
+      text: '',
+      streaming: true,
+      at: new Date().toISOString(),
+    });
+    laiState.activeMsgIdx = msgIdx;
+    laiState.running = true;
+    if (curPage) renderLocalAiPage(curPage);
+    startWatchdog(curPage, { wasCachedOrReady: state.ready || state.offlineReady });
+
+    const sysPrompt = [
+      'You are an expert business and formal document writer.',
+      'Write or update ONLY the complete document body prose (salutation, clear body paragraphs, closing, and signature name/place) using the Filled Document Details provided.',
+      'Strict rules: Use ALL relevant names, addresses, dates, recipients, subjects, and details present in Filled Document Details. Never invent missing people, IDs, dates, or reference numbers. Never leave {{placeholders}}. Return ONLY the document body prose without commentary or markdown code fences.',
+      tone.hint,
+    ].filter(Boolean).join(' ');
+    const fullPrompt = `User request: ${instr}\n\nFilled Document Details:\n${filledDetails || '(No extra fields filled yet)'}${extraCtx ? `\n\nExtra context:\n${extraCtx}` : ''}\n\nWrite the complete updated document body:`;
+
+    run(
+      {
+        prompt: fullPrompt,
+        system: sysPrompt,
+        history: [],
+        maxTokens: Math.max(420, len.tokens || 420),
+        doSample: temp.doSample,
+        temperature: temp.temp,
+        modelId: laiState.modelId,
+        engine: mod.engine || 'onnx',
+        fallbackModelId: mod.fallbackId || LAI_DEFAULT_MODEL,
+        preferDevice: laiState.preferDevice || undefined,
+      },
+      {
+        onChunk: (text) => {
+          if (laiWatchRun) {
+            laiWatchRun.gotToken = true;
+            laiWatchRun.lastActivityAt = Date.now();
+          }
+          const m = laiState.messages[msgIdx];
+          if (m) {
+            m.text = text;
+            if (curPage) {
+              const el = $(`[data-lai-msg-text="${msgIdx}"]`, curPage);
+              if (el) {
+                el.innerHTML = formatChatHtml(text);
+                scrollChatToBottom(curPage);
+              }
+            }
+          }
+        },
+        onDone: (finalText) => {
+          clearWatchdog();
+          laiState.running = false;
+          stopStreamingFlags();
+          const cleaned = cleanModelText(String(finalText || ''), true)
+            .replace(/^```[a-z]*\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const m = laiState.messages[msgIdx];
+          if (cleaned) {
+            dsApplyBodyTextToRecord(rec, cleaned);
+            dsOpenSidebar('body');
+          }
+          if (m) {
+            m.streaming = false;
+            m.text = cleaned
+              ? `Updated document body from your filled Details:\n\n${cleaned}`
+              : 'Could not generate new body text. Check your filled Details and try again.';
+            if (cleaned) {
+              m.widget = {
+                kind: 'action-chips',
+                chips: [
+                  { label: 'Edit body tab', act: 'open-sidebar', val: 'body', icon: 'edit' },
+                  { label: 'Preview & save', act: 'open-preview', primary: true, icon: 'doc' },
+                ],
+              };
+            }
+          }
+          persistChatState();
+          const h = activeChatHost();
+          if (h) renderLocalAiPage(h);
+        },
+        onError: (err) => {
+          clearWatchdog();
+          laiState.running = false;
+          stopStreamingFlags();
+          const m = laiState.messages[msgIdx];
+          if (m) {
+            m.streaming = false;
+            m.text = String((err && err.message) || 'Could not update the body right now.');
+          }
+          persistChatState();
+          const h = activeChatHost();
+          if (h) renderLocalAiPage(h);
+        },
+        onCancel: () => {
+          clearWatchdog();
+          laiState.running = false;
+          stopStreamingFlags();
+          persistChatState();
+          const h = activeChatHost();
+          if (h) renderLocalAiPage(h);
+        },
+      },
+    );
+    return true;
   }
 
   function tryHandleSuperpowerPrompt(page, p, c) {
@@ -4732,15 +5902,25 @@
         }
       }
 
-      const inlineBodySet = text.match(/^(?:set|change|update|replace|write)\s+(?:the\s+)?(?:doc(?:ument)?\s+)?(?:body(?:\s*text)?|notes?|content)\s*(?:to|:)\s*([\s\S]+)$/i);
-      if (inlineBodySet && inlineBodySet[1] && inlineBodySet[1].trim()) {
+      const isMetaBodyInstruction = /\b(details?|filled|ai|using|from\s+details|shorter|longer|formal|polite|concise|professional|urgent|rewrite|draft|generate|improve)\b/i.test(low);
+      const inlineBodySet = !isMetaBodyInstruction && text.match(/^(?:set|change|update|replace|write)\s+(?:the\s+)?(?:doc(?:ument)?\s+)?(?:body(?:\s*text)?|notes?|content)\s*(?:to|:)\s*([\s\S]{15,})$/i);
+      if (inlineBodySet && inlineBodySet[1] && inlineBodySet[1].trim() && (/\bdear\b/i.test(inlineBodySet[1]) || inlineBodySet[1].trim().length > 80)) {
         laiState.prompt = '';
         laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
         dsOpenInlineTextEditor({ focus: 'body', bodyVal: inlineBodySet[1].trim() });
         return true;
       }
 
-      if ((/\b(edit|change|update|modify|set|replace)\s+(the\s+)?(doc(ument)?\s*)?(header|subject|title|body(\s*text)?|content|text|notes?|terms?)\b/i.test(low) || /^\s*(body(\s*text)?|edit\s*body|header(\s*text)?)\s*$/i.test(low)) && !/\b(with\s*ai|rewrite|draft)\b/i.test(low)) {
+      if (/\b(update|draft|generate|rewrite|write|refine|make|improve|shorten|lengthen|edit)\b[\s\S]*\b(body(\s*text)?|letter\s*body|content|draft)\b/i.test(low)
+        || /\b(use\s+(?:the\s+)?(?:filled\s+)?details|from\s+(?:the\s+)?details)\b/i.test(low)) {
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsRunAiBodyDraft(page, text, c);
+        return true;
+      }
+
+      if ((/\b(edit|change|update|modify|set|replace)\s+(the\s+)?(doc(ument)?\s*)?(header|subject|title|notes?|terms?)\b/i.test(low) || /^\s*(body(\s*text)?|edit\s*body|header(\s*text)?)\s*$/i.test(low)) && !/\b(with\s*ai|rewrite|draft)\b/i.test(low)) {
         laiState.prompt = '';
         laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
         dsOpenInlineTextEditor({ focus: /\b(body|content|notes?|text)\b/i.test(low) ? 'body' : 'header' });
@@ -4776,7 +5956,131 @@
       }
     }
 
-    // Check document creation request
+    // Check document creation / intent-first routing (before rigid catalogue template hijacking)
+    const intentApi = qhIntent();
+    if (intentApi && typeof intentApi.analyzeRequestIntent === 'function') {
+      const bCtx = dsBridge();
+      const recCtx = dsResolveRecord();
+      const activeDocSummary = recCtx && recCtx.engine === 'doc' && recCtx.doc
+        ? {
+            id: recCtx.doc.id,
+            title: recCtx.doc.blueprint ? recCtx.doc.blueprint.title : (recCtx.doc.subject || sess?.label),
+            documentType: recCtx.doc.blueprint ? recCtx.doc.blueprint.docType : recCtx.doc.type,
+            purpose: recCtx.doc.blueprint ? recCtx.doc.blueprint.purpose : undefined,
+            recipient: recCtx.doc.blueprint ? recCtx.doc.blueprint.recipient : undefined,
+          }
+        : (sess ? { id: sess.id, title: sess.label, documentType: sess.type } : null);
+      const existingDocsSummary = bCtx && bCtx.ws && Array.isArray(bCtx.ws().docs)
+        ? bCtx.ws().docs.map((d) => ({
+            id: d.id,
+            title: d.blueprint ? d.blueprint.title : (d.subject || d.type),
+            documentType: d.blueprint ? d.blueprint.docType : d.type,
+          }))
+        : [];
+
+      const recentMessages = laiState.messages
+        .filter((m) => m.role === 'user')
+        .slice(-4)
+        .map((m) => String(m.prompt || '').trim())
+        .filter(Boolean);
+      const intent = intentApi.analyzeRequestIntent(text, {
+        activeDocument: activeDocSummary,
+        existingDocuments: existingDocsSummary,
+        pendingIntent: laiState.pendingDocIntent || null,
+        activePill: laiState.mode,
+        recentMessages,
+      });
+
+      // Rule A: Ask for missing purpose/recipient BEFORE choosing or opening any form
+      if (intent.needsClarification && intent.clarificationQuestion) {
+        laiState.pendingDocIntent = intent;
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.showContext = false;
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsPostAssistant(intent.clarificationQuestion, { noApply: true });
+        return true;
+      }
+      laiState.pendingDocIntent = null;
+
+      // Continue existing document in workspace (Rule B)
+      if (intent.existingDocumentAction === 'continue_existing' && bCtx && bCtx.ws && Array.isArray(bCtx.ws().docs)) {
+        const docsList = bCtx.ws().docs;
+        const targetTitle = String(intent.targetDocumentTitle || text || '').toLowerCase();
+        const foundDoc = docsList.find((d) => {
+          const ttl = String((d.blueprint && d.blueprint.title) || d.subject || d.type || '').toLowerCase();
+          return (targetTitle && (ttl.includes(targetTitle) || targetTitle.includes(ttl)))
+            || (intent.documentType && (d.type === intent.documentType || (d.blueprint && d.blueprint.docType === intent.documentType)));
+        }) || (recCtx && recCtx.doc);
+        if (foundDoc) {
+          laiState.prompt = '';
+          laiState.context = '';
+          laiState.showContext = false;
+          laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+          laiState.docSession = dsEnsureSessionExtras({
+            active: true,
+            engine: 'doc',
+            id: foundDoc.id,
+            type: foundDoc.type || 'custom',
+            label: (foundDoc.blueprint && foundDoc.blueprint.title) || foundDoc.subject || foundDoc.type || 'Document',
+            sidebarPanel: 'details',
+            step: 'edit',
+            completed: { templates: false, branding: false, details: false, signed: false, stamped: false },
+          });
+          document.body.dataset.studioKind = 'doc';
+          dsOpenSidebar('details');
+          dsPostAssistant(`Resumed ${dsRecordTitle()}. Your previous details are preserved in the sidebar.`, {
+            widget: { kind: 'action-chips', chips: [{ label: 'Preview & save', act: 'open-preview', primary: true, icon: 'doc' }] },
+          });
+          return true;
+        }
+      }
+
+      // Edit active dynamic document (Rule B)
+      if (intent.intent === 'edit_document' && intent.existingDocumentAction === 'modify_existing' && recCtx && recCtx.engine === 'doc' && recCtx.doc && recCtx.doc.blueprint && bCtx) {
+        laiState.prompt = '';
+        laiState.context = '';
+        laiState.showContext = false;
+        laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+        dsPushUndo();
+        const edited = intentApi.editDynamicBlueprint(recCtx.doc.blueprint, text);
+        recCtx.doc.blueprint = edited.blueprint;
+        if (!Array.isArray(edited.blueprint.userTouchedFields) || !edited.blueprint.userTouchedFields.includes('__body_manual__')) {
+          recCtx.doc.body = '';
+        }
+        recCtx.doc.updatedAt = new Date().toISOString();
+        bCtx.save();
+        dsOpenSidebar('details');
+        const host = document.getElementById('docsSidebar');
+        if (host) dsRenderSidebar(host);
+        dsPostAssistant(`Updated ${dsRecordTitle()}: ${edited.summary}.`, {
+          widget: { kind: 'action-chips', chips: [{ label: 'Preview & save', act: 'open-preview', primary: true, icon: 'doc' }, { label: 'Open details', act: 'open-sidebar', val: 'details', icon: 'sliders' }] },
+        });
+        return true;
+      }
+
+      // Create new dynamic document independently of any unrelated open document (Rule B)
+      if (intent.intent === 'create_document' && intent.existingDocumentAction === 'create_new') {
+        const def = intentApi.generateDocumentDefinition(intent);
+        const dynBp = intentApi.buildDynamicBlueprint(def);
+        const validation = intentApi.validateDynamicDocument(dynBp, intent);
+        if (validation.ok || validation.unresolvedTokens.length === 0) {
+          laiState.prompt = '';
+          laiState.context = '';
+          laiState.showContext = false;
+          laiState.messages.push({ role: 'user', mode: laiState.mode, prompt: text, context: c, at: new Date().toISOString() });
+          dsStartNewDocument(page, { engine: 'doc', type: 'custom', label: dynBp.title, blueprint: dynBp });
+          return true;
+        }
+      }
+
+      // Natural language non-creation utilities bypass template matching cleanly (pills stay optional)
+      if (['summarize', 'extract_information', 'translate', 'format_content'].includes(intent.intent)) {
+        return false;
+      }
+    }
+
+    // Check document creation request fallback (catalogue docs: CV, payslip, etc.)
     const docMatch = matchRequestedDocType(text);
     if (docMatch) {
       laiState.prompt = '';
@@ -4964,6 +6268,12 @@
   function renderLocalAiPage(page) {
     const target = $('#laiBody', page) || page;
     const toolbarActions = $('#laiToolbarActions', page);
+    const prevThread = page.querySelector('#laiThread');
+    const prevMsgCount = prevThread ? Number(prevThread.dataset.msgCount || 0) : 0;
+    const hadScrolledUp = prevThread ? (prevThread.scrollHeight - prevThread.scrollTop - prevThread.clientHeight > 60) : false;
+    const prevThreadTop = prevThread ? prevThread.scrollTop : 0;
+    const winX = window.scrollX || 0;
+    const winY = window.scrollY || 0;
     const prevHeaderPop = page.querySelector('[data-lai-popover="header"]');
     const prevComposePop = page.querySelector('[data-lai-popover="compose"]');
     const wasHeaderOpen = prevHeaderPop ? (laiPopoverSupported() ? prevHeaderPop.matches(':popover-open') : prevHeaderPop.classList.contains('is-open')) : false;
@@ -4985,10 +6295,22 @@
 
     const dotLabel = ai.ready
       ? `Ready: ${mod.label}`
-      : ai.offlineReady
-        ? `Cached offline: ${mod.label}`
-        : ai.status === 'downloading'
-          ? `Downloading ${mod.label} (${ai.progress || 0}%)`
+      : (ai.status === 'downloading' || (ai.status === 'thinking' && ai.loadState && ai.loadState !== 'READY'))
+        ? (ai.loadState === 'CHECKING_CACHE'
+          ? `Checking storage: ${mod.label}`
+          : ai.loadState === 'CACHE_HIT'
+            ? `Cached model found: ${mod.label}`
+            : ai.loadState === 'LOADING_FROM_CACHE'
+              ? `Loading cached ${mod.label} (${ai.progress || 0}%)`
+              : ai.loadState === 'VERIFYING'
+                ? `Verifying files: ${mod.label}`
+                : ai.loadState === 'INITIALIZING_GPU'
+                  ? `Initializing GPU: ${mod.label}`
+                  : ai.status === 'downloading'
+                    ? `Downloading ${mod.label} (${ai.progress || 0}%)`
+                    : (ai.stage || `Preparing ${mod.label}`))
+        : ai.offlineReady
+          ? `Cached offline: ${mod.label}`
           : `Not loaded: ${mod.label}`;
 
     const inSidebar = page.classList.contains('qd-ai-sidebar');
@@ -5002,7 +6324,7 @@
       toolbarActions.innerHTML = buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar);
     }
 
-    const progressHtml = ai.status === 'downloading'
+    const progressHtml = (ai.status === 'downloading' || ai.loadState === 'LOADING_FROM_CACHE')
       ? `<div class="lai-progress" role="progressbar" aria-valuenow="${Number(ai.progress || 0)}" aria-valuemin="0" aria-valuemax="100">
           <div class="lai-progress-fill" style="width:${Math.max(2, Number(ai.progress || 0))}%"></div>
         </div>`
@@ -5084,7 +6406,16 @@
           ${composeHtml}
         </div>`;
       setupChatSignPads(page);
-      scrollChatToBottom(page);
+      const nextThread = $('#laiThread', page);
+      if (nextThread) {
+        nextThread.dataset.msgCount = String(laiState.messages.length);
+        if (hadScrolledUp && prevMsgCount === laiState.messages.length) {
+          nextThread.scrollTop = prevThreadTop;
+        } else {
+          scrollChatToBottom(page);
+        }
+      }
+      window.scrollTo(winX, winY);
     }
 
     if (wasHeaderOpen) {
@@ -5104,6 +6435,42 @@
   }
 
   /* ---------------- Chat persistence boundary (guest ephemeral vs logged-in store) ---------------- */
+  function paintLaiToolbar(page) {
+    if (!page || !document.contains(page)) return;
+    const toolbar = $('#laiToolbarActions', page);
+    if (!toolbar) return;
+    const ai = getState();
+    const mod = laiModelDef(laiState.modelId);
+    const active = laiState.messages.length > 0;
+    const configuredOk = ai.status !== 'error' && (ai.ready || (ai.offlineReady && ai.status !== 'downloading'));
+    const dotState = ai.status === 'error' ? 'error' : configuredOk ? 'ready' : (ai.status || 'idle');
+    const dotLabel = ai.ready
+      ? `Ready: ${mod.label}`
+      : (ai.status === 'downloading' || (ai.status === 'thinking' && ai.loadState && ai.loadState !== 'READY'))
+        ? (ai.loadState === 'CHECKING_CACHE'
+          ? `Checking storage: ${mod.label}`
+          : ai.loadState === 'CACHE_HIT'
+            ? `Cached model found: ${mod.label}`
+            : ai.loadState === 'LOADING_FROM_CACHE'
+              ? `Loading cached ${mod.label} (${ai.progress || 0}%)`
+              : ai.loadState === 'VERIFYING'
+                ? `Verifying files: ${mod.label}`
+                : ai.loadState === 'INITIALIZING_GPU'
+                  ? `Initializing GPU: ${mod.label}`
+                  : ai.status === 'downloading'
+                    ? `Downloading ${mod.label} (${ai.progress || 0}%)`
+                    : (ai.stage || `Preparing ${mod.label}`))
+        : ai.offlineReady
+          ? `Cached offline: ${mod.label}`
+          : `Not loaded: ${mod.label}`;
+    const inSidebar = page.classList.contains('qd-ai-sidebar');
+    if (inSidebar) {
+      const subEl = $('#qdAiModelLabel', page);
+      if (subEl) subEl.textContent = dotLabel;
+    }
+    toolbar.innerHTML = buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar);
+  }
+
   function serializableChatMessages() {
     return laiState.messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && !m.streaming && !(m.widget && (m.widget.kind === 'first-time-setup' || m.widget.downloading)))
@@ -5161,6 +6528,25 @@
     }
   } catch (err) { /* privacy pill sync is optional */ }
 
+  try {
+    const dgApi = qhDocgen();
+    if (dgApi && dgApi.session && typeof dgApi.session.subscribe === 'function') {
+      let dgWasActive = false;
+      dgApi.session.subscribe((snap) => {
+        const active = !!(snap && snap.kind);
+        if (active && !dgWasActive) {
+          laiState.docgenMessage = '';
+          dgOpenHost();
+        } else if (!active && dgWasActive) {
+          const host = $('#docsSidebar');
+          if (host) dsRenderSidebar(host);
+          laiState.docgenPanel = 'preview';
+        }
+        dgWasActive = active;
+      });
+    }
+  } catch (err) { /* docgen sidebar sync is optional */ }
+
   if (window.QuikHarness && typeof window.QuikHarness.onAuthChange === 'function') {
     window.QuikHarness.onAuthChange(() => {
       // Logout/login switches the storage adapter: clear the visible user chat, keep device-level models.
@@ -5169,6 +6555,9 @@
       laiState.lastFinished = null;
       laiState.sheetSel = null;
       laiState.sheetMsg = '';
+      laiState.docgenMsg = '';
+      laiState.docgenPanel = 'preview';
+      try { if (qhDocgen() && qhDocgen().session && qhDocgen().session.hasActive()) qhDocgen().session.clearView(); } catch (err) { /* ignore */ }
       laiState.error = '';
       try { if (qhSheets && qhSheets() && qhSheets().session && qhSheets().session.hasActive()) qhSheets().session.clearView(); } catch (err) { /* ignore */ }
       try { dsSetMascot('idle'); } catch (err) { /* ignore */ }
@@ -5339,6 +6728,13 @@
       }
     };
     const refresh = () => { if (page && document.contains(page)) renderLocalAiPage(page); };
+    const syncDownloadChrome = () => {
+      if (!page || !document.contains(page)) return;
+      if (state.status !== 'downloading') { paintLaiToolbar(page); return; }
+      let btn = page.querySelector('#laiToolbarActions [data-lai="cancel-dl"]');
+      if (!btn) { paintLaiToolbar(page); btn = page.querySelector('#laiToolbarActions [data-lai="cancel-dl"]'); }
+      if (btn) btn.textContent = `Cancel (${Number(state.progress || 0)}%)`;
+    };
     let lastActivityKey = '';
     try {
       const result = await h.agent.run({
@@ -5379,9 +6775,52 @@
             const key = steps.map((s) => `${s.label}:${s.status}`).join('|') + '#' + (artifacts ? artifacts.length : 0);
             if (key !== lastActivityKey) { lastActivityKey = key; refresh(); }
           },
-          onStatus: (_state, stage) => {
+          onStatus: (st, stage, loadState) => {
             if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
+            if (loadState) state.loadState = loadState;
+            const isNetDownload = st === 'loading' && (!loadState || loadState === 'DOWNLOADING');
+            if (isNetDownload) {
+              state.loadState = 'DOWNLOADING';
+              state.cacheHit = false;
+              setStatus('downloading', stage || 'Downloading model…');
+              showProgress(state.progress, state.stage);
+              syncDownloadChrome();
+            } else if (st === 'running') {
+              if (loadState === 'CACHE_HIT' || loadState === 'LOADING_FROM_CACHE') state.cacheHit = true;
+              setStatus('thinking', stage || (loadState === 'LOADING_FROM_CACHE' ? 'Loading cached model…' : 'Thinking…'));
+              syncDownloadChrome();
+            } else if (state.status === 'downloading') {
+              hideProgress();
+              setStatus(st === 'ready' ? 'idle' : 'thinking', stage || '');
+              syncDownloadChrome();
+            }
             if (ui.state && stage) ui.state.textContent = stage;
+          },
+          onProgress: (p) => {
+            if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
+            const fromCache = Boolean(
+              p.isCachedRead
+              || state.cacheHit
+              || state.loadState === 'LOADING_FROM_CACHE'
+              || state.loadState === 'CACHE_HIT'
+              || state.loadState === 'INITIALIZING_GPU'
+              || (p.loadState && p.loadState !== 'DOWNLOADING')
+            );
+            if (fromCache) {
+              state.cacheHit = true;
+              state.loadState = p.loadState && p.loadState !== 'DOWNLOADING' ? p.loadState : 'LOADING_FROM_CACHE';
+              state.cacheLoadedMB = Number(p.loadedMB) || 0;
+              if (p.totalMB != null) state.totalMB = Number(p.totalMB) || state.totalMB;
+              state.progress = Math.max(0, Math.min(100, Number(p.percent) || 0));
+              setStatus('thinking', state.loadState === 'INITIALIZING_GPU' ? 'Initializing GPU…' : 'Loading cached model…');
+              syncDownloadChrome();
+            } else {
+              state.loadState = 'DOWNLOADING';
+              if (p.networkBytes) state.actualBytesDownloaded = Math.max(state.actualBytesDownloaded || 0, Number(p.networkBytes) || 0);
+              showProgress(p.percent, state.stage || 'Downloading model…', p.loadedMB, p.totalMB);
+              setStatus('downloading', state.stage || 'Downloading model…');
+              syncDownloadChrome();
+            }
           },
           onWebStep: (line) => {
             const msg = getMsg();
@@ -5399,6 +6838,7 @@
       clearWatchdog();
       laiState.running = false;
       stopStreamingFlags();
+      if (state.status === 'downloading') { hideProgress(); setStatus('idle', 'Ready.'); }
       const msg = getMsg();
       if (msg) {
         msg.streaming = false;
@@ -5424,6 +6864,7 @@
       if (controller.signal.aborted) {
         laiState.running = false;
         stopStreamingFlags();
+        if (state.status === 'downloading') { hideProgress(); setStatus('idle', 'Stopped.'); }
         const msg = getMsg();
         if (msg) { msg.streaming = false; msg.webStatus = ''; if (!msg.text) msg.text = 'Stopped.'; }
         try { syncMascotFromStatus('ready'); } catch (err3) { /* ignore */ }
@@ -5432,16 +6873,18 @@
       } else {
         const errMsg = getMsg();
         if (errMsg) errMsg.webStatus = '';
+        if (state.status === 'downloading') hideProgress();
         try { syncMascotFromStatus('ready'); } catch (err3) { /* ignore */ }
         handleError('generate', String((err && err.message) || err || 'The local AI could not complete this request.'));
       }
     } finally {
+      if (state.status === 'downloading') hideProgress();
       if (laiAgentAbort === controller) laiAgentAbort = null;
     }
   }
 
   async function sendChatMessage(page, promptOverride, contextOverride, opts) {
-    const m = laiModeDef(laiState.mode);
+    let m = laiModeDef(laiState.mode);
     let mod = laiModelDef(laiState.modelId);
     const len = LENGTH_OPTS.find((l) => l.id === laiState.length) || LENGTH_OPTS[1];
     const tone = TONE_OPTS.find((t) => t.id === laiState.tone) || TONE_OPTS[0];
@@ -5453,6 +6896,23 @@
       laiState.error = 'Type a message or paste some context first.';
       renderLocalAiPage(page);
       return;
+    }
+
+    // Let natural-language intent select the appropriate workflow even when "Ask anything" pill is selected
+    const intentApiPre = qhIntent();
+    if (m.id === 'ask' && intentApiPre && typeof intentApiPre.analyzeRequestIntent === 'function') {
+      try {
+        const detected = intentApiPre.analyzeRequestIntent(p, { activePill: m.id });
+        const modeMap = {
+          summarize: 'summarize',
+          extract_information: 'extract',
+          translate: 'translate',
+          format_content: 'clean',
+        };
+        if (detected && modeMap[detected.intent]) {
+          m = laiModeDef(modeMap[detected.intent]);
+        }
+      } catch (err) { /* keep default ask mode */ }
     }
 
     const reuse = opts && opts.reuseLastAssistant;
@@ -5535,18 +6995,21 @@
     }
 
     const history = collectChatHistory(Math.max(0, laiState.activeMsgIdx - 1));
+    const recForCtx = (laiState.docSession && laiState.docSession.active) ? dsResolveRecord() : null;
+    const filledDocDetails = recForCtx ? dsCollectFilledDetailsContext(recForCtx) : '';
+    const effectiveCtx = [c, filledDocDetails ? `Active document filled Details:\n${filledDocDetails}` : ''].filter(Boolean).join('\n\n');
     const docContextHint = (laiState.docSession && laiState.docSession.active)
-      ? ` The user is currently building "${dsRecordTitle()}" inside QuikTools; keep replies concise and helpful for this document.`
+      ? ` The user is currently building "${dsRecordTitle()}" inside QuikTools. Use the Active document filled Details if provided; keep replies concise and accurate.`
       : '';
     const sysParts = [m.system + docContextHint, len.hint, tone.hint].filter(Boolean).join(' ');
-    const promptText = m.buildPrompt(p || m.label, c);
+    const promptText = m.buildPrompt(p || m.label, effectiveCtx);
     laiState.error = '';
     laiState.running = true;
     renderLocalAiPage(page);
     startWatchdog(page, { wasCachedOrReady: state.ready || state.offlineReady });
 
     if (harnessAgentAvailable() && !(opts && opts.noAgent)) {
-      runChatAgent(page, { p, c, m, mod, history, len, tone, temp });
+      runChatAgent(page, { p, c: effectiveCtx, m, mod, history, len, tone, temp });
       return;
     }
 
@@ -5674,12 +7137,27 @@
     });
 
     page.addEventListener('toggle', (e) => {
-      const pop = e.target;
+      const target = e.target;
+      if (target && target.matches && target.matches('details[data-lai-details]')) {
+        const pop = target.closest('[data-lai-popover]');
+        const trigger = pop ? page.querySelector(`[aria-controls="${pop.id}"]`) : null;
+        if (pop && trigger) {
+          const place = () => { if (isLaiPopoverOpen(pop)) positionPopoverFallback(pop, trigger); };
+          place();
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place);
+        }
+        return;
+      }
+      const pop = target;
       if (!pop || !pop.dataset || !pop.dataset.laiPopover) return;
       const isOpen = e.newState === 'open' || (laiPopoverSupported() && pop.matches(':popover-open'));
       const trigger = page.querySelector(`[aria-controls="${pop.id}"]`);
       if (trigger) trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-      if (isOpen && trigger) positionPopoverFallback(pop, trigger);
+      if (isOpen && trigger) {
+        const place = () => { if (isLaiPopoverOpen(pop)) positionPopoverFallback(pop, trigger); };
+        place();
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place);
+      }
     }, true);
 
     if (!laiPopoverSupported()) {
@@ -5700,6 +7178,20 @@
           if (trigger) trigger.focus();
         });
       });
+    }
+
+    const repositionOpenPopovers = () => {
+      if (!document.contains(page)) return;
+      page.querySelectorAll('[data-lai-popover]').forEach((pop) => {
+        if (!isLaiPopoverOpen(pop)) return;
+        const trigger = page.querySelector(`[aria-controls="${pop.id}"]`);
+        if (trigger) positionPopoverFallback(pop, trigger);
+      });
+    };
+    window.addEventListener('resize', repositionOpenPopovers, { passive: true });
+    window.addEventListener('scroll', repositionOpenPopovers, { capture: true, passive: true });
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', repositionOpenPopovers, { passive: true });
     }
 
     page.addEventListener('keydown', (e) => {
@@ -5757,14 +7249,20 @@
     }
 
     page.addEventListener('click', (e) => {
-      if (!laiPopoverSupported()) {
-        const popTrigger = e.target.closest('[popovertarget]');
-        if (popTrigger) {
-          const pop = page.querySelector(`#${CSS.escape(popTrigger.getAttribute('popovertarget'))}`);
-          if (pop) {
+      const popTrigger = e.target.closest('[popovertarget]');
+      if (popTrigger) {
+        const pop = page.querySelector(`#${CSS.escape(popTrigger.getAttribute('popovertarget'))}`);
+        if (pop) {
+          if (!laiPopoverSupported()) {
             if (pop.classList.contains('is-open')) closeLaiPopover(pop, popTrigger);
             else openLaiPopover(pop, popTrigger);
+            return;
           }
+          // Native popovers open after the click default action; position on the next task too.
+          setTimeout(() => {
+            if (isLaiPopoverOpen(pop)) positionPopoverFallback(pop, popTrigger);
+          }, 0);
+        } else if (!laiPopoverSupported()) {
           return;
         }
       }
@@ -5852,6 +7350,12 @@
           return;
         }
         if (dAct === 'skip-branding') { dsOnBrandingCaptured(); return; }
+        if (dAct === 'open-storage-models') {
+          if (window.QuikHarness && window.QuikHarness.ui && typeof window.QuikHarness.ui.openStorageSidebar === 'function') {
+            window.QuikHarness.ui.openStorageSidebar();
+          }
+          return;
+        }
         if (dAct === 'open-sign') { dsOpenInlineSignPad(); return; }
         if (dAct === 'edit-text') { dsOpenInlineTextEditor(); return; }
         if (dAct === 'keep-current') { dsPostAssistant(`Continuing with ${dsRecordTitle()}.`); return; }
@@ -5997,19 +7501,33 @@
           if (ev.level === 'warn' && !cached && laiState.confirmedWarnModelId !== chosen.id) {
             laiState.confirmedWarnModelId = chosen.id;
           }
-          laiState.modelId = chosen.id;
-          state.modelId = chosen.id;
-          saveLaiPrefs();
-          w.downloading = true;
-          laiState.activeMsgIdx = idx;
-          renderLocalAiPage(page);
-          ensureLoaded({
-            modelId: chosen.id,
-            engine: chosen.engine,
-            fallbackModelId: chosen.fallbackId,
-            preferDevice: laiState.preferDevice || undefined,
-            force: true,
-          });
+          const startNow = () => {
+            laiState.modelId = chosen.id;
+            state.modelId = chosen.id;
+            saveLaiPrefs();
+            w.downloading = true;
+            laiState.activeMsgIdx = idx;
+            renderLocalAiPage(page);
+            ensureLoaded({
+              modelId: chosen.id,
+              engine: chosen.engine,
+              fallbackModelId: chosen.fallbackId,
+              preferDevice: laiState.preferDevice || undefined,
+              force: true,
+            });
+          };
+          const sh = storageHealthApi();
+          if (!cached && sh && typeof sh.getOnboardingState === 'function' && sh.getOnboardingState() === 'NOT_SHOWN') {
+            openStorageOnboardingModal({
+              modelId: chosen.id,
+              onContinue: startNow,
+            });
+            return;
+          }
+          if (!cached && sh && typeof sh.requestPersistenceOnDownload === 'function') {
+            await sh.requestPersistenceOnDownload(chosen.id).catch(() => {});
+          }
+          startNow();
         });
         return;
       }
@@ -6146,9 +7664,25 @@
             const usesNote = rec.doc.type === 'payslip' || rec.doc.type === 'marksheet';
             if (hVal) rec.doc.subject = hVal;
             if (usesNote) rec.doc.note = bVal;
-            else rec.doc.body = bVal;
+            else {
+              rec.doc.body = bVal;
+              if (rec.doc.blueprint) {
+                const bpSave = rec.doc.blueprint;
+                bpSave.values = bpSave.values || {};
+                if (hVal) bpSave.values.subject = hVal;
+                if (!Array.isArray(bpSave.userTouchedFields)) bpSave.userTouchedFields = [];
+                if (!bpSave.userTouchedFields.includes('__body_manual__')) bpSave.userTouchedFields.push('__body_manual__');
+                const bSecSave = Array.isArray(bpSave.sections) ? bpSave.sections.find((s) => s.id === 'body') : null;
+                if (bSecSave) bSecSave.bodyTemplate = bVal;
+                const hSecSave = hVal && Array.isArray(bpSave.sections) ? bpSave.sections.find((s) => s.id === 'header') : null;
+                if (hSecSave) hSecSave.bodyTemplate = hVal;
+              }
+            }
+            if (laiState.docSession) laiState.docSession.completed.body = true;
             rec.doc.updatedAt = new Date().toISOString();
             if (b) b.save();
+            const hostSb = document.getElementById('docsSidebar');
+            if (hostSb && !usesNote && rec.doc.type !== 'cv') dsOpenSidebar('body');
           }
         }
         if (laiState.messages[idx] && laiState.messages[idx].widget) {
@@ -6268,6 +7802,8 @@
         laiState.error = '';
         setLaiBanner('', '');
         renderLocalAiPage(page);
+      } else if (act === 'download-chat') {
+        downloadChatTranscript();
       } else if (act === 'dismiss-banner') {
         setLaiBanner('', '');
         renderLocalAiPage(page);
@@ -6750,6 +8286,43 @@ void main() {
     laiScanner.update(active);
   }
 
+  function applyFlowDocGuide(page) {
+    const g = laiState.flowDocGuide;
+    if (!g || !g.title) return;
+    laiState.flowDocGuide = null;
+    laiState.pendingDocIntent = {
+      intent: 'create_document',
+      documentFamily: 'flow_document',
+      artifactType: 'formal_letter',
+      documentType: 'custom_formal_letter',
+      purpose: g.title,
+      recipient: null,
+      tone: 'formal',
+      requestedAction: `Create ${g.title}`,
+      existingDocumentAction: 'create_new',
+      knownInformation: {},
+      missingCriticalInformation: ['recipient', 'key_details'],
+      needsClarification: true,
+      confidence: 0.92,
+    };
+    laiState.mode = 'ask';
+    laiState.messages.push({
+      role: 'assistant',
+      modelLabel: 'QuikTools Flow Composer',
+      text: `Ready to create a ${g.title} (${g.category}).\n\nWhat to share in chat: ${g.guidance}\n\nYour document will be composed as a flexible flow document (optional header, tailored body blocks, and optional footer) with a matching sidebar form.`,
+      streaming: false,
+      at: new Date().toISOString(),
+    });
+    if (page) renderLocalAiPage(page);
+    setTimeout(() => {
+      const ta = page && page.querySelector('#laiPromptInput, textarea');
+      if (ta) {
+        ta.placeholder = `Describe your ${g.title} details (e.g. recipient, purpose, dates)…`;
+        ta.focus();
+      }
+    }, 50);
+  }
+
   window.LocalAIUI = {
     handles(view) { return view === 'local-ai'; },
     mount(route, app) {
@@ -6757,7 +8330,7 @@ void main() {
       if (window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function' && window.QDRightSidebar.getMode() === 'ai') {
         window.QDRightSidebar.setMode('none');
       }
-      checkOfflineReady(laiState.modelId);
+      void autoDetectAndLoadCachedModel();
       app.innerHTML = `
         <div class="page lai-page" data-no-shell="1">
           <div class="page-surface lai-surface">
@@ -6784,6 +8357,12 @@ void main() {
       ensureDeviceAssessed(page);
       syncLaiScanner();
       restoreChatState(page);
+      if (laiState.flowDocGuide) {
+        setTimeout(() => {
+          const cur = document.querySelector('.lai-page');
+          if (cur) applyFlowDocGuide(cur);
+        }, 40);
+      }
       if (laiState.landingPrompt) {
         const q = laiState.landingPrompt;
         laiState.landingPrompt = '';

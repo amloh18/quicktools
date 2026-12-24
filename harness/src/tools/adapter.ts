@@ -250,8 +250,12 @@ export function adaptToolCalls(opts: {
   return { visibleText: extracted.text, ...norm };
 }
 
-export function validateToolArgs<T = unknown>(schema: ZodTypeAny, args: unknown): ValidationOutcome<T> {
-  const result = schema.safeParse(args);
+export function validateToolArgs<T = unknown>(schema: ZodTypeAny, args: unknown, normalizer?: (raw: unknown) => unknown): ValidationOutcome<T> {
+  let input = args;
+  if (normalizer) {
+    try { input = normalizer(args); } catch { input = args; }
+  }
+  const result = schema.safeParse(input);
   if (result.success) return { ok: true, args: result.data as T };
   const issues = result.error.issues.slice(0, 6).map((issue) => {
     const path = issue.path && issue.path.length ? issue.path.join('.') : '(root)';

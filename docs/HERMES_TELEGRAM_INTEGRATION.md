@@ -7,40 +7,35 @@ This document details how **Hermes** (the autonomous agent running on the VPS an
 ## 1. System Architecture
 
 ```
-User on Telegram
+Admin Operator
        │
        ▼
-Hermes Agent on VPS (~/.hermes/)
+Catalogue Operations CLI (~/.hermes/skills/quickdoc/)
        │
        ├─► Skill: ~/.hermes/skills/quickdoc/SKILL.md
        └─► CLI:   ~/.hermes/skills/quickdoc/scripts/quickdoc_sets.py
                         │
-                        ▼ (psql via docker exec / SQL)
-                 PostgreSQL (quickdoc database)
+                        ▼ (PostgreSQL)
+                 Catalogue Database
                  ├── official_forms (metadata->links with target/country tags)
                  ├── official_form_sets (service_id, set_id, position)
                  ├── official_form_versions (append-only history)
                  ├── official_form_sources (crawled official portals)
-                 └── regions (13 active jurisdictions)
+                 └── regions (active jurisdictions)
                         │
                         ▼ (GET /api/forms, 60s cache)
-                 QuickDoc Node API & Web App
-                 (https://quickdocs.morigrid.com)
+                 Hosted QuikTools API & Web App
 ```
 
 ---
 
-## 2. Infrastructure Details
+## 2. Component Overview
 
-| Component | VPS Location / Target | Notes |
+| Component | Location / Target | Notes |
 | --- | --- | --- |
-| **Server** | `morigridlabs` (`192.168.1.8`, Ubuntu 26.04) | Local LAN server |
-| **QuickDoc Web App** | Dokploy Swarm: `quickdoc-fullapp-qvrlxi` | Live at `https://quickdocs.morigrid.com` |
-| **Database** | Dokploy Postgres (`dokploy-postgres`) | DB: `quickdoc`, user: `dokploy` |
-| **Hermes Agent** | `/home/amloh/.hermes/` | Connected to Telegram |
-| **Telegram User ID** | `8015556547` (`Amloh`) | Admin user for Hermes |
+| **Web App & API** | Hosted Node.js + PostgreSQL service | Serves `/api/forms` |
 | **CLI Script** | `~/.hermes/skills/quickdoc/scripts/quickdoc_sets.py` | Local copy: `server/quickdoc_ops.py` |
-| **Hermes Skill** | `~/.hermes/skills/quickdoc/SKILL.md` | Local copy: `docs/HERMES_SKILL.md` |
+| **Skill Spec** | `~/.hermes/skills/quickdoc/SKILL.md` | Local copy: `docs/HERMES_SKILL.md` |
 
 ---
 

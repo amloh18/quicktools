@@ -1012,17 +1012,76 @@ function navigate(hash) {
   else location.hash = hash;
 }
 
+let lastRenderedRouteKey = '';
+
+function captureAppRenderState() {
+  const app = $('#app');
+  const winX = window.scrollX || 0;
+  const winY = window.scrollY || 0;
+  const scrolls = [];
+  ['#app .side', '#app .preview-wrap', '#app .doc-scroll', '#app .page-surface', '#docsSidebar .ds-body', '#docsSidebar', '.modal-body'].forEach((sel) => {
+    const node = document.querySelector(sel);
+    if (node && (node.scrollTop > 0 || node.scrollLeft > 0)) {
+      scrolls.push({ sel, top: node.scrollTop, left: node.scrollLeft });
+    }
+  });
+  let focusSpec = null;
+  const act = document.activeElement;
+  if (app && act && app.contains(act)) {
+    let sel = '';
+    if (act.id) sel = '#' + CSS.escape(act.id);
+    else if (act.dataset && act.dataset.path) sel = `[data-path="${CSS.escape(act.dataset.path)}"]`;
+    else if (act.dataset && act.dataset.row && act.dataset.idx != null && act.dataset.k) {
+      sel = `[data-row="${CSS.escape(act.dataset.row)}"][data-idx="${CSS.escape(act.dataset.idx)}"][data-k="${CSS.escape(act.dataset.k)}"]`;
+    } else if (act.dataset && act.dataset.formValue) sel = `[data-form-value="${CSS.escape(act.dataset.formValue)}"]`;
+    else if (act.dataset && act.dataset.formLabel) sel = `[data-form-label="${CSS.escape(act.dataset.formLabel)}"]`;
+    else if (act.dataset && act.dataset.formType) sel = `[data-form-type="${CSS.escape(act.dataset.formType)}"]`;
+    if (sel) {
+      let ss = null; let se = null;
+      try { if (typeof act.selectionStart === 'number') { ss = act.selectionStart; se = act.selectionEnd; } } catch (err) { /* ignore */ }
+      focusSpec = { sel, ss, se };
+    }
+  }
+  return { winX, winY, scrolls, focusSpec };
+}
+
+function restoreAppRenderState(snap) {
+  if (!snap) return;
+  snap.scrolls.forEach((s) => {
+    const node = document.querySelector(s.sel);
+    if (node) { node.scrollTop = s.top; node.scrollLeft = s.left; }
+  });
+  if (snap.focusSpec) {
+    const el = document.querySelector(snap.focusSpec.sel);
+    if (el && typeof el.focus === 'function') {
+      try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
+      if (snap.focusSpec.ss != null && typeof el.setSelectionRange === 'function') {
+        try { el.setSelectionRange(snap.focusSpec.ss, snap.focusSpec.se); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+  window.scrollTo(snap.winX, snap.winY);
+}
+
 function render() {
-  renderRoute();
+  const routeKey = location.hash || '#/';
+  const sameRoute = routeKey === lastRenderedRouteKey && Boolean($('#app')?.firstElementChild);
+  const snap = sameRoute ? captureAppRenderState() : null;
+  renderRoute(sameRoute);
+  lastRenderedRouteKey = routeKey;
   refreshOpenPanel();
   syncDocsCount();
   if (rightSidebarMode !== 'none') renderRightSidebar();
   mountBrandPreview();
   if (window.Cloud && typeof Cloud.paintPresence === 'function') Cloud.paintPresence();
   if (window.Motion) Motion.sync(parseRoute().view);
+  if (sameRoute && snap) {
+    restoreAppRenderState(snap);
+    requestAnimationFrame(() => restoreAppRenderState(snap));
+  }
 }
 
-function renderRoute() {
+function renderRoute(preserveScroll = false) {
   const route = parseRoute();
   syncRouteSeo(route);
   const app = $('#app');
@@ -1038,7 +1097,7 @@ function renderRoute() {
 
   if (window.AuthUI && window.AuthUI.handles(route.view)) {
     window.AuthUI.mount(route, app);
-    window.scrollTo(0, 0);
+    if (!preserveScroll) window.scrollTo(0, 0);
     return;
   }
 
@@ -1066,21 +1125,21 @@ function renderRoute() {
   const workspaceBtn = $('#workspaceNavBtn');
   if (workspaceBtn) workspaceBtn.classList.toggle('active', ['team', 'brand', 'sessions', 'invoices', 'bills', 'invoice', 'receivables', 'payables', 'reconcile', 'regions', 'statement', 'sample', 'guide', 'pack'].includes(route.view));
   const toolsBtn = $('#toolsNavBtn');
-  if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools', 'pdftools', 'imagestudio', 'bulk', 'emailsig', 'writing', 'local-ai'].includes(route.view));
+  if (toolsBtn) toolsBtn.classList.toggle('active', ['scan', 'filetools', 'pdftools', 'imagestudio', 'bulk', 'emailsig', 'writing', 'promptgen', 'tools', 'local-ai'].includes(route.view));
 
   /* branding opens as a modal; sessions opens as the right-edge sidebar */
   if (route.view === 'brand') {
     app.innerHTML = viewDocuments();
     buildRail(route);
     openPanel('brand');
-    window.scrollTo(0, 0);
+    if (!preserveScroll) window.scrollTo(0, 0);
     return;
   }
   if (route.view === 'sessions') {
     app.innerHTML = viewDocuments();
     buildRail(route);
     setRightSidebar('sessions');
-    window.scrollTo(0, 0);
+    if (!preserveScroll) window.scrollTo(0, 0);
     return;
   }
 
@@ -1116,12 +1175,22 @@ function renderRoute() {
 
   if (window.EmailSigUI && window.EmailSigUI.handles(route.view)) {
     window.EmailSigUI.mount(route, app);
-    window.scrollTo(0, 0);
+    if (!preserveScroll) window.scrollTo(0, 0);
     return;
   }
 
   if (window.WritingUI && window.WritingUI.handles(route.view)) {
     window.WritingUI.mount(route, app);
+    return;
+  }
+
+  if (window.PromptGenUI && window.PromptGenUI.handles(route.view)) {
+    window.PromptGenUI.mount(route, app);
+    return;
+  }
+
+  if (window.ToolsShowcaseUI && window.ToolsShowcaseUI.handles(route.view)) {
+    window.ToolsShowcaseUI.mount(route, app);
     return;
   }
 
@@ -1167,7 +1236,7 @@ function renderRoute() {
     }
   }
   if (route.view === 'scan' && window.ScanView) window.ScanView.mount();
-  window.scrollTo(0, 0);
+  if (!preserveScroll) window.scrollTo(0, 0);
 }
 
 /* ============================================================
@@ -1421,15 +1490,15 @@ function rememberSignature(name, image) {
   } catch (err) { /* storage may be full */ }
 }
 
-function openSignaturePad(fieldId, local = false) {
-  const data = local ? { doc: activeDoc() } : shareSession.data;
-  if (!data || !data.doc) return;
-  const field = (data.doc.signatureFields || []).find((f) => f.id === fieldId);
+function openSignaturePad(fieldId, local = false, explicitDoc = null) {
+  const targetDoc = explicitDoc || (local ? activeDoc() : (shareSession.data && shareSession.data.doc));
+  if (!targetDoc) return;
+  const field = (targetDoc.signatureFields || []).find((f) => f.id === fieldId);
   if (!field) return;
   if (!local && field.signed) return;
   const saved = shareSession.reviewer || {};
   const savedSig = savedSignature();
-  const defaultName = saved.name || (local ? (ws.brand.signatoryName || personOf(data.doc).name || '') : '');
+  const defaultName = saved.name || (local ? (ws.brand.signatoryName || personOf(targetDoc).name || '') : '');
   openModal(`
     <div class="modal-head">
       <h2>${icon('signature')} ${field.signed ? 'Replace' : 'Sign'} “${esc(field.label || 'Signature')}”</h2>
@@ -1470,6 +1539,7 @@ function openSignaturePad(fieldId, local = false) {
         <button class="btn primary" type="button" data-action="sign-pad-save" data-field="${esc(field.id)}" data-local="${local ? '1' : '0'}">${icon('check')} Apply signature</button>
       </div>
     </div>`, 'modal-sign');
+  if (local) window._qdPendingSignDoc = targetDoc;
   requestAnimationFrame(() => setupSignPad());
 }
 
@@ -1719,7 +1789,8 @@ async function submitSignature(fieldId) {
   if (!image) { toast('Draw or type your signature first.', 'bad'); return; }
   const btn = $('[data-action="sign-pad-save"]');
   if (btn && btn.dataset.local === '1') {
-    const doc = activeDoc();
+    const doc = window._qdPendingSignDoc || activeDoc();
+    window._qdPendingSignDoc = null;
     const field = doc && (doc.signatureFields || []).find((f) => f.id === fieldId);
     if (!field) { toast('That signature field is no longer on this document.', 'bad'); return; }
     field.signed = true;
@@ -1729,9 +1800,12 @@ async function submitSignature(fieldId) {
     doc.updatedAt = field.signedAt;
     rememberSignature(name, image);
     scheduleSave();
+    const ret = exReturnState;
+    exReturnState = null;
     closeModal();
     render();
     toast('Signature applied to the document.');
+    if (ret && ret.docs && ret.docs.length) openExportModal(ret.docs, ret.opts);
     return;
   }
   if (btn) { btn.disabled = true; btn.textContent = 'Signing…'; }
@@ -2253,6 +2327,54 @@ function svcCardArt(svg, tone) {
   return `<span class="svc-art tone-${Number(tone) % 4}" aria-hidden="true"><span class="svc-art-frame">${svg}</span></span>`;
 }
 
+function flowDocumentsGuideCardHtml() {
+  const types = [
+    'Formal letters', 'Business letters', 'Cover letters', 'Reports', 'Proposals',
+    'Agreements', 'Notices', 'Policies', 'Meeting minutes', 'Memos',
+    'Research documents', 'Business plans', 'Statements', 'General correspondence',
+  ];
+  const hay = `flow documents create any letter report proposal agreement notice policy meeting minutes memo research document business plan statement correspondence ${types.join(' ')}`.toLowerCase();
+  return `<section class="group svc-wide" data-group="flow_studio" data-ord="-1">
+    <div class="group-head">
+      <h2>Flow documents</h2>
+      <p>Header, flowing body blocks, and optional footer — composed by AI from your request instead of fixed templates.</p>
+      <span class="group-count">AI composed</span>
+    </div>
+    <a class="guide-banner svc-flow-card" href="#/local-ai" data-idx="0" data-label="Create any flow document" data-hay="${esc(hay)}">
+      <span class="guide-banner-pet">${mascotSvg('', 'Describe any letter, report, or memo in chat.')}</span>
+      <span class="guide-banner-copy">
+        <b>Create any flow document in Local AI chat — no template required</b>
+        <small>Types you can create: ${types.map((t) => esc(t)).join(' · ')}, and more.</small>
+      </span>
+      <span class="guide-banner-cta">Create in AI chat →</span>
+    </a>
+  </section>`;
+}
+
+function flowCatalogSectionsHtml(startOrd) {
+  const FC = window.QDFlowCatalog;
+  if (!FC || !Array.isArray(FC.categories)) return '';
+  return FC.categories.map((cat, ci) => {
+    const list = FC.byGroup[cat.id] || [];
+    if (!list.length) return '';
+    const cards = list.map((item, idx) => {
+      const hay = [item.title, item.desc, cat.label, 'flow document'].join(' ').toLowerCase();
+      return `<button class="svc-card svc-flow-item" type="button" data-action="flow-doc-card" data-flow-id="${esc(item.id)}" data-idx="${idx}" data-label="${esc(item.title)}" data-hay="${esc(hay)}" style="--i:${Math.min(idx, 12)}">
+        ${svcCardArt(icon('doc'), idx)}
+        <span class="svc-body">
+          <h3>${esc(item.title)}</h3>
+          <p>${esc(item.desc)}</p>
+          <span class="svc-meta">Flow document · Create with AI chat →</span>
+        </span>
+      </button>`;
+    }).join('');
+    return `<section class="group" data-group="${esc(cat.id)}" data-ord="${startOrd + ci}">
+      <div class="group-head"><h2>${esc(cat.label)}</h2><p>${esc(cat.hint)}</p><span class="group-count">${list.length} documents</span></div>
+      <div class="cards">${cards}</div>
+    </section>`;
+  }).join('');
+}
+
 function serviceGroupsHtml() {
   const groups = GROUPS.map((g, gi) => {
     if (g.id === 'tools') {
@@ -2286,6 +2408,7 @@ function serviceGroupsHtml() {
       </section>`;
     }
     const types = TYPE_ORDER.filter((t) => DOC_TYPES[t].group === g.id);
+    if (!types.length) return '';
     const cards = types.map((type, i) => {
       const def = DOC_TYPES[type];
       const count = countByType(type);
@@ -2304,91 +2427,14 @@ function serviceGroupsHtml() {
       <div class="cards">${cards}</div>
     </section>`;
   });
-  return groups.join('');
+  const flowSections = flowCatalogSectionsHtml(groups.length + 1);
+  return groups.concat(flowSections).filter(Boolean).join('');
 }
 
 function hasSavedWork() {
   if ((ws.docs || []).length || (ws.packs || []).length) return true;
   if (window.Cloud && Cloud.state && Cloud.state.mode === 'user') return true;
   return readSessions().some((session) => Number(session && session.docs) > 0);
-}
-
-function spotlightArt(kind) {
-  if (kind === 'docgen') {
-    return `
-      <div class="qd-spot-visual">
-        <div class="qd-spot-badge">DOCUMENT GENERATOR</div>
-        <div class="qd-spot-paper">
-          <div class="qd-spot-paper-top"><span>A4 · SIGNED PDF</span><span>PAYSLIP / LETTER</span></div>
-          <div class="qd-spot-paper-h">Payslips, Invoices &amp; Formal Letters</div>
-          <div class="qd-spot-line"><span>Payslips &amp; Salary Certificates</span><b>A4 Ready</b></div>
-          <div class="qd-spot-line"><span>Visa, Tax &amp; Offer Checklists</span><b>Country-Aware</b></div>
-          <div class="qd-spot-line"><span>Reusable Company Branding</span><b>Instant PDF</b></div>
-          <div class="qd-spot-seal"><span></span><em>Clean Digital Print</em></div>
-        </div>
-      </div>`;
-  }
-  if (kind === 'localai') {
-    return `
-      <div class="qd-spot-visual">
-        <div class="qd-spot-badge">LOCAL AI · ON-DEVICE</div>
-        <div class="qd-spot-split">
-          <div class="qd-spot-pane">
-            <span>YOUR PROMPT</span>
-            <p>“Summarize these meeting notes into 3 clear action items.”</p>
-          </div>
-          <div class="qd-spot-pane is-out">
-            <span>PRIVATE REPLY · 0 BYTES UPLOADED</span>
-            <p>1. Send signed offer by Friday.<br/>2. Export Q2 payroll ZIP.<br/>3. Share clean PDF with HR.</p>
-          </div>
-        </div>
-        <div class="qd-spot-chips"><span>Ask</span><span>Summarize</span><span>Draft</span><span>Extract</span></div>
-      </div>`;
-  }
-  if (kind === 'bulk') {
-    return `
-      <div class="qd-spot-visual">
-        <div class="qd-spot-badge">BULK TOOLS</div>
-        <div class="qd-spot-table">
-          <div class="qd-spot-tr is-head"><span>FILE / SOURCE</span><span>MATCHED FIELD</span><span>SERIAL ID</span></div>
-          <div class="qd-spot-tr"><span>offer_01.pdf</span><span>Priya Nair</span><span>#0001</span></div>
-          <div class="qd-spot-tr"><span>offer_02.pdf</span><span>Arjun Rao</span><span>#0002</span></div>
-          <div class="qd-spot-tr"><span>offer_03.pdf</span><span>Maya Lin</span><span>#0003</span></div>
-          <div class="qd-spot-tr"><span>scan_04.png</span><span>Dev Patel</span><span>#0004</span></div>
-        </div>
-        <div class="qd-spot-foot"><span>Auto-Map Columns</span><span>CSV · MERGED PDF · ZIP</span></div>
-      </div>`;
-  }
-  if (kind === 'writing') {
-    return `
-      <div class="qd-spot-visual">
-        <div class="qd-spot-badge">WRITING STUDIO</div>
-        <div class="qd-spot-split">
-          <div class="qd-spot-pane">
-            <span>ORIGINAL DRAFT</span>
-            <p>Paste an email, essay, or report to polish right inside your browser.</p>
-          </div>
-          <div class="qd-spot-pane is-out">
-            <span>POLISHED RESULT</span>
-            <p>Clear, natural prose with grammar fixes, tone control, and citations.</p>
-          </div>
-        </div>
-        <div class="qd-spot-chips"><span>Paraphrase</span><span>Humanize</span><span>Grammar</span><span>Citations</span></div>
-      </div>`;
-  }
-  return `
-    <div class="qd-spot-visual">
-      <div class="qd-spot-badge">IMAGE &amp; PDF STUDIO</div>
-      <div class="qd-spot-crop">
-        <div class="qd-spot-crop-frame">
-          <span class="qd-spot-corner tl"></span><span class="qd-spot-corner tr"></span>
-          <span class="qd-spot-corner bl"></span><span class="qd-spot-corner br"></span>
-          <strong>1200 × 1600 · CLEAN</strong>
-          <small>GPS Metadata Removed · OCR Ready</small>
-        </div>
-      </div>
-      <div class="qd-spot-chips"><span>Crop &amp; Stitch</span><span>Strip GPS</span><span>OCR Text</span><span>PDF Redact</span></div>
-    </div>`;
 }
 
 function viewHome() {
@@ -2411,13 +2457,10 @@ function viewHome() {
 
     <nav class="qd-sec-dots" aria-label="Landing sections">
       <button type="button" class="qd-sec-dot is-active" data-snap-jump="0" aria-label="Overview"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="1" aria-label="Complete Suite"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="2" aria-label="Document Generator"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="3" aria-label="Local AI"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="4" aria-label="Bulk Tools"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="5" aria-label="Writing Tools"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="6" aria-label="Image and PDF Tools"><i></i></button>
-      <button type="button" class="qd-sec-dot" data-snap-jump="7" aria-label="Launch"><i></i></button>
+      <button type="button" class="qd-sec-dot" data-snap-jump="1" aria-label="All tools: Create and write"><i></i></button>
+      <button type="button" class="qd-sec-dot" data-snap-jump="2" aria-label="All tools: Process and deliver"><i></i></button>
+      <button type="button" class="qd-sec-dot" data-snap-jump="3" aria-label="All tools: Edit and convert"><i></i></button>
+      <button type="button" class="qd-sec-dot" data-snap-jump="4" aria-label="Launch"><i></i></button>
     </nav>
 
     <div class="qd-snap-scroller" id="qdSnapScroller">
@@ -2465,178 +2508,11 @@ function viewHome() {
         </div>
       </section>
 
-      <!-- 02 Complete Suite Grid -->
-      <section class="qd-snap-sec" data-sec-idx="1">
-        <div class="qd-snap-inner qd-sec-block">
-          <div class="qd-sec-head">
-            <span class="qd-land-kicker">Complete suite</span>
-            <h2>Eight everyday tools. Nothing leaves your device.</h2>
-          </div>
-          <div class="qd-3d-stage">
-            <a class="qd-3d-card" href="#/services" data-tilt-3d style="--tz:0px">
-              <div class="qd-3d-depth-layer">
-                <h3>Payslip &amp; Document Generator</h3>
-                <p>Free online payslip generator, offer letters, NDAs, rent receipts &amp; 312 print-ready PDF templates.</p>
-              </div>
-              <span class="qd-3d-go">Open docs →</span>
-            </a>
-            <a class="qd-3d-card" href="#/local-ai" data-tilt-3d style="--tz:10px">
-              <div class="qd-3d-depth-layer">
-                <h3>Quik Local AI Chat</h3>
-                <p>Private in-browser AI chatbot via WebGPU &amp; WASM. Summarize, draft &amp; build docs offline.</p>
-              </div>
-              <span class="qd-3d-go">Open Local AI →</span>
-            </a>
-            <a class="qd-3d-card" href="#/bulk" data-tilt-3d style="--tz:6px">
-              <div class="qd-3d-depth-layer">
-                <h3>Bulk CSV &amp; Batch Generator</h3>
-                <p>Extract structured CSV tables from PDFs, or turn spreadsheets into numbered PDF ZIP batches.</p>
-              </div>
-              <span class="qd-3d-go">Open bulk →</span>
-            </a>
-            <a class="qd-3d-card" href="#/writing" data-tilt-3d style="--tz:12px">
-              <div class="qd-3d-depth-layer">
-                <h3>AI Paraphraser &amp; Writing</h3>
-                <p>Free offline paraphraser, grammar checker, AI humanizer, detector, translator &amp; APA citations.</p>
-              </div>
-              <span class="qd-3d-go">Open writing →</span>
-            </a>
-            <a class="qd-3d-card" href="#/pdftools" data-tilt-3d style="--tz:8px">
-              <div class="qd-3d-depth-layer">
-                <h3>PDF Editor &amp; Compressor</h3>
-                <p>Edit PDF text no watermark, compress to exact KB/MB, merge, split, e-sign, PDF to Word &amp; redact.</p>
-              </div>
-              <span class="qd-3d-go">Open PDFs →</span>
-            </a>
-            <a class="qd-3d-card" href="#/imagestudio" data-tilt-3d style="--tz:14px">
-              <div class="qd-3d-depth-layer">
-                <h3>AI Background Remover &amp; Images</h3>
-                <p>Remove photo backgrounds to transparent PNG, make passport &amp; ID sheets, compress &amp; strip EXIF.</p>
-              </div>
-              <span class="qd-3d-go">Open images →</span>
-            </a>
-            <a class="qd-3d-card" href="#/invoices" data-tilt-3d style="--tz:6px">
-              <div class="qd-3d-depth-layer">
-                <h3>GST &amp; VAT Invoice Generator</h3>
-                <p>Create free tax invoices across 47 countries, purchase bills, statements &amp; bank reconciliation.</p>
-              </div>
-              <span class="qd-3d-go">Open invoicing →</span>
-            </a>
-            <a class="qd-3d-card" href="#/filetools" data-tilt-3d style="--tz:10px">
-              <div class="qd-3d-depth-layer">
-                <h3>Metadata, OCR &amp; AES-256 Lock</h3>
-                <p>Edit or strip PDF &amp; PNG metadata, convert scans with OCR, or encrypt PDFs with AES-256.</p>
-              </div>
-              <span class="qd-3d-go">Open security →</span>
-            </a>
-          </div>
-        </div>
-      </section>
+      <!-- 02-04 Single frozen tools showcase section (groups scroll inside) -->
+      ${window.ToolsShowcaseUI ? window.ToolsShowcaseUI.landingSectionsHtml() : ''}
 
-      <!-- 03 Document Generation Spotlight -->
+      <!-- 05 Launch CTA -->
       <section class="qd-snap-sec" data-sec-idx="2">
-        <div class="qd-snap-inner qd-spotlight">
-          <div class="qd-spot-left">
-            <h2>
-              <span class="qd-mask-line"><span style="--stagger:0">documents</span></span>
-              <span class="qd-mask-line"><span style="--stagger:1">ready to print</span></span>
-              <span class="qd-mask-line"><span style="--stagger:2">in minutes</span></span>
-            </h2>
-          </div>
-          <div class="qd-spot-frame">${spotlightArt('docgen')}</div>
-          <div class="qd-spot-right">
-            <p>Fill out a simple form to create payslips, invoices, employment letters, resumes, and certificates. Save your company logo and team details once, and reuse them across every page.</p>
-            <div class="qd-spot-actions">
-              <a class="btn qd-spot-cta" href="#/services">Open document tools</a>
-              <a class="btn qd-spot-cta-alt" href="#/guide">Guided setup</a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 04 Local AI Spotlight -->
-      <section class="qd-snap-sec" data-sec-idx="3">
-        <div class="qd-snap-inner qd-spotlight">
-          <div class="qd-spot-left">
-            <h2>
-              <span class="qd-mask-line"><span style="--stagger:0">local AI</span></span>
-              <span class="qd-mask-line"><span style="--stagger:1">without</span></span>
-              <span class="qd-mask-line"><span style="--stagger:2">the hassle</span></span>
-            </h2>
-          </div>
-          <div class="qd-spot-frame">${spotlightArt('localai')}</div>
-          <div class="qd-spot-right">
-            <p>Use an AI assistant right in this browser tab. Summarize notes, draft emails, clean up text, and pull out key facts—no terminal setup, no API keys, and nothing sent to the cloud.</p>
-            <div class="qd-spot-actions">
-              <a class="btn qd-spot-cta" href="#/local-ai">Open Local AI</a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 05 Bulk Tools Spotlight -->
-      <section class="qd-snap-sec" data-sec-idx="4">
-        <div class="qd-snap-inner qd-spotlight">
-          <div class="qd-spot-left">
-            <h2>
-              <span class="qd-mask-line"><span style="--stagger:0">bulk CSV</span></span>
-              <span class="qd-mask-line"><span style="--stagger:1">&amp; batch</span></span>
-              <span class="qd-mask-line"><span style="--stagger:2">documents</span></span>
-            </h2>
-          </div>
-          <div class="qd-spot-frame">${spotlightArt('bulk')}</div>
-          <div class="qd-spot-right">
-            <p>Drop a folder of PDFs or scans to turn them into a neat CSV spreadsheet—or upload a CSV or people list to create hundreds of numbered certificates or payslips in one ZIP.</p>
-            <div class="qd-spot-actions">
-              <a class="btn qd-spot-cta" href="#/bulk">Open bulk tools</a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 06 Writing Tools Spotlight -->
-      <section class="qd-snap-sec" data-sec-idx="5">
-        <div class="qd-snap-inner qd-spotlight">
-          <div class="qd-spot-left">
-            <h2>
-              <span class="qd-mask-line"><span style="--stagger:0">offline</span></span>
-              <span class="qd-mask-line"><span style="--stagger:1">writing</span></span>
-              <span class="qd-mask-line"><span style="--stagger:2">studio</span></span>
-            </h2>
-          </div>
-          <div class="qd-spot-frame">${spotlightArt('writing')}</div>
-          <div class="qd-spot-right">
-            <p>Rewrite sentences, fix grammar, make stiff drafts sound natural, translate, and format citations side-by-side. Everything runs locally on your device with no subscriptions or word caps.</p>
-            <div class="qd-spot-actions">
-              <a class="btn qd-spot-cta" href="#/writing">Open writing tools</a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 07 Image & PDF Tools Spotlight -->
-      <section class="qd-snap-sec" data-sec-idx="6">
-        <div class="qd-snap-inner qd-spotlight">
-          <div class="qd-spot-left">
-            <h2>
-              <span class="qd-mask-line"><span style="--stagger:0">image, OCR</span></span>
-              <span class="qd-mask-line"><span style="--stagger:1">&amp; PDF</span></span>
-              <span class="qd-mask-line"><span style="--stagger:2">utilities</span></span>
-            </h2>
-          </div>
-          <div class="qd-spot-frame">${spotlightArt('media')}</div>
-          <div class="qd-spot-right">
-            <p>Crop ID and passport photos, stitch screenshots, remove hidden GPS tags from photos, pull text out of scans with OCR, or merge, split, and permanently black out PDFs.</p>
-            <div class="qd-spot-actions">
-              <a class="btn qd-spot-cta" href="#/imagestudio">Open image studio</a>
-              <a class="btn qd-spot-cta-alt" href="#/pdftools">Open PDF studio</a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 08 Launch CTA -->
-      <section class="qd-snap-sec" data-sec-idx="7">
         <div class="qd-snap-inner qd-sec-launch">
           <span class="qd-land-kicker">Private by design</span>
           <h2>Start right away. No account needed.</h2>
@@ -2696,46 +2572,89 @@ function setupLandingSnap() {
   const ctrl = new AbortController();
   landingSnapAbort = ctrl;
   const { signal } = ctrl;
-  const sections = Array.from(scroller.querySelectorAll('.qd-snap-sec'));
+  const heroSec = scroller.querySelector('.qd-snap-sec[data-sec-idx="0"]');
+  const frozenSec = document.getElementById('qdToolsFrozenSec');
+  const launchSec = scroller.querySelector('.qd-snap-sec[data-sec-idx="2"]');
+  const stopTargets = Array.from(scroller.querySelectorAll('.qd-tools-stop'));
+  const snapTargets = [heroSec, ...stopTargets, launchSec].filter(Boolean);
   const dots = Array.from(shell.querySelectorAll('.qd-sec-dot'));
   const clips = [
     'inset(0% 0% 0% 0% round 0px)',
     'inset(4% 3% 4% 3% round 22px)',
-    'inset(6% 5% 6% 5% round 24px)',
-    'inset(5% 4% 5% 4% round 22px)',
-    'inset(6% 4% 6% 4% round 22px)',
-    'inset(7% 5% 7% 5% round 24px)',
-    'inset(4% 3% 4% 3% round 20px)',
+    'inset(4% 3% 4% 3% round 22px)',
+    'inset(4% 3% 4% 3% round 22px)',
     'inset(2% 1% 2% 1% round 14px)',
   ];
-  const veils = ['0.24', '0.56', '0.68', '0.68', '0.68', '0.68', '0.64', '0.34'];
+  const veils = ['0.24', '0.58', '0.58', '0.58', '0.34'];
   let activeIdx = 0;
 
   function setActive(idx) {
-    activeIdx = Math.max(0, Math.min(sections.length - 1, idx));
+    activeIdx = Math.max(0, Math.min(snapTargets.length - 1, idx));
     shell.style.setProperty('--mosaic-clip', clips[activeIdx] || clips[0]);
     shell.style.setProperty('--veil-alpha', veils[activeIdx] || '0.28');
     dots.forEach((d, i) => d.classList.toggle('is-active', i === activeIdx));
   }
 
   function jumpTo(idx) {
-    const target = sections[Math.max(0, Math.min(sections.length - 1, idx))];
+    const target = snapTargets[Math.max(0, Math.min(snapTargets.length - 1, idx))];
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  if (window.IntersectionObserver) {
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
-          entry.target.classList.add('is-visible');
-          setActive(Number(entry.target.dataset.secIdx || 0));
-        } else if (!entry.isIntersecting) {
-          entry.target.classList.remove('is-visible');
-        }
+  const slides = frozenSec ? Array.from(frozenSec.querySelectorAll('.qd-tools-slide')) : [];
+
+  function syncLandingScroll() {
+    const st = scroller.scrollTop;
+    const vh = Math.max(1, scroller.clientHeight);
+    if (heroSec) {
+      const vis = st < vh * 0.65;
+      heroSec.classList.toggle('is-visible', vis);
+    }
+    if (frozenSec) {
+      const fTop = frozenSec.offsetTop;
+      const fHeight = frozenSec.offsetHeight;
+      const fEnd = fTop + fHeight;
+      const inFrozen = (st + vh * 0.45 >= fTop) && (st + vh * 0.15 < fEnd);
+      frozenSec.classList.toggle('is-visible', inFrozen);
+
+      const maxSteps = Math.max(1, (stopTargets.length || 3) - 1);
+      const rawP = (st - fTop) / vh;
+      const p = Math.max(0, Math.min(maxSteps, rawP));
+      frozenSec.style.setProperty('--tools-p', p.toFixed(4));
+
+      const activeGroup = Math.round(p);
+      slides.forEach((el, idx) => {
+        el.inert = idx !== activeGroup;
+        if (idx === activeGroup) el.removeAttribute('aria-hidden');
+        else el.setAttribute('aria-hidden', 'true');
       });
-    }, { root: scroller, threshold: [0.15, 0.6] });
-    sections.forEach((s) => io.observe(s));
-    signal.addEventListener('abort', () => io.disconnect(), { once: true });
+
+      if (st < fTop - vh * 0.45) setActive(0);
+      else if (launchSec && st >= launchSec.offsetTop - vh * 0.45) setActive(snapTargets.length - 1);
+      else setActive(1 + activeGroup);
+    }
+    if (launchSec) {
+      const lTop = launchSec.offsetTop;
+      launchSec.classList.toggle('is-visible', st + vh * 0.55 >= lTop);
+    }
+  }
+
+  let rafPending = false;
+  scroller.addEventListener('scroll', () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      syncLandingScroll();
+    });
+  }, { passive: true, signal });
+
+  window.addEventListener('resize', syncLandingScroll, { passive: true, signal });
+
+  syncLandingScroll();
+
+  if (window.__qdJumpLandingTools) {
+    window.__qdJumpLandingTools = false;
+    requestAnimationFrame(() => jumpTo(1));
   }
 
   shell.addEventListener('click', (e) => {
@@ -2804,42 +2723,26 @@ function setupLandingSnap() {
 
 function viewServices() {
   serviceFilter = 'all';
-  const categories = GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).length;
+  const FC = window.QDFlowCatalog;
+  const flowTotal = FC ? FC.count : 0;
+  const totalDocs = TYPE_ORDER.length + flowTotal;
+  const categories = GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).length + (FC ? FC.categories.length : 0);
   return `
   <div class="page">
     <header class="page-head">
       <div>
         <p class="kicker">Docs Generator</p>
         <h1>Everything the studio can make.</h1>
-        <p class="lede">${TYPE_ORDER.length} document templates across ${categories} categories, plus invoicing and the file bench. Every template opens with sample wording and fields you can edit immediately.</p>
+        <p class="lede">${TYPE_ORDER.length} specialised templates and ${flowTotal.toLocaleString()} flow document guides across ${categories} categories, plus invoicing and the file bench.</p>
       </div>
       <div class="page-actions svc-toolbar-actions">
         <div class="svc-toolbar-search">
           <span class="svc-search-ico" aria-hidden="true">${icon('search')}</span>
-          <input id="svcSearch" type="search" placeholder="Search ${TYPE_ORDER.length} templates…" autocomplete="off" aria-label="Search services" />
-          <span class="search-hint" id="svcResultHint">${TYPE_ORDER.length} · ${categories} cat</span>
+          <input id="svcSearch" type="search" placeholder="Search ${totalDocs.toLocaleString()} documents &amp; templates…" autocomplete="off" aria-label="Search services" />
+          <span class="search-hint" id="svcResultHint">${totalDocs.toLocaleString()} · ${categories} cat</span>
         </div>
       </div>
     </header>
-
-    <div class="svc-promo-row">
-      <a class="guide-banner" href="#/guide">
-        <span class="guide-banner-pet">${mascotSvg('', "Don't know the template? Tell me the set.")}</span>
-        <span class="guide-banner-copy">
-          <b>Not sure which documents you need?</b>
-          <small>Quik builds a set for a student visa, a work move, a first week abroad — then opens the editor in order. Or pick the documents yourself.</small>
-        </span>
-        <span class="guide-banner-cta">Start guided setup →</span>
-      </a>
-
-      <a class="bulk-banner" href="#/bulk">
-        <span class="bulk-banner-copy">
-          <b>Making more than one?</b>
-          <small>Create in bulk — upload a CSV or Excel file and generate a document for every row, or a whole pack per person.</small>
-        </span>
-        <span class="bulk-banner-cta">Create in bulk →</span>
-      </a>
-    </div>
 
     <div class="svc-layout">
       <aside class="svc-side">
@@ -2848,7 +2751,26 @@ function viewServices() {
       <div class="svc-main">
         <div class="svc-suggest" aria-label="Suggested searches">
           <span>Try</span>
-          ${['salary slip', 'offer letter', 'rent agreement', 'nda', 'visa', 'purchase order', 'warning', 'rent receipt'].map((s) => `<button type="button" data-action="svc-query" data-q="${esc(s)}">${esc(s)}</button>`).join('')}
+          ${['payslip', 'marksheet', 'degree certificate', 'bonafide', 'cv', 'letter', 'proposal', 'report'].map((s) => `<button type="button" data-action="svc-query" data-q="${esc(s)}">${esc(s)}</button>`).join('')}
+        </div>
+        <div id="svcFlowHero">${flowDocumentsGuideCardHtml()}</div>
+        <div class="svc-promo-row">
+          <a class="guide-banner" href="#/guide">
+            <span class="guide-banner-pet">${mascotSvg('', "Don't know the template? Tell me the set.")}</span>
+            <span class="guide-banner-copy">
+              <b>Not sure which documents you need?</b>
+              <small>Quik builds a set for a student visa, a work move, a first week abroad — then opens the editor in order. Or pick the documents yourself.</small>
+            </span>
+            <span class="guide-banner-cta">Start guided setup →</span>
+          </a>
+
+          <a class="bulk-banner" href="#/bulk">
+            <span class="bulk-banner-copy">
+              <b>Making more than one?</b>
+              <small>Create in bulk — upload a CSV or Excel file and generate a document for every row, or a whole pack per person.</small>
+            </span>
+            <span class="bulk-banner-cta">Create in bulk →</span>
+          </a>
         </div>
         <div id="serviceGroups">${serviceGroupsHtml()}${window.InvoiceUI ? window.InvoiceUI.homeSection() : ''}</div>
         <div class="svc-inline-ad svc-bottom-ad" role="complementary" aria-label="Advertisement">
@@ -2867,17 +2789,26 @@ function viewServices() {
 }
 
 function serviceChipsHtml() {
+  const FC = window.QDFlowCatalog;
+  const totalDocs = TYPE_ORDER.length + (FC ? FC.count : 0);
   const chips = GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).map((g) => {
     const count = TYPE_ORDER.filter((t) => DOC_TYPES[t].group === g.id).length;
     return `<button class="svc-chip" type="button" data-action="svc-group" data-group="${g.id}" aria-pressed="false">${esc(g.label)} <span>${count}</span></button>`;
   }).join('');
+  const flowChips = FC && Array.isArray(FC.categories)
+    ? FC.categories.map((cat) => {
+        const count = (FC.byGroup[cat.id] || []).length;
+        return `<button class="svc-chip" type="button" data-action="svc-group" data-group="${esc(cat.id)}" aria-pressed="false">${esc(cat.label)} <span>${count}</span></button>`;
+      }).join('')
+    : '';
   const invoice = window.InvoiceUI
     ? '<button class="svc-chip" type="button" data-action="svc-group" data-group="invoicing" aria-pressed="false">Invoicing <span>₹</span></button>'
     : '';
   return `<nav class="svc-cats" id="svcFilterBar" aria-label="Filter services by category">
     <div class="svc-cats-head">Categories</div>
-    <button class="svc-chip on" type="button" data-action="svc-group" data-group="all" aria-pressed="true">Docs Generator <span>${TYPE_ORDER.length}</span></button>
-    ${chips}${invoice}
+    <button class="svc-chip on" type="button" data-action="svc-group" data-group="all" aria-pressed="true">Docs Generator <span>${totalDocs.toLocaleString()}</span></button>
+    <button class="svc-chip" type="button" data-action="svc-group" data-group="flow_studio" aria-pressed="false">Flow guide <span>AI</span></button>
+    ${chips}${flowChips}${invoice}
   </nav>`;
 }
 
@@ -2982,9 +2913,27 @@ function filterServices(q, group) {
   let openGroups = 0;
   let shown = 0;
   let total = 0;
+  const flowHeroSec = $('#svcFlowHero .group');
+  if (flowHeroSec) {
+    const flowCard = flowHeroSec.querySelector('.svc-flow-card');
+    const flowMatch = (serviceFilter === 'all' || serviceFilter === 'flow_studio')
+      && (!terms.length || matchesQuery((flowCard && flowCard.dataset.hay) || flowHeroSec.textContent, terms));
+    flowHeroSec.style.display = flowMatch ? '' : 'none';
+    if (flowCard) flowCard.style.display = flowMatch ? '' : 'none';
+    if (flowMatch) openGroups++;
+  }
   $$('#serviceGroups .group').forEach((section) => {
     const groupMatch = serviceFilter === 'all' || section.dataset.group === serviceFilter;
     const isInvoice = section.dataset.group === 'invoicing';
+    const isFlowStudio = section.dataset.group === 'flow_studio';
+    if (isFlowStudio) {
+      const flowCard = section.querySelector('.svc-flow-card');
+      const ok = groupMatch && (!terms.length || matchesQuery((flowCard && flowCard.dataset.hay) || section.textContent, terms));
+      section.style.display = ok ? '' : 'none';
+      if (flowCard) flowCard.style.display = ok ? '' : 'none';
+      if (ok) openGroups++;
+      return;
+    }
     const cards = $$('.svc-card', section);
     const templates = cards.filter((card) => !card.classList.contains('tool'));
     let visible = 0;
@@ -3019,9 +2968,10 @@ function filterServices(q, group) {
       const count = section.querySelector('.group-count');
       if (count) {
         const n = templates.filter((card) => groupMatch && scoreServiceCard(card, terms)).length;
+        const unit = section.dataset.group.startsWith('flow_') ? 'document' : 'template';
         count.textContent = terms.length || serviceFilter !== 'all'
-          ? `${n} of ${templates.length} template${templates.length === 1 ? '' : 's'}`
-          : `${templates.length} template${templates.length === 1 ? '' : 's'}`;
+          ? `${n} of ${templates.length} ${unit}${templates.length === 1 ? '' : 's'}`
+          : `${templates.length} ${unit}${templates.length === 1 ? '' : 's'}`;
       }
     }
     section.style.display = visible ? '' : 'none';
@@ -3030,9 +2980,10 @@ function filterServices(q, group) {
   });
   const hint = $('#svcResultHint');
   if (hint) {
+    const catCount = GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).length + (window.QDFlowCatalog ? window.QDFlowCatalog.categories.length : 0);
     hint.textContent = terms.length || serviceFilter !== 'all'
-      ? `${shown} of ${total} templates match`
-      : `${total} templates · ${GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).length} categories`;
+      ? `${shown.toLocaleString()} of ${total.toLocaleString()} documents match`
+      : `${total.toLocaleString()} documents · ${catCount} categories`;
   }
   const empty = $('#svcEmpty');
   if (empty) empty.hidden = openGroups > 0;
@@ -3085,7 +3036,7 @@ function viewDocuments() {
         <a class="btn" href="#/guide">Guided setup</a>
         <button class="btn" data-action="batch-payslips">Batch payslips</button>
         <a class="btn" href="#/bulk">${icon('docs')} Create in bulk</a>
-        <button class="btn primary" data-action="new-menu">New document</button>
+        <a class="btn primary" href="#/services">New document</a>
       </div>
     </header>
 
@@ -3139,7 +3090,7 @@ function viewDocuments() {
           center: true,
           title: 'No documents match',
           copy: 'Try a different search, or make the first one now.',
-          actions: '<button class="btn mini" data-action="new-menu">Create one</button><a class="btn mini ghost" href="#/guide">Guided setup</a><button class="btn mini ghost" data-action="clear-doc-filters">Clear filters</button>',
+          actions: '<a class="btn mini" href="#/services">Create one</a><a class="btn mini ghost" href="#/guide">Guided setup</a><button class="btn mini ghost" data-action="clear-doc-filters">Clear filters</button>',
         })}</div>`}
     </div>
   </div>`;
@@ -3326,7 +3277,7 @@ function stampById(id) {
 /* ============================================================
    Right-edge Push Sidebar: All Docs & Sessions & Backups
    ============================================================ */
-let rightSidebarMode = 'none'; // 'none' | 'docs' | 'sessions' | 'ai'
+let rightSidebarMode = 'none'; // 'none' | 'docs' | 'sessions' | 'ai' | 'doc-studio' | 'models'
 let docsSidebarQuery = '';
 
 function orderedDocsForSidebar() {
@@ -3376,7 +3327,7 @@ function docsSidebarHtml() {
         <span class="pill">${list.length}</span>
       </div>
       <div class="rd-head-actions">
-        <button type="button" class="btn mini primary" data-action="open-new-menu">${icon('plus')} New</button>
+        <a class="btn mini primary" href="#/services">${icon('plus')} New</a>
         <button type="button" class="icon-btn" data-action="docs-sidebar-close" aria-label="Close documents sidebar" title="Close">✕</button>
       </div>
     </div>
@@ -3388,7 +3339,7 @@ function docsSidebarHtml() {
     <div class="rd-list" id="docsSidebarList">
       ${list.length
         ? list.map((d) => docsSidebarItemHtml(d, activeId)).join('')
-        : `<div class="rd-empty">No documents yet.<br/><button type="button" class="btn mini primary" style="margin-top:8px" data-action="open-new-menu">Create first document</button></div>`}
+        : `<div class="rd-empty">No documents yet.<br/><a class="btn mini primary" style="margin-top:8px" href="#/services">Create first document</a></div>`}
     </div>
   </div>`;
 }
@@ -3528,6 +3479,15 @@ function renderRightSidebar() {
   syncDocsCount();
   const host = $('#docsSidebar');
   if (!host || rightSidebarMode === 'none') return;
+  if (rightSidebarMode === 'models') {
+    document.body.classList.remove('doc-studio-sidebar', 'ai-sidebar-open');
+    document.body.classList.add('models-sidebar-open');
+    host.setAttribute('aria-label', 'Models and storage');
+    if (window.QuikHarness && window.QuikHarness.ui && typeof window.QuikHarness.ui.mountStorageSidebar === 'function') {
+      window.QuikHarness.ui.mountStorageSidebar(host);
+    }
+    return;
+  }
   if (rightSidebarMode === 'ai') {
     document.body.classList.remove('doc-studio-sidebar');
     document.body.classList.add('ai-sidebar-open');
@@ -3582,7 +3542,7 @@ function refreshActiveDocThumb() {
 
 function setRightSidebar(mode) {
   const prev = rightSidebarMode;
-  const next = (mode === 'docs' || mode === 'sessions' || mode === 'ai' || mode === 'doc-studio') ? mode : 'none';
+  const next = (mode === 'docs' || mode === 'sessions' || mode === 'ai' || mode === 'doc-studio' || mode === 'models') ? mode : 'none';
   rightSidebarMode = next;
   if (prev === 'ai' && next !== 'ai' && window.LocalAI && typeof window.LocalAI.onSidebarClose === 'function') {
     window.LocalAI.onSidebarClose();
@@ -3590,8 +3550,12 @@ function setRightSidebar(mode) {
   if (prev === 'doc-studio' && next !== 'doc-studio' && window.LocalAI && typeof window.LocalAI.onDocSidebarClose === 'function') {
     window.LocalAI.onDocSidebarClose();
   }
+  if (prev === 'models' && next !== 'models' && window.QuikHarness && window.QuikHarness.ui && typeof window.QuikHarness.ui.unmountStorageSidebar === 'function') {
+    window.QuikHarness.ui.unmountStorageSidebar();
+  }
   document.body.classList.toggle('doc-studio-sidebar', next === 'doc-studio');
   document.body.classList.toggle('ai-sidebar-open', next === 'ai');
+  document.body.classList.toggle('models-sidebar-open', next === 'models');
   const host = $('#docsSidebar');
   if (next !== 'none' && host) renderRightSidebar();
   document.body.classList.toggle('docs-sidebar-open', next !== 'none');
@@ -4425,7 +4389,7 @@ function drawerDocuments(doc) {
         </a>`).join('') || '<p class="hint">No documents yet.</p>'}
     </div>
     <a class="btn ghost block-btn" href="#/documents">All documents →</a>
-    <button class="btn primary block-btn" type="button" data-action="new-menu">+ New document</button>`;
+    <a class="btn primary block-btn" href="#/services">+ New document</a>`;
 }
 
 function drawerBrand(doc) {
@@ -4793,12 +4757,14 @@ function paintStampEditBar() {
   if (name) name.textContent = (stampById(p.stampId) || {}).name || 'Stamp';
 }
 
-function startStampDrag(e) {
-  if (parseRoute().view !== 'doc' || stampMode || signMode) return;
+function startStampDrag(e, docOverride, containerSel) {
+  const scopeSel = containerSel || '#preview';
+  if (!docOverride && (parseRoute().view !== 'doc' || stampMode || signMode)) return;
+  if (docOverride && (exStampMode || exSignMode)) return;
   if (e.button !== undefined && e.button !== 0) return;
-  const mark = e.target.closest && e.target.closest('#preview .stamp-mark[data-placement]');
+  const mark = e.target.closest && e.target.closest(`${scopeSel} .stamp-mark[data-placement]`);
   if (!mark) return;
-  const doc = activeDoc();
+  const doc = docOverride || activeDoc();
   const placement = doc && (doc.stamps || []).find((p) => p.id === mark.dataset.placement);
   if (!placement) return;
   const slip = mark.closest('.slip');
@@ -4806,8 +4772,14 @@ function startStampDrag(e) {
   const rect = slip.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   e.preventDefault();
-  stampSel = placement.id;
-  paintStampEditBar();
+  if (docOverride) {
+    exStampSel = placement.id;
+    $$(`${scopeSel} .stamp-mark[data-placement]`).forEach((m) => m.classList.toggle('is-picked', m.dataset.placement === exStampSel));
+    syncExPlacementBar();
+  } else {
+    stampSel = placement.id;
+    paintStampEditBar();
+  }
   const grabDx = (+placement.x || 50) - ((e.clientX - rect.left) / rect.width) * 100;
   const grabDy = (+placement.y || 50) - ((e.clientY - rect.top) / rect.height) * 100;
   const left = rect.left;
@@ -4821,7 +4793,14 @@ function startStampDrag(e) {
     if (Math.abs(ev.clientX - startX) > 2 || Math.abs(ev.clientY - startY) > 2) moved = true;
     placement.x = Math.round(clamp(((ev.clientX - left) / width) * 100 + grabDx, 2, 98) * 10) / 10;
     placement.y = Math.round(clamp(((ev.clientY - top) / height) * 100 + grabDy, 1, 99) * 10) / 10;
-    applyStampPlacementStyle(placement);
+    if (docOverride) {
+      $$(`${scopeSel} .stamp-mark[data-placement="${placement.id}"]`).forEach((m) => {
+        m.style.left = placement.x + '%';
+        m.style.top = placement.y + '%';
+      });
+    } else {
+      applyStampPlacementStyle(placement);
+    }
   };
   const up = () => {
     window.removeEventListener('pointermove', move);
@@ -4829,15 +4808,19 @@ function startStampDrag(e) {
     window.removeEventListener('pointercancel', up);
     document.body.classList.remove('dragging-stamp');
     if (!moved) return;
-    const pages = $$('#preview .page-wrap').length || 1;
-    const paged = $('#preview .paged');
-    const zoom = (previewZoom || 1) * (parseFloat(paged && paged.style.getPropertyValue('--slip-zoom')) || 1);
+    const pages = $$(`${scopeSel} .page-wrap`).length || 1;
+    const paged = $(`${scopeSel} .paged`);
+    const zoom = (docOverride ? (exPreviewLastScale || 1) : ((previewZoom || 1) * (parseFloat(paged && paged.style.getPropertyValue('--slip-zoom')) || 1)));
     const pageH = parseFloat(paged && paged.style.getPropertyValue('--page-h')) || 1123;
     const articlePx = (placement.y / 100) * (height / Math.max(0.1, zoom));
     placement.page = Math.min(pages - 1, Math.max(0, Math.floor(articlePx / pageH)));
     scheduleSave();
-    refreshStampPanels();
-    paintStampEditBar();
+    if (!docOverride) {
+      refreshStampPanels();
+      paintStampEditBar();
+    } else {
+      refreshPreview();
+    }
     toast('Stamp moved.');
   };
   document.body.classList.add('dragging-stamp');
@@ -5726,6 +5709,12 @@ function onAppChange(e) {
 
   if (el.dataset && el.dataset.stampField) { onStampFieldInput(el); return; }
 
+  if (el.id === 'exStampPick') {
+    ws.activeStampId = el.value;
+    setExStampMode(true);
+    return;
+  }
+
   if (el.id === 'bulkType') {
     bulkState.type = DOC_TYPES[el.value] ? el.value : 'experience';
     paintBulkModal();
@@ -5866,6 +5855,21 @@ function onAppClick(e) {
     return;
   }
 
+  if (exSignMode && e.target.closest('#exPreview .page')) {
+    e.preventDefault();
+    placeSignatureInExport(e.target.closest('#exPreview .page'), e.clientX, e.clientY);
+    return;
+  }
+  if (exStampMode && e.target.closest('#exPreview .page')) {
+    e.preventDefault();
+    placeStampInExport(e.target.closest('#exPreview .page'), e.clientX, e.clientY);
+    return;
+  }
+  if (exStampSel && e.target.closest('#exPreview') && !e.target.closest('.stamp-mark')) {
+    exStampSel = '';
+    $$('#exPreview .stamp-mark[data-placement]').forEach((m) => m.classList.remove('is-picked'));
+    syncExPlacementBar();
+  }
   if (signMode && e.target.closest('#preview .page')) {
     e.preventDefault();
     placeSignatureField(e.target.closest('#preview .page'), e.clientX, e.clientY);
@@ -5924,7 +5928,7 @@ function onAppClick(e) {
     return;
   }
   if (action === 'docs-sidebar-close') { setRightSidebar('none'); return; }
-  if (action === 'open-new-menu') { openNewMenu(); return; }
+  if (action === 'open-new-menu') { setRightSidebar('none'); location.hash = '#/services'; return; }
 
   // a click inside the dialog must not close it via the backdrop
   if (action === 'close-modal' && el.classList.contains('modal-backdrop') && e.target !== el) return;
@@ -6029,10 +6033,18 @@ function onAppClick(e) {
     return;
   }
   if (action === 'new-menu') {
-    /* the landing page has no document editor yet: send people to the catalogue */
-    if (parseRoute().view === 'home') { location.hash = '#/services'; return; }
     closeDrawer();
-    openNewMenu();
+    location.hash = '#/services';
+    return;
+  }
+  if (action === 'flow-doc-card') {
+    const id = el.dataset.flowId || '';
+    const item = window.QDFlowCatalog && typeof window.QDFlowCatalog.get === 'function' ? window.QDFlowCatalog.get(id) : null;
+    if (window.LocalAI && typeof window.LocalAI.openFlowDocGuide === 'function' && item) {
+      window.LocalAI.openFlowDocGuide(item);
+    } else {
+      location.hash = '#/local-ai';
+    }
     return;
   }
   if (action === 'batch-payslips') { openBatchModal(); return; }
@@ -6147,7 +6159,31 @@ function onAppClick(e) {
   if (action === 'share-copy') { copyShareText(el.dataset.url); return; }
   if (action === 'share-sign-field') {
     if (parseRoute().view === 'share' && el.dataset.signed === '1') return;
+    if (el.closest('#exPreview')) {
+      const exDoc = exportDocs[exportDocIndex] || exportDocs[0];
+      exReturnState = {
+        docs: exportDocs.slice(),
+        opts: { effect: exportEffect, paper: exportPaper, format: exportFormat, quality: exportQuality },
+      };
+      openSignaturePad(el.dataset.field, true, exDoc);
+      return;
+    }
     openSignaturePad(el.dataset.field, parseRoute().view !== 'share');
+    return;
+  }
+  if (action === 'ex-place-sign') { setExSignMode(!exSignMode); return; }
+  if (action === 'ex-place-stamp') { setExStampMode(!exStampMode); return; }
+  if (action === 'ex-stamp-del') {
+    const doc = exportDocs[exportDocIndex] || exportDocs[0];
+    if (doc && exStampSel) {
+      doc.stamps = (doc.stamps || []).filter((p) => p.id !== exStampSel);
+      exStampSel = '';
+      scheduleSave();
+      refreshExportPreview();
+      refreshPreview();
+      syncExPlacementBar();
+      toast('Stamp removed.');
+    }
     return;
   }
   if (action === 'sign-pad-clear') { clearSignPad(); return; }
@@ -6894,68 +6930,6 @@ document.addEventListener('change', (e) => {
 });
 
 /* ============================================================
-   New document menu
-   ============================================================ */
-function openNewMenu() {
-  openModal(`
-    <div class="modal-head new-head">
-      <div>
-        <h2>New document</h2>
-        <p>${TYPE_ORDER.length} templates across ${GROUPS.filter((g) => TYPE_ORDER.some((t) => DOC_TYPES[t].group === g.id)).length} categories</p>
-      </div>
-      <button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('close')}</button>
-    </div>
-    <div class="modal-body new-body">
-      <a class="guide-banner compact" href="#/guide">
-        <span class="guide-banner-copy"><b>Making a visa or travel file?</b><small>Start with a guided set and Quik will list every document you need.</small></span>
-        <span class="guide-banner-cta">Guided setup →</span>
-      </a>
-      <label class="new-search">${icon('search')}
-        <input id="newSearch" type="search" placeholder="Search templates — offer letter, NDAs, rent agreement, purchase order…" autocomplete="off" aria-label="Search document templates" />
-      </label>
-      <div class="new-catalogue" id="newCatalogue">${newCatalogueHtml()}</div>
-      <p class="hint new-empty" id="newEmpty" hidden>No template matches that search.</p>
-    </div>`, 'new-modal');
-  const search = $('#newSearch');
-  if (search) setTimeout(() => search.focus(), 40);
-}
-
-function newCatalogueHtml() {
-  return GROUPS.map((g) => {
-    const types = TYPE_ORDER.filter((t) => DOC_TYPES[t].group === g.id);
-    if (!types.length) return '';
-    return `<section class="new-group" data-new-group="${g.id}">
-      <h3>${esc(g.label)} <span>${types.length}</span></h3>
-      <div class="new-grid">
-        ${types.map((t) => {
-          const def = DOC_TYPES[t];
-          return `<button class="new-item" data-action="new-doc" data-type="${t}" data-hay="${esc([def.label, def.desc, g.label].join(' ').toLowerCase())}">
-            <span class="svc-icon">${typeIcon(t)}</span>
-            <b>${esc(def.label)}</b>
-            <small>${esc(def.desc)}</small>
-          </button>`;
-        }).join('')}
-      </div>
-    </section>`;
-  }).join('');
-}
-
-function filterNewMenu(q) {
-  const terms = searchTerms(q);
-  let shown = 0;
-  $$('#newCatalogue .new-item').forEach((item) => {
-    const show = matchesQuery(item.dataset.hay || '', terms);
-    item.hidden = !show;
-    if (show) shown++;
-  });
-  $$('#newCatalogue .new-group').forEach((section) => {
-    section.hidden = !$$('.new-item', section).some((item) => !item.hidden);
-  });
-  const empty = $('#newEmpty');
-  if (empty) empty.hidden = shown > 0;
-}
-
-/* ============================================================
    Batch payslip generation
    ============================================================ */
 function openBatchModal() {
@@ -7478,6 +7452,140 @@ function exportDownloadLabel() {
   return exportDocs.length === 1 ? `Download ${f.label}` : `Download ${exportDocs.length} ${f.label} (ZIP)`;
 }
 
+let exSignMode = false;
+let exStampMode = false;
+let exStampSel = '';
+let exReturnState = null;
+
+function setExSignMode(on) {
+  exSignMode = !!on;
+  if (exSignMode) exStampMode = false;
+  document.body.classList.toggle('ex-signing', exSignMode);
+  document.body.classList.toggle('ex-stamping', exStampMode);
+  syncExPlacementBar();
+}
+
+function setExStampMode(on) {
+  if (on && !activeStamp()) {
+    ensureStarterStamp();
+    if (!ws.activeStampId && ws.stamps && ws.stamps[0]) ws.activeStampId = ws.stamps[0].id;
+  }
+  if (on && !activeStamp()) {
+    toast('Create a stamp first in the Stamp tab.', 'bad');
+    return;
+  }
+  exStampMode = !!on;
+  if (exStampMode) exSignMode = false;
+  document.body.classList.toggle('ex-stamping', exStampMode);
+  document.body.classList.toggle('ex-signing', exSignMode);
+  syncExPlacementBar();
+}
+
+function syncExPlacementBar() {
+  const signBtn = $('[data-action="ex-place-sign"]');
+  const stampBtn = $('[data-action="ex-place-stamp"]');
+  const delBtn = $('[data-action="ex-stamp-del"]');
+  const hint = $('#exPlaceHint');
+  if (signBtn) {
+    signBtn.classList.toggle('primary', exSignMode);
+    signBtn.classList.toggle('ghost', !exSignMode);
+    signBtn.textContent = exSignMode ? 'Click page to sign…' : 'Place signature';
+  }
+  if (stampBtn) {
+    stampBtn.classList.toggle('primary', exStampMode);
+    stampBtn.classList.toggle('ghost', !exStampMode);
+    stampBtn.textContent = exStampMode ? 'Click page to stamp…' : 'Place stamp';
+  }
+  if (delBtn) delBtn.hidden = !exStampSel;
+  if (hint) {
+    hint.textContent = exSignMode
+      ? 'Click anywhere on a page below to place a signature.'
+      : exStampMode
+        ? 'Click anywhere on a page below to place this stamp (drag to adjust).'
+        : 'Drag placed stamps on the page to reposition.';
+  }
+}
+
+function computeModalPageCoords(page, clientX, clientY) {
+  const rect = page.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const pageIndex = Math.max(0, (+page.dataset.page || 1) - 1);
+  const shift = parseFloat(page.style.getPropertyValue('--shift')) || 0;
+  const slip = page.querySelector('.slip');
+  const articleH = (slip && slip.offsetHeight) || page.offsetHeight || 1123;
+  const sheet = page.closest('.doc-scale');
+  const pageH = parseFloat((sheet && sheet.style.getPropertyValue('--page-h')) || '') || page.offsetHeight || 1123;
+  const x = clamp(((clientX - rect.left) / rect.width) * 100, 4, 92);
+  const yOnPage = clamp((clientY - rect.top) / rect.height, 0, 1);
+  const y = clamp(((shift + yOnPage * pageH) / articleH) * 100, 2, 96);
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, pageIndex };
+}
+
+function placeSignatureInExport(page, clientX, clientY) {
+  const doc = exportDocs[exportDocIndex] || exportDocs[0];
+  if (!doc) { setExSignMode(false); return; }
+  const coords = computeModalPageCoords(page, clientX, clientY);
+  if (!coords) return;
+  const savedSig = savedSignature();
+  const brandSig = ws.brand && ws.brand.signature ? { name: ws.brand.signatoryName || ws.brand.name || 'Authorised', image: ws.brand.signature } : null;
+  const readySig = (savedSig && savedSig.image ? savedSig : null) || brandSig;
+  const field = {
+    id: uid('sig'),
+    label: 'Signature',
+    x: coords.x,
+    y: coords.y,
+    w: 26,
+    signed: Boolean(readySig),
+    signer: readySig ? (readySig.name || personOf(doc).name || 'Signatory') : (personOf(doc).name || ''),
+    signedAt: readySig ? new Date().toISOString() : '',
+    signature: readySig ? readySig.image : '',
+  };
+  doc.signatureFields = doc.signatureFields || [];
+  doc.signatureFields.push(field);
+  doc.updatedAt = new Date().toISOString();
+  scheduleSave();
+  setExSignMode(false);
+  if (!readySig) {
+    exReturnState = {
+      docs: exportDocs.slice(),
+      opts: { effect: exportEffect, paper: exportPaper, format: exportFormat, quality: exportQuality },
+    };
+    openSignaturePad(field.id, true, doc);
+    return;
+  }
+  refreshExportPreview();
+  refreshPreview();
+  toast('Signature placed on page.');
+}
+
+function placeStampInExport(page, clientX, clientY) {
+  const doc = exportDocs[exportDocIndex] || exportDocs[0];
+  const selEl = $('#exStampPick');
+  if (selEl && selEl.value) ws.activeStampId = selEl.value;
+  const stamp = activeStamp();
+  if (!doc || !stamp) { setExStampMode(false); return; }
+  const coords = computeModalPageCoords(page, clientX, clientY);
+  if (!coords) return;
+  const placement = {
+    id: uid('stp'),
+    stampId: stamp.id,
+    x: clamp(coords.x, 2, 98),
+    y: clamp(coords.y, 1, 99),
+    w: 24,
+    rot: Math.round((Math.random() * 9 - 4.5) * 10) / 10,
+    page: coords.pageIndex,
+  };
+  doc.stamps = doc.stamps || [];
+  doc.stamps.push(placement);
+  doc.updatedAt = new Date().toISOString();
+  exStampSel = placement.id;
+  scheduleSave();
+  setExStampMode(false);
+  refreshExportPreview();
+  refreshPreview();
+  toast(`Placed "${stamp.name}" stamp.`);
+}
+
 function openExportModal(docs, opts = {}) {
   const list = (docs || []).filter(Boolean);
   if (!list.length) return;
@@ -7517,6 +7625,13 @@ function openExportModal(docs, opts = {}) {
               <button type="button" class="btn mini ghost" data-action="ex-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
             </div>
           </div>
+        </div>
+        <div class="ex-place-bar">
+          <button type="button" class="btn mini ghost" data-action="ex-place-sign">${icon('signature')} Place signature</button>
+          <button type="button" class="btn mini ghost" data-action="ex-place-stamp">${icon('stamp')} Place stamp</button>
+          ${(ws.stamps && ws.stamps.length) ? `<select id="exStampPick" aria-label="Choose stamp">${ws.stamps.map((s) => `<option value="${esc(s.id)}" ${s.id === ws.activeStampId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+          <button type="button" class="btn mini qt-danger" data-action="ex-stamp-del" hidden>Remove stamp</button>
+          <span class="ex-place-hint" id="exPlaceHint">Drag placed stamps on the page to reposition.</span>
         </div>
         <div class="ex-doc-tabs" id="exDocTabs">${count > 1 ? exportDocs.map((d, i) => `<button type="button" class="ex-doc-tab ${i === 0 ? 'on' : ''}" data-action="ex-doc" data-idx="${i}" title="${esc(docMeta(ws, d).title)}">${esc(docMeta(ws, d).title)}</button>`).join('') : ''}</div>
         <div class="ex-preview" id="exPreview"></div>
@@ -8035,7 +8150,11 @@ function closeModal() {
   const root = $('#modalRoot');
   const had = root.innerHTML.trim().length > 0;
   root.innerHTML = '';
-  document.body.classList.remove('modal-open');
+  exSignMode = false;
+  exStampMode = false;
+  exStampSel = '';
+  exReturnState = null;
+  document.body.classList.remove('modal-open', 'ex-signing', 'ex-stamping');
   openPanelKind = '';
   exportDocs = [];
   exportEffect = '';
@@ -9946,6 +10065,7 @@ const RAIL_GROUPS = [
   { id: 'tools', label: 'Tools', icon: 'sliders', links: [
     { href: '#/services', nav: 'services', label: 'Docs Generator', note: 'The full catalogue', icon: 'grid' },
     { href: '#/writing', nav: 'writing', label: 'Writing tools', note: 'Paraphrase, grammar, AI suite', icon: 'sparkle' },
+    { href: '#/promptgen', nav: 'promptgen', label: 'Prompt generator', note: 'Detailed prompts, editable words', icon: 'comment' },
     { href: '#/bulk', nav: 'bulk', label: 'Create in bulk', note: 'One document, many rows', icon: 'layers' },
     { href: '#/guide', nav: 'guide', label: 'Guided setup', note: 'Build a document set', icon: 'award' },
     { href: '#/scan', nav: 'scan', label: 'Scan & OCR', note: 'Capture a page', icon: 'scan' },
@@ -9985,7 +10105,10 @@ function buildRail(route) {
   const pet = $('#railPet');
   if (pet && !pet.dataset.built) {
     pet.dataset.built = '1';
-    pet.innerHTML = `${mascotSvg()}<p class="rail-pet-note">Quik files everything you finish.</p>`;
+    pet.innerHTML = `${mascotSvg()}<p class="rail-pet-note">Quik files everything you finish.</p><p class="rail-pet-status" data-mascot-copy hidden role="status" aria-live="polite"></p>`;
+    try {
+      if (window.QuikHarness && window.QuikHarness.mascot && typeof window.QuikHarness.mascot.syncMascotHosts === 'function') window.QuikHarness.mascot.syncMascotHosts();
+    } catch (err) { /* mascot is decorative */ }
   }
 }
 
@@ -10083,7 +10206,7 @@ function viewTerms() {
         <article class="terms-pill-card">
           <span class="terms-pill-badge">02 · Local AI</span>
           <h3>On-device weights, zero AI logging</h3>
-          <p>Local AI and Writing Tools download open-weight ONNX models once into your browser Cache Storage and run on your own CPU/GPU. Prompts and outputs are never sent to cloud AI APIs.</p>
+          <p>Local AI and Writing Tools download compatible open-weight models once into your browser Cache Storage and run on your own CPU/GPU—no external AI setup required. Prompts and outputs are never sent to cloud AI APIs, and all non-AI tools work even without downloading a model.</p>
         </article>
         <article class="terms-pill-card">
           <span class="terms-pill-badge">03 · Storage &amp; Sync</span>
@@ -10097,7 +10220,7 @@ function viewTerms() {
         <ul class="terms-list">
           <li><strong>Document, Invoice &amp; Bulk Generation:</strong> All payslips, letters, resumes, certificates, invoices, and bulk CSV/PDF/ZIP batches are assembled directly in JavaScript inside your browser.</li>
           <li><strong>Image Studio, Scan &amp; PDF Studio:</strong> Cropping, passport sheet layout, background removal, HEIC decoding, EXIF GPS stripping, OCR text recognition, PDF merge/split, and permanent flat-image redaction run locally without transmitting files to any server.</li>
-          <li><strong>Local AI &amp; Writing Tools:</strong> The on-device model (<code>Qwen3-0.6B-ONNX</code> via Transformers.js) runs inside an isolated browser Web Worker using WebGPU or WebAssembly. Model files are fetched from CDN once and cached locally in your browser's Cache Storage. Once cached, AI features work offline and never send your prompts, drafts, or results to QuikTools or third-party AI servers.</li>
+          <li><strong>Local AI &amp; Writing Tools:</strong> Compatible browser models (Lite, Standard, and Advanced tiers via WebLLM WebGPU and Transformers.js / ONNX Runtime Web WASM fallback) run inside isolated browser Web Workers. Model files are downloaded once into your browser's Cache Storage and automatically reused on future visits—no local server, Python, or Ollama setup required. Prompts, drafts, and uploaded files are never sent to remote LLM APIs, and all non-AI QuikTools utilities work immediately without downloading any AI model.</li>
           <li><strong>Browser Storage &amp; Backups:</strong> In guest mode, your company details, team roster, saved documents, snapshots, and writing history live inside your own browser storage. You can export your entire workspace as a JSON file or clear it anytime.</li>
           <li><strong>Optional Cloud Accounts &amp; Passkeys:</strong> Creating an account at <code>thequiktools.com</code> is strictly optional. If you sign up with a passkey (WebAuthn), your private cryptographic key stays on your device or password manager—QuikTools stores only your public key. Only workspace data you explicitly save to a signed-in account or share via a link is stored on our API database.</li>
           <li><strong>Private Share Links:</strong> When you create a share link for a document, a read-only copy is stored so recipients with the link (and optional password) can view or sign it. You can revoke any share link at any time.</li>
@@ -10236,6 +10359,10 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', onAppClick);
   document.addEventListener('pointerdown', (e) => {
     if (e.target.closest && e.target.closest('#preview .stamp-mark[data-placement]')) startStampDrag(e);
+    if (e.target.closest && e.target.closest('#exPreview .stamp-mark[data-placement]')) {
+      const exDoc = exportDocs[exportDocIndex] || exportDocs[0];
+      if (exDoc) startStampDrag(e, exDoc, '#exPreview');
+    }
   });
   document.addEventListener('dragstart', (e) => {
     if (e.target.closest && e.target.closest('#preview .stamp-mark')) e.preventDefault();
@@ -10533,7 +10660,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // hub search exists only after render; bind once here too
   document.addEventListener('input', (e) => {
     if (e.target.id === 'svcSearch') filterServices(e.target.value);
-    if (e.target.id === 'newSearch') filterNewMenu(e.target.value);
     if (e.target.id === 'docSearch') liveDocSearch(e.target.value);
     if (e.target.id === 'drawerDocSearch') filterDrawerDocs(e.target.value);
     if (e.target.id === 'swSearch') filterSwitcherDocs(e.target.value);

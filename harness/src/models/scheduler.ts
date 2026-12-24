@@ -5,6 +5,8 @@
    - Offload = UNLOAD (engine.unload/dispose) + worker.terminate(). Cached weights stay on disk. */
 import type {
   ChatMessage,
+  LoadingState,
+  ModelLoadDiagnostics,
   ModelManifest,
   RuntimeKind,
   RuntimeSnapshot,
@@ -14,9 +16,13 @@ import type {
 } from '../types';
 import type { WorkerEvent, WorkerRequest, WorkerToolDef } from './protocol';
 import { errorCodeFromMessage } from './protocol';
-import { getManifest, requireManifest, manifestFromLegacy } from './manifest';
+import { MODEL_MANIFESTS, getManifest, requireManifest, manifestFromLegacy } from './manifest';
 import { checkQuotaFor, ensurePersisted, probeDevice, refreshStorage } from './device';
-import { deleteMeta, getMeta, listMeta, putMeta, touchMeta } from './cache-meta';
+import { assessModelCompatibility, checkOriginContext, type ModelCompatibility } from './compatibility';
+import {
+  deleteMeta, getMeta, listMeta, putMeta, touchMeta, deleteModelCacheFiles,
+  scanModelCaches, verifyModelCache, reconcileModelCaches, type CacheReconciliation,
+} from './cache-meta';
 
 export const GPU_LOCK_NAME = 'quiktools-gpu-lock';
 
@@ -47,8 +53,8 @@ export interface LoadOptions {
   /** Force a reload even when the same model is loaded. */
   force?: boolean;
   signal?: AbortSignal;
-  onStatus?: (s: { status: 'thinking' | 'writing' | 'downloading' | 'idle'; stage: string; stageKind?: string }) => void;
-  onProgress?: (p: { percent: number; loadedMB: number; totalMB: number; file?: string }) => void;
+  onStatus?: (s: { status: 'thinking' | 'writing' | 'downloading' | 'idle'; stage: string; stageKind?: string; loadState?: LoadingState }) => void;
+  onProgress?: (p: { percent: number; loadedMB: number; totalMB: number; file?: string; networkBytes?: number; cacheBytes?: number; isCachedRead?: boolean; loadState?: LoadingState }) => void;
 }
 
 export interface GenerateRequest {
@@ -103,7 +109,16 @@ export class SchedulerError extends Error {
 
 interface LoadWaiter {
   requestId: string;
-  resolve: () => void;
+  resolve: (info?: {
+    cacheHit?: boolean;
+    cacheBackend?: 'cache' | 'indexeddb' | 'none';
+    artifactUrls?: string[];
+    cachedArtifactCount?: number;
+    networkBytes?: number;
+    cacheBytes?: number;
+    initDurationMs?: number;
+    gpuInitDurationMs?: number;
+  }) => void;
   reject: (err: Error) => void;
   onStatus?: LoadOptions['onStatus'];
   onProgress?: LoadOptions['onProgress'];
@@ -128,6 +143,10 @@ interface SlotInternal {
   desiredModelId: string | null;
   loadedModelId: string | null;
   state: SlotState;
+  loadState: LoadingState;
+  cacheHit: boolean;
+  actualBytesDownloaded: number;
+  diagnostics: ModelLoadDiagnostics | null;
   percent: number;
   stage: string;
   device: string;
@@ -137,6 +156,8 @@ interface SlotInternal {
   worker: Worker | null;
   loadWaiter: LoadWaiter | null;
   loadCancel: (() => void) | null;
+  /** Abort controllers for queued and active load requests on this slot. */
+  loadAborts: Set<AbortController>;
   jobs: Map<string, JobWaiter>;
   idleTimer: ReturnType<typeof setTimeout> | null;
   lastRecoveryAt: number;
@@ -156,11 +177,34 @@ function terminateWorker(worker: Worker | null): void {
   try { worker.terminate(); } catch { /* already gone */ }
 }
 
+/** Combine the caller's signal with the scheduler's internal cancel signal. */
+function combineAbortSignals(a: AbortSignal | undefined, b: AbortSignal): AbortSignal {
+  if (!a) return b;
+  const anyFn = (AbortSignal as unknown as { any?: (signals: AbortSignal[]) => AbortSignal }).any;
+  if (typeof anyFn === 'function') {
+    try { return anyFn([a, b]); } catch { /* fall through */ }
+  }
+  const ctrl = new AbortController();
+  const onAbort = (): void => { try { ctrl.abort(); } catch { /* ignore */ } };
+  if (a.aborted || b.aborted) ctrl.abort();
+  else {
+    a.addEventListener('abort', onAbort, { once: true });
+    b.addEventListener('abort', onAbort, { once: true });
+  }
+  return ctrl.signal;
+}
+
+function dtypeFromDeviceString(device: string): string | undefined {
+  const m = /\b(q4f16|q4|q8|fp16|fp32|int8|uint8|bnb4)\b/i.exec(String(device || ''));
+  return m ? m[1]!.toLowerCase() : undefined;
+}
+
 export class QuiktoolsResourceScheduler {
   private readonly slots: Record<SlotId, SlotInternal>;
   private readonly listeners = new Set<(snap: RuntimeSnapshot[]) => void>();
   private readonly opts: SchedulerOptions;
   private localLocks = new Map<string, Promise<unknown>>();
+  private slotQueues: Record<SlotId, Promise<unknown>>;
   private requestSeq = 0;
   private lastProgress = new WeakMap<object, number>();
 
@@ -171,6 +215,10 @@ export class QuiktoolsResourceScheduler {
       desiredModelId: null,
       loadedModelId: null,
       state: 'idle',
+      loadState: 'READY',
+      cacheHit: false,
+      actualBytesDownloaded: 0,
+      diagnostics: null,
       percent: 0,
       stage: '',
       device: '',
@@ -180,11 +228,21 @@ export class QuiktoolsResourceScheduler {
       worker: null,
       loadWaiter: null,
       loadCancel: null,
+      loadAborts: new Set<AbortController>(),
       jobs: new Map(),
       idleTimer: null,
       lastRecoveryAt: 0,
     });
     this.slots = { chat: make('chat'), vision: make('vision'), imggen: make('imggen'), voice: make('voice') };
+    this.slotQueues = { chat: Promise.resolve(), vision: Promise.resolve(), imggen: Promise.resolve(), voice: Promise.resolve() };
+  }
+
+  /** Serialize load / offload / delete operations per slot so two runs never race. */
+  private enqueueSlot<T>(slotId: SlotId, fn: () => Promise<T>): Promise<T> {
+    const previous = this.slotQueues[slotId];
+    const next = previous.catch(() => {}).then(fn);
+    this.slotQueues[slotId] = next.catch(() => {});
+    return next;
   }
 
   nextRequestId(prefix = 'req'): string {
@@ -204,6 +262,9 @@ export class QuiktoolsResourceScheduler {
       desiredModelId: s.desiredModelId,
       loadedModelId: s.loadedModelId,
       state: s.state,
+      loadState: s.loadState,
+      cacheHit: s.cacheHit,
+      actualBytesDownloaded: s.actualBytesDownloaded,
       percent: s.percent,
       stage: s.stage,
       device: s.device,
@@ -213,6 +274,15 @@ export class QuiktoolsResourceScheduler {
 
   getSlotState(slot: SlotId): RuntimeSnapshot {
     return this.snapshot(slot)[0]!;
+  }
+
+  getSlotDiagnostics(slot: SlotId): ModelLoadDiagnostics | null {
+    return this.slots[slot]?.diagnostics || null;
+  }
+
+  getDiagnostics(slot?: SlotId): ModelLoadDiagnostics[] {
+    const list = slot ? [this.slots[slot]] : SLOT_IDS.map((id) => this.slots[id]);
+    return list.map((s) => s.diagnostics).filter((d): d is ModelLoadDiagnostics => Boolean(d));
   }
 
   private emit(): void {
@@ -274,30 +344,21 @@ export class QuiktoolsResourceScheduler {
     return urls.onnx;
   }
 
-  /** Scan Cache Storage for a model slug (device-level, works for guests too). */
+  /** Verify Cache Storage for complete cached model weights (device-level, works for guests too). */
   async isCached(modelId: string): Promise<boolean> {
     const manifest = getManifest(modelId);
-    const meta = await getMeta(modelId);
-    if (meta) return true;
-    const slug = modelId.split('/').pop()?.toLowerCase() || modelId.toLowerCase();
-    const isWebLlm = (manifest && manifest.runtime === 'webllm') || /-MLC$/i.test(modelId);
-    try {
-      if (typeof caches === 'undefined') return false;
-      const keys = await caches.keys();
-      for (const key of keys) {
-        const cache = await caches.open(key);
-        const reqs = await cache.keys();
-        const hit = reqs.some((r) => {
-          const u = String(r.url || '').toLowerCase();
-          if (isWebLlm) return (key.toLowerCase().includes('webllm') || u.includes('/mlc')) && u.includes(slug);
-          return u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model') || u.includes('tokenizer') || u.includes('config.json'));
+    if (typeof caches !== 'undefined') {
+      try {
+        const res = await verifyModelCache(modelId, manifest?.integrity, {
+          expectedDownloadBytes: manifest?.downloadBytes,
         });
-        if (hit) return true;
+        return Boolean(res.ok && res.complete !== false);
+      } catch {
+        // Fall through to metadata fallback only if Cache Storage throws.
       }
-    } catch {
-      /* cache API optional */
     }
-    return false;
+    const meta = await getMeta(modelId);
+    return Boolean(meta);
   }
 
   setDesiredModel(slotId: SlotId, modelId: string | null): void {
@@ -351,18 +412,35 @@ export class QuiktoolsResourceScheduler {
     const now = Date.now();
     if (msg.type === 'STATUS') {
       const stage = msg.stage || '';
-      if (msg.status === 'downloading') {
-        this.setSlot(slot, { stage: stage || 'Downloading model weights…', percent: slot.state === 'loading' ? slot.percent : slot.percent });
+      const loadState: LoadingState | undefined = msg.loadState
+        || (msg.stageKind === 'checking_cache' ? 'CHECKING_CACHE'
+          : msg.stageKind === 'cache_hit' ? 'CACHE_HIT'
+          : msg.stageKind === 'loading_cache' ? 'LOADING_FROM_CACHE'
+          : msg.stageKind === 'verifying' ? 'VERIFYING'
+          : msg.stageKind === 'initializing_gpu' || msg.stageKind === 'initializing' ? 'INITIALIZING_GPU'
+          : msg.stageKind === 'downloading' ? 'DOWNLOADING'
+          : undefined);
+      if (msg.status === 'downloading' || loadState === 'DOWNLOADING') {
+        this.setSlot(slot, {
+          stage: stage || 'Downloading model weights…',
+          percent: slot.percent,
+          ...(loadState ? { loadState } : { loadState: 'DOWNLOADING' }),
+        });
       } else if (msg.status === 'thinking' || msg.status === 'idle') {
         if (slot.state === 'loading' || slot.state === 'running' || slot.state === 'recovering') {
-          this.setSlot(slot, { stage: stage || slot.stage });
+          this.setSlot(slot, {
+            stage: stage || slot.stage,
+            ...(loadState ? { loadState } : {}),
+          });
         }
       }
       if (msg.device) slot.device = msg.device;
-      if (slot.loadWaiter) slot.loadWaiter.onStatus?.({ status: msg.status, stage, stageKind: msg.stageKind });
+      if (slot.loadWaiter) {
+        slot.loadWaiter.onStatus?.({ status: msg.status, stage, stageKind: msg.stageKind, loadState });
+      }
       if (msg.requestId) {
         const job = slot.jobs.get(msg.requestId);
-        if (job) job.onStatus?.({ status: msg.status, stage, stageKind: msg.stageKind });
+        if (job) job.onStatus?.({ status: msg.status, stage, stageKind: msg.stageKind, loadState });
       }
       return;
     }
@@ -371,13 +449,33 @@ export class QuiktoolsResourceScheduler {
       const last = this.lastProgress.get(msg as object) || 0;
       this.lastProgress.set(msg as object, now);
       void last;
-      if (slot.state === 'loading') this.setSlot(slot, { percent: Math.max(0, Math.min(100, msg.percent)) });
-      else slot.percent = msg.percent;
+      const inferredState: LoadingState = msg.loadState
+        || (msg.isCachedRead || slot.cacheHit ? 'LOADING_FROM_CACHE' : 'DOWNLOADING');
+      const netBytes = Number(msg.networkBytes) || 0;
+      if (netBytes > slot.actualBytesDownloaded) slot.actualBytesDownloaded = netBytes;
+      if (slot.state === 'loading') {
+        this.setSlot(slot, {
+          percent: Math.max(0, Math.min(100, msg.percent)),
+          loadState: inferredState,
+        });
+      } else {
+        slot.percent = msg.percent;
+      }
       this.resetLoadWatchdog(slot);
-      if (slot.loadWaiter) slot.loadWaiter.onProgress?.({ percent: msg.percent, loadedMB: msg.loadedMB, totalMB: msg.totalMB, file: msg.file });
+      const progressPayload = {
+        percent: msg.percent,
+        loadedMB: msg.loadedMB,
+        totalMB: msg.totalMB,
+        file: msg.file,
+        networkBytes: msg.networkBytes,
+        cacheBytes: msg.cacheBytes,
+        isCachedRead: Boolean(msg.isCachedRead || slot.cacheHit),
+        loadState: inferredState,
+      };
+      if (slot.loadWaiter) slot.loadWaiter.onProgress?.(progressPayload);
       if (msg.requestId) {
         const job = slot.jobs.get(msg.requestId);
-        if (job) job.onProgress?.({ percent: msg.percent, loadedMB: msg.loadedMB, totalMB: msg.totalMB, file: msg.file });
+        if (job) job.onProgress?.(progressPayload);
       }
       return;
     }
@@ -388,15 +486,29 @@ export class QuiktoolsResourceScheduler {
         slot.loadWaiter = null;
         slot.loadCancel = null;
         this.clearLoadWatchdog(slot);
+        const readyNetBytes = typeof msg.networkBytes === 'number' ? msg.networkBytes : slot.actualBytesDownloaded;
+        const cacheHit = typeof msg.cacheHit === 'boolean' ? msg.cacheHit : (slot.cacheHit || readyNetBytes === 0);
         this.setSlot(slot, {
           loadedModelId: msg.modelId,
           state: 'ready',
+          loadState: 'READY',
+          cacheHit,
+          actualBytesDownloaded: readyNetBytes,
           percent: 100,
           stage: 'Ready',
           device: msg.device || msg.backend,
           detail: '',
         });
-        waiter.resolve();
+        waiter.resolve({
+          cacheHit,
+          cacheBackend: msg.cacheBackend || 'cache',
+          artifactUrls: msg.artifactUrls,
+          cachedArtifactCount: msg.cachedArtifactCount,
+          networkBytes: readyNetBytes,
+          cacheBytes: msg.cacheBytes,
+          initDurationMs: msg.initDurationMs,
+          gpuInitDurationMs: msg.gpuInitDurationMs,
+        });
       }
       return;
     }
@@ -538,34 +650,34 @@ export class QuiktoolsResourceScheduler {
     return { modelId: targetId, runtime: targetRuntime, manifest, preferDevice: prefer };
   }
 
-  async load(slotId: SlotId, options: LoadOptions): Promise<{ modelId: string; runtime: RuntimeKind; device: string; manifest: ModelManifest }> {
+  load(slotId: SlotId, options: LoadOptions): Promise<{ modelId: string; runtime: RuntimeKind; device: string; manifest: ModelManifest }> {
     const slot = this.slots[slotId];
+    const ctrl = new AbortController();
+    slot.loadAborts.add(ctrl);
+    return this.enqueueSlot(slotId, async () => {
+      if (ctrl.signal.aborted) {
+        if (slot.state === 'loading') this.setSlot(slot, { state: 'offloaded', stage: 'Download cancelled', percent: 0, detail: '' });
+        throw createAbortError('Cancelled');
+      }
+      return this.loadInternal(slotId, options, ctrl.signal);
+    }).finally(() => {
+      slot.loadAborts.delete(ctrl);
+    });
+  }
+
+  private async loadInternal(
+    slotId: SlotId,
+    options: LoadOptions,
+    internalSignal: AbortSignal,
+  ): Promise<{ modelId: string; runtime: RuntimeKind; device: string; manifest: ModelManifest }> {
+    const slot = this.slots[slotId];
+    const signal = combineAbortSignals(options.signal, internalSignal);
+    if (signal.aborted) throw createAbortError('Cancelled');
     const resolved = await this.resolveRuntime(options.modelId, options.runtime, options.preferDevice, options.fallbackModelId);
     const { modelId, runtime, manifest } = resolved;
     const prefer = resolved.preferDevice;
     slot.desiredModelId = slot.desiredModelId || options.modelId;
-
-    if (slot.loadWaiter && slot.loadedModelId === modelId && slot.state === 'loading') {
-      // A load for the same model is already running: wait for it.
-      await new Promise<void>((resolve, reject) => {
-        const check = (): void => {
-          if (!slot.loadWaiter) { resolve(); return; }
-          setTimeout(check, 60);
-        };
-        if (options.signal) {
-          if (options.signal.aborted) { reject(createAbortError()); return; }
-          options.signal.addEventListener('abort', () => reject(createAbortError()), { once: true });
-        }
-        void check;
-        if (slot.loadWaiter) {
-          const oldResolve = slot.loadWaiter.resolve;
-          const oldReject = slot.loadWaiter.reject;
-          slot.loadWaiter.resolve = () => { oldResolve(); resolve(); };
-          slot.loadWaiter.reject = (err) => { oldReject(err); reject(err); };
-        } else resolve();
-      });
-      return { modelId, runtime, device: slot.device, manifest };
-    }
+    if (signal.aborted) throw createAbortError('Cancelled');
 
     if (slot.loadedModelId === modelId && slot.worker && (slot.state === 'ready' || slot.state === 'running') && !options.force) {
       if (slot.desiredModelId !== modelId) slot.desiredModelId = modelId;
@@ -574,18 +686,46 @@ export class QuiktoolsResourceScheduler {
     }
 
     // Switching models: offload the resident one first (never deletes cache).
-    if (slot.worker || slot.loadedModelId) {
-      await this.offload(slotId, 'switch-model');
+    if (slot.worker || slot.loadedModelId || slot.loadWaiter) {
+      await this.offloadInternal(slotId, 'switch-model');
     }
-    if (options.signal?.aborted) throw createAbortError();
+    if (signal.aborted) throw createAbortError('Cancelled');
 
+    const loadStartedAt = Date.now();
+    const originInfo = checkOriginContext();
+    this.setSlot(slot, {
+      desiredModelId: options.modelId,
+      state: 'loading',
+      loadState: 'CHECKING_CACHE',
+      cacheHit: false,
+      actualBytesDownloaded: 0,
+      percent: 0,
+      stage: 'Checking storage…',
+      device: '',
+      detail: '',
+      runtime,
+      preferDevice: prefer,
+    });
+    options.onStatus?.({ status: 'thinking', stage: 'Checking storage…', stageKind: 'checking_cache', loadState: 'CHECKING_CACHE' });
+
+    const existingMeta = await getMeta(modelId);
     const cached = await this.isCached(modelId);
+    const deviceCaps = await probeDevice();
+    const compat = assessModelCompatibility(manifest, deviceCaps, { cached, preferDevice: prefer });
+    if (!cached && compat.verdict === 'blocked') {
+      this.setSlot(slot, { state: 'failed', loadState: 'ERROR', stage: 'Model incompatible', detail: compat.reason });
+      throw new SchedulerError('compatibility', compat.reason);
+    }
+    let persistedStatus = deviceCaps.persisted;
     if (!cached) {
       const quota = await checkQuotaFor(manifest);
-      if (!quota.ok) throw new SchedulerError('quota', quota.message || 'Not enough storage for this model.');
-      const persisted = await ensurePersisted();
-      if (!persisted) {
-        this.notice('The browser did not grant persistent storage. Your cached models may be removed if disk space runs low.', 'warn');
+      if (!quota.ok) {
+        this.setSlot(slot, { state: 'failed', loadState: 'ERROR', stage: 'Insufficient storage', detail: quota.message || 'Not enough storage.' });
+        throw new SchedulerError('quota', quota.message || 'Not enough storage for this model.');
+      }
+      persistedStatus = await ensurePersisted();
+      if (!persistedStatus) {
+        this.notice('Persistent storage was not granted by this browser; cached models remain in normal browser storage and may be evicted under disk pressure.', 'warn');
       }
     }
 
@@ -593,39 +733,62 @@ export class QuiktoolsResourceScheduler {
     if (!url) throw new SchedulerError('runtime', 'No worker is configured for this model type.');
     const worker = this.spawnWorker(slot, url);
     const requestId = this.nextRequestId('load');
+    const initialLoadState: LoadingState = cached ? 'LOADING_FROM_CACHE' : 'DOWNLOADING';
+    if (cached) {
+      options.onStatus?.({ status: 'thinking', stage: 'Cached model found. Loading cached model…', stageKind: 'cache_hit', loadState: 'CACHE_HIT' });
+    }
     this.setSlot(slot, {
       desiredModelId: options.modelId,
       state: 'loading',
+      loadState: initialLoadState,
+      cacheHit: cached,
       percent: 0,
-      stage: cached ? 'Waking cached model from disk…' : 'Preparing model download…',
+      stage: cached ? 'Loading cached model…' : 'Downloading model…',
       device: '',
       detail: '',
       runtime,
       preferDevice: prefer,
     });
+    options.onStatus?.({
+      status: cached ? 'thinking' : 'downloading',
+      stage: cached ? 'Loading cached model…' : 'Downloading model…',
+      stageKind: cached ? 'loading_cache' : 'downloading',
+      loadState: initialLoadState,
+    });
 
+    type ReadyTelemetry = {
+      cacheHit?: boolean;
+      cacheBackend?: 'cache' | 'indexeddb' | 'none';
+      artifactUrls?: string[];
+      cachedArtifactCount?: number;
+      networkBytes?: number;
+      cacheBytes?: number;
+      initDurationMs?: number;
+      gpuInitDurationMs?: number;
+    };
     const needsGpuLock = runtime === 'webllm' || prefer !== 'wasm';
-    const runLoad = (): Promise<void> => new Promise<void>((resolve, reject) => {
-      if (options.signal?.aborted) { reject(createAbortError()); return; }
+    const runLoad = (): Promise<ReadyTelemetry | undefined> => new Promise<ReadyTelemetry | undefined>((resolve, reject) => {
+      if (signal.aborted) { reject(createAbortError('Cancelled')); return; }
       slot.loadWaiter = { requestId, resolve, reject, onStatus: options.onStatus, onProgress: options.onProgress };
       slot.loadedModelId = modelId;
-      slot.loadCancel = () => {
+      const cancelThisLoad = (): void => {
+        if (slot.loadCancel !== cancelThisLoad) return;
+        slot.loadCancel = null;
         try { worker.postMessage({ type: 'STOP', requestId: this.nextRequestId('stop') } satisfies WorkerRequest); } catch { /* ignore */ }
         terminateWorker(worker);
         if (slot.worker === worker) slot.worker = null;
         const waiter = slot.loadWaiter;
         slot.loadWaiter = null;
-        slot.loadCancel = null;
         this.clearLoadWatchdog(slot);
         slot.loadedModelId = null;
-        slot.state = 'offloaded';
         waiter?.reject(new SchedulerError('stopped', 'cancelled'));
       };
-      const onAbort = (): void => { slot.loadCancel?.(); };
-      if (options.signal) options.signal.addEventListener('abort', onAbort, { once: true });
-      const cleanupAbort = (): void => { if (options.signal) options.signal.removeEventListener('abort', onAbort); };
+      slot.loadCancel = cancelThisLoad;
+      const onAbort = (): void => { cancelThisLoad(); };
+      signal.addEventListener('abort', onAbort, { once: true });
+      const cleanupAbort = (): void => { signal.removeEventListener('abort', onAbort); };
       const done = (fn: () => void): void => { cleanupAbort(); fn(); };
-      slot.loadWaiter.resolve = () => done(resolve);
+      slot.loadWaiter.resolve = (info) => done(() => resolve(info));
       slot.loadWaiter.reject = (err) => done(() => reject(err));
 
       this.resetLoadWatchdog(slot);
@@ -636,6 +799,7 @@ export class QuiktoolsResourceScheduler {
           modelId,
           runtime,
           preferDevice: prefer,
+          preferredDtype: existingMeta?.dtype,
           contextWindow: options.contextWindow || manifest.defaultContextTokens || 4096,
         } satisfies WorkerRequest);
       } catch (err) {
@@ -647,38 +811,123 @@ export class QuiktoolsResourceScheduler {
     });
 
     try {
-      if (needsGpuLock) await this.withGpuLock(options.signal, runLoad);
-      else await this.withLocalMutex(`slot:${slotId}`, runLoad);
+      const telemetry = needsGpuLock
+        ? await this.withGpuLock(signal, runLoad)
+        : await this.withLocalMutex(`slot:${slotId}`, runLoad);
+      // Verify downloaded/cached files before recording installation metadata.
+      let verifiedAt: string | undefined;
+      let verifiedBytes: number | undefined;
+      let verifiedUrls: string[] = telemetry?.artifactUrls || [];
+      let verifiedCount = telemetry?.cachedArtifactCount || verifiedUrls.length;
+      let cacheBackend: 'cache' | 'indexeddb' | 'none' = telemetry?.cacheBackend || (typeof caches !== 'undefined' ? 'cache' : 'indexeddb');
+      if (typeof caches !== 'undefined') {
+        if (!cached) {
+          options.onStatus?.({ status: 'thinking', stage: 'Verifying files…', stageKind: 'verifying', loadState: 'VERIFYING' });
+        }
+        const verification = await verifyModelCache(modelId, manifest.integrity, { expectedDownloadBytes: manifest.downloadBytes }).catch(() => null);
+        if (verification && verification.exists && !verification.ok) {
+          this.notice(`Model verification warning for ${manifest.displayName}: ${verification.reason || 'incomplete cache'}.`, 'warn');
+        } else if (verification && verification.ok) {
+          verifiedAt = new Date().toISOString();
+          verifiedBytes = verification.verifiedBytes;
+          if (!verifiedUrls.length && verification.artifactUrls?.length) verifiedUrls = verification.artifactUrls;
+          if (!verifiedCount && verification.files) verifiedCount = verification.files;
+          if (verification.cacheBackend) cacheBackend = verification.cacheBackend;
+        }
+      }
+      const storageAfter = await refreshStorage().catch(() => ({ quota: deviceCaps.storageQuota, usage: deviceCaps.storageUsage, free: deviceCaps.storageFree }));
+      const totalInitMs = telemetry?.initDurationMs ?? Math.max(0, Date.now() - loadStartedAt);
+      const effectiveHit = telemetry?.cacheHit ?? cached;
+      const actualNetBytes = effectiveHit ? 0 : Math.max(0, telemetry?.networkBytes ?? verifiedBytes ?? 0);
+      slot.cacheHit = effectiveHit;
+      slot.actualBytesDownloaded = actualNetBytes;
+      slot.diagnostics = {
+        origin: originInfo.origin,
+        modelId,
+        modelVersion: manifest.version || '1.0',
+        artifactUrls: verifiedUrls.length ? verifiedUrls : (manifest.artifactLocation ? [manifest.artifactLocation] : []),
+        cacheBackend,
+        cacheHit: effectiveHit,
+        cachedArtifactCount: verifiedCount,
+        estimatedStorageUsage: storageAfter.usage,
+        storageQuota: storageAfter.quota,
+        persisted: persistedStatus,
+        actualBytesDownloaded: actualNetBytes,
+        cachedBytesRead: effectiveHit ? (telemetry?.cacheBytes ?? verifiedBytes ?? manifest.downloadBytes) : 0,
+        initDurationMs: totalInitMs,
+        gpuInitDurationMs: telemetry?.gpuInitDurationMs ?? 0,
+        loadState: 'READY',
+        updatedAt: new Date().toISOString(),
+      };
       // READY handler set state to ready and loadedModelId. Mark installed only now.
+      const now = new Date().toISOString();
       await putMeta({
         modelId,
         version: manifest.version,
         runtime,
-        bytes: manifest.downloadBytes,
-        installedAt: new Date().toISOString(),
-        lastUsedAt: new Date().toISOString(),
+        bytes: verifiedBytes || manifest.downloadBytes,
+        installedAt: existingMeta?.installedAt || now,
+        lastUsedAt: now,
+        device: slot.device || existingMeta?.device,
+        dtype: dtypeFromDeviceString(slot.device) || existingMeta?.dtype,
+        ...(verifiedAt ? { verifiedAt, verifiedBytes } : {}),
       });
       this.scheduleIdleOffload(slotId);
       return { modelId, runtime, device: slot.device, manifest };
     } catch (err) {
       this.clearLoadWatchdog(slot);
-      const error = err instanceof SchedulerError ? err : new SchedulerError(errorCodeFromMessage(String((err as Error)?.message || err)), String((err as Error)?.message || err || 'Model load failed.'));
+      const rawName = String((err as { name?: string })?.name || '');
+      const rawMessage = String((err as Error)?.message || err || 'Model load failed.');
+      const isQuotaErr = rawName === 'QuotaExceededError' || /quotaexceeded|insufficient storage/i.test(rawMessage);
+      const error = err instanceof SchedulerError
+        ? err
+        : new SchedulerError(
+          signal.aborted || rawName === 'AbortError' ? 'stopped' : (isQuotaErr ? 'quota' : errorCodeFromMessage(rawMessage)),
+          isQuotaErr ? 'Browser storage quota was exceeded while caching this model. Free space or try a smaller model.' : rawMessage,
+        );
       if (slot.worker === worker) { terminateWorker(worker); slot.worker = null; }
       slot.loadWaiter = null;
       slot.loadCancel = null;
       slot.loadedModelId = null;
+      slot.diagnostics = {
+        origin: originInfo.origin,
+        modelId,
+        modelVersion: manifest.version || '1.0',
+        artifactUrls: manifest.artifactLocation ? [manifest.artifactLocation] : [],
+        cacheBackend: typeof caches !== 'undefined' ? 'cache' : 'indexeddb',
+        cacheHit: cached,
+        cachedArtifactCount: 0,
+        estimatedStorageUsage: deviceCaps.storageUsage,
+        storageQuota: deviceCaps.storageQuota,
+        persisted: persistedStatus,
+        actualBytesDownloaded: slot.actualBytesDownloaded,
+        cachedBytesRead: 0,
+        initDurationMs: Math.max(0, Date.now() - loadStartedAt),
+        gpuInitDurationMs: 0,
+        loadState: 'ERROR',
+        lastError: error.message,
+        updatedAt: new Date().toISOString(),
+      };
       if (error.code === 'stopped') {
-        this.setSlot(slot, { state: 'offloaded', stage: 'Download cancelled', percent: 0, detail: '' });
+        this.setSlot(slot, { state: 'offloaded', loadState: 'ERROR', stage: 'Download cancelled', percent: 0, detail: '' });
       } else {
-        this.setSlot(slot, { state: 'failed', stage: 'Model could not start', detail: error.message });
+        this.setSlot(slot, { state: 'failed', loadState: 'ERROR', stage: 'Model could not start', detail: error.message });
         // Never mark a model installed after a failed initialization.
       }
       throw error;
     }
   }
 
+  /** Cancel every queued or active model load on a slot immediately. */
   abortLoad(slotId: SlotId): void {
     const slot = this.slots[slotId];
+    if (slot.loadAborts.size) {
+      const list = Array.from(slot.loadAborts);
+      slot.loadAborts.clear();
+      for (const ctrl of list) {
+        try { ctrl.abort(); } catch { /* ignore */ }
+      }
+    }
     slot.loadCancel?.();
   }
 
@@ -932,20 +1181,28 @@ export class QuiktoolsResourceScheduler {
     if (slotId === 'imggen') {
       // Image generation is exclusive: release the GPU as soon as the job ends.
       slot.idleTimer = setTimeout(() => { void this.offload(slotId, 'idle'); }, 2500);
+      const t = slot.idleTimer as unknown as { unref?: () => void };
+      if (typeof t?.unref === 'function') t.unref();
       return;
     }
     slot.idleTimer = setTimeout(() => { void this.offload(slotId, 'idle'); }, IDLE_OFFLOAD_MS);
+    const t = slot.idleTimer as unknown as { unref?: () => void };
+    if (typeof t?.unref === 'function') t.unref();
   }
 
   /** Release GPU/RAM memory. Cached weights on disk are NEVER touched. */
   async offload(slotId: SlotId, reason = 'user'): Promise<void> {
+    // Cancel queued/active loads first, then queue the release behind any running operation.
+    this.abortLoad(slotId);
+    return this.enqueueSlot(slotId, () => this.offloadInternal(slotId, reason));
+  }
+
+  private async offloadInternal(slotId: SlotId, reason = 'user'): Promise<void> {
     const slot = this.slots[slotId];
     if (slot.idleTimer) { clearTimeout(slot.idleTimer); slot.idleTimer = null; }
     if (slot.loadWaiter) {
-      const cancel = slot.loadCancel;
-      slot.loadCancel = null;
       this.setSlot(slot, { state: 'unloading', stage: 'Cancelling model load…' });
-      cancel?.();
+      slot.loadCancel?.();
     }
     // Stop any active job and wait for it to settle (bounded).
     if (slot.jobs.size > 0) {
@@ -1113,20 +1370,7 @@ export class QuiktoolsResourceScheduler {
     }
     // 3. Direct Cache Storage sweep for this model's files.
     try {
-      if (typeof caches !== 'undefined') {
-        const slug = modelId.split('/').pop()?.toLowerCase() || modelId.toLowerCase();
-        for (const key of await caches.keys()) {
-          const cache = await caches.open(key);
-          const reqs = await cache.keys();
-          for (const r of reqs) {
-            const u = String(r.url || '').toLowerCase();
-            const matches = runtime === 'webllm'
-              ? (u.includes(slug) && (key.toLowerCase().includes('webllm') || u.includes('/mlc')))
-              : u.includes(slug) && (u.includes('.onnx') || u.includes('/onnx/') || u.includes('model') || u.includes('tokenizer') || u.includes('vocab') || u.includes('config.json'));
-            if (matches) await cache.delete(r);
-          }
-        }
-      }
+      await deleteModelCacheFiles(modelId);
     } catch {
       /* ignore */
     }
@@ -1147,5 +1391,45 @@ export class QuiktoolsResourceScheduler {
     const device = await probeDevice();
     const installed = await listMeta();
     return { ...storage, persisted: device.persisted, installed };
+  }
+
+  /** Detect models whose browser cache was evicted and models with newer manifest versions. */
+  async reconcileCaches(): Promise<CacheReconciliation> {
+    const report = await reconcileModelCaches(MODEL_MANIFESTS);
+    if (report.evicted.length) {
+      for (const ev of report.evicted) {
+        const chatSlot = this.slots.chat;
+        if (!chatSlot.loadedModelId && chatSlot.desiredModelId === ev.modelId) {
+          this.setSlot(chatSlot, { state: 'idle', stage: 'Cached model was cleared by your browser', detail: 'Re-download to continue using AI.' });
+        }
+      }
+    }
+    return report;
+  }
+
+  /** Pick an existing cached + compatible chat model on subsequent visits so it can auto-load without re-downloading. */
+  async pickAutoLoadModel(preferredId?: string): Promise<{ modelId: string; manifest: ModelManifest; compatibility: ModelCompatibility } | null> {
+    const device = await probeDevice();
+    const reconciliation = await this.reconcileCaches();
+    const installedSorted = reconciliation.installed
+      .slice()
+      .sort((a, b) => String(b.lastUsedAt || '').localeCompare(String(a.lastUsedAt || '')));
+    const candidates: string[] = [];
+    if (preferredId) candidates.push(preferredId);
+    for (const meta of installedSorted) {
+      if (!candidates.includes(meta.modelId)) candidates.push(meta.modelId);
+    }
+    for (const m of MODEL_MANIFESTS) {
+      if (m.task === 'chat' && !candidates.includes(m.id)) candidates.push(m.id);
+    }
+    for (const id of candidates) {
+      const manifest = getManifest(id);
+      if (!manifest || manifest.task !== 'chat') continue;
+      const cached = await this.isCached(id);
+      if (!cached) continue;
+      const compatibility = assessModelCompatibility(manifest, device, { cached: true });
+      if (compatibility.allowed) return { modelId: id, manifest, compatibility };
+    }
+    return null;
   }
 }

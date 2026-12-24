@@ -2,7 +2,7 @@
 name: quickdoc
 description: Inspect and update QuickDoc official forms, guided sets, and country/target-country links in PostgreSQL.
 version: 1.0.0
-author: Morigrid Labs, Hermes Agent
+author: QuikTools Team
 license: MIT
 platforms: [linux]
 metadata:
@@ -19,7 +19,7 @@ Use this skill whenever the user asks you (via Telegram or terminal) to:
 - Map forms to guided sets or change the documents included in a set.
 - Add new official government forms or portals to the catalogue.
 
-All changes are written directly to the QuickDoc PostgreSQL database and are served to the live web app at `https://quickdocs.morigrid.com`.
+All changes are written directly to the catalogue PostgreSQL database and are served to the hosted web app via `/api/forms`.
 
 ---
 

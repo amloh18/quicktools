@@ -953,9 +953,26 @@ const EmailSigUI = (function () {
   function mount(route, app) {
     if (!S) S = load();
     if (!app) return;
+    const sameView = Boolean(app.querySelector('.es-page'));
+    const winX = window.scrollX || 0;
+    const winY = window.scrollY || 0;
+    let focusSel = '';
+    const act = document.activeElement;
+    if (sameView && act && app.contains(act)) {
+      if (act.id) focusSel = '#' + CSS.escape(act.id);
+      else if (act.dataset && act.dataset.esField) focusSel = `[data-es-field="${CSS.escape(act.dataset.esField)}"]`;
+      else if (act.dataset && act.dataset.esPerson !== undefined) focusSel = '[data-es-person]';
+    }
     app.innerHTML = view();
     setTab(activeTab);
     refreshOutput();
+    if (sameView) {
+      if (focusSel) {
+        const nextEl = app.querySelector(focusSel);
+        if (nextEl) try { nextEl.focus({ preventScroll: true }); } catch (e) { nextEl.focus(); }
+      }
+      window.scrollTo(winX, winY);
+    }
   }
 
   function boot() {

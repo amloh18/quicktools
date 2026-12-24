@@ -31,9 +31,9 @@ Too many everyday web tools lock basic tasks—making a clean payslip, signing a
 
 **QuikTools** ([thequiktools.com](https://thequiktools.com)) puts an entire office studio inside a single browser tab:
 
-- **No file uploads** — PDFs, scanned IDs, photos, CSVs, and AI prompts run directly on your own CPU/GPU using WebGPU, WebAssembly, Canvas, and IndexedDB / Cache Storage.
-- **Instant guest mode** — Open and build right away with no mandatory sign-up. Optional Node.js + PostgreSQL + WebAuthn passkeys add cross-device encrypted workspace sync when you want it.
-- **No build step required** — Pure HTML/CSS/Vanilla JS SPA that runs on any static server, Docker container, or VPS.
+- **Zero AI setup & no file uploads** — QuikTools is a hosted web application whose AI models run directly inside your browser. Just visit, pick a compatible model (or use the device-recommended default), download once into browser storage, and start working—no Ollama, Python, Docker, local servers, or API keys needed. Non-AI tools work immediately even without downloading a model.
+- **Instant guest mode** — Open and build right away with no mandatory sign-up. Optional WebAuthn passkeys add cross-device workspace sync when you want it.
+- **Browser-executed utilities** — PDFs, scanned IDs, photos, CSVs, documents, presentations, spreadsheets, and AI prompts run directly on your own CPU/GPU using WebGPU, WebAssembly, Canvas, and browser storage.
 
 ---
 
@@ -53,17 +53,17 @@ Type a question, ask to build a document, or launch any subtool straight from th
 
 ---
 
-### 2. Home AI Chat & Conversational Studio (`#/local-ai`)
+### 2. Home AI Chat & Hosted Tool Harness (`#/local-ai`)
 
-Powered by a hybrid **WebLLM (`@mlc-ai/web-llm`) WebGPU** + **Transformers.js ONNX (WASM/WebGPU)** worker (`ai-worker.js`), supporting both fast small models (`Qwen3 0.6B`) and higher-parameter WebGPU models (`Qwen3 1.7B`, `Qwen2.5 3B`, `Qwen3 4B`, `Qwen2.5 7B`).
+Powered by QuikTools' hosted AI harness and universal tool registry coupled with an in-browser **WebLLM (`@mlc-ai/web-llm`) WebGPU** + **Transformers.js / ONNX Runtime Web (WebGPU/WASM fallback)** inference engine running inside Dedicated Web Workers (`llm.worker.ts`, `onnx.worker.ts`), with curated device-checked tiers: **Lite (0.6B–2B)**, **Standard (3B–4B recommended)**, and **Advanced (7B–8B)**.
 
 What you can do right inside the chat:
 
-- **Create one document or email signature at a time** — Say *"I want to create an invoice"*, *"Create an email signature"*, *"Create a joining letter"*, or *"Create a payslip"*.
-- **Guided sidebars without cluttering chat** — Templates/layouts open in the right sidebar and close automatically on selection; branding, line-item forms, stamps, and live scaled previews stay cleanly in the sidebar even if you refresh the preview ten times.
-- **Inline chat interactions** — Draw or apply signatures directly inside the interactive chat signature pad, edit headers/bodies inline, format AI responses cleanly, and one-click apply generated copy onto your open document.
-- **Call any subtool** — Jump directly to PDF Studio, Scan & OCR, Image Studio, Writing Tools, Bulk CSV Generator, File Tools, or Saved Documents by asking in chat.
-- **Auto-troubleshoot & one-time setup** — First-time visitors get inline model setup right inside chat, and stalled WebGPU/download runs automatically recover or fall back cleanly to CPU WASM.
+- **One-time browser download, automatic reuse** — First-time visitors get an inline compatibility-checked model setup inside chat; subsequent visits automatically detect and load your cached model from browser storage.
+- **Create documents, presentations & spreadsheets** — Ask to build structured reports, 16:9 presentation decks, invoices, joining letters, payslips, email signatures, or formula-backed spreadsheets right in chat with live sidebar previews and DOCX / PPTX / PDF / XLSX export.
+- **Operate QuikTools utilities via natural language** — Merge, split, extract, rotate, or compress PDFs; resize, crop, convert to WebP, batch-ZIP, or remove backgrounds on images; analyze/format text; or jump directly to any studio.
+- **Guided sidebars & inline chat tools** — Draw signatures inline, edit content cleanly, inspect and manage models/storage in the **Models & Storage** sidebar (download, switch, update, offload GPU memory, or delete from disk).
+- **Automatic recovery & CPU fallback** — Hardware and storage checks prevent downloading models that exceed device limits, and WebGPU issues gracefully fall back to CPU/WASM.
 
 ---
 
@@ -153,32 +153,24 @@ Everything runs client-side in your browser tab. Optional server sync (`server/i
 
 ---
 
-## Quick Start (Self-Hosting / Development)
-
-### Option 1: Zero-Backend Static Mode
-
-Run directly from any static HTTP server with zero dependencies:
+## Local Development
 
 ```bash
+# Static preview
 python3 -m http.server 8080
-# Open http://localhost:8080
-```
 
-### Option 2: Full Stack with Node.js, PostgreSQL & Passkeys
-
-```bash
-cp .env.example .env      # Configure DATABASE_URL, RP_ID, and RP_ORIGIN
+# Or full app + harness build/test
 npm install
-npm run migrate
+npm run build:harness
+npm test -- --test
+npm run test:harness
 npm run dev               # Runs on http://localhost:8080
 ```
 
-### Documentation & Ops Guides
+### Architecture & Reference Docs
 
-- [VPS Setup Guide](docs/VPS_SETUP.md) — Ubuntu, PostgreSQL, systemd, nginx, TLS, backups, Docker
-- [Document Agent](docs/DOCUMENT_AGENT.md) — Form registry discovery and versioning
-- [Hermes Telegram Integration](docs/HERMES_TELEGRAM_INTEGRATION.md) & [Hermes Skill Spec](docs/HERMES_SKILL.md)
-- [QuickDoc CLI Ops](server/quickdoc_ops.py)
+- [Local AI Architecture Guide](docs/LOCAL_AI_ARCHITECTURE.md) — Hosted harness, browser runtime, model tiers, and storage lifecycle
+- [Harness Implementation Guide](guide.md) — Detailed engineering architecture for the browser AI runtime, tool registry, and document/slide engines
 
 ---
 

@@ -4,22 +4,22 @@
 
 ## 1. Core Principles & Privacy Architecture
 
-- **100% Client-Side File Processing:** PDFs, images, scanned documents, CSVs, payslips, invoices, and Local AI prompts execute inside the browser via Canvas, WebAssembly, WebGPU, IndexedDB, and Cache Storage.
-- **No Watermarks & Zero Mandatory Sign-up:** Guest mode unlocks full creation and exports (PDF, PNG, JPG, WebP, HTML, CSV, ZIP, DOCX) immediately without account walls.
-- **Browser Persistence Keys:**
-  - `quickdoc-workspace-v1`: Organization branding, roster, stamps, signatures, and saved document instances.
-  - `quickdoc-invoicing-v1`: Invoices, purchase bills, customers, payments, tax presets, and bank reconciliations.
-  - `quickdoc-emailsig-v1`: Visual email signature configuration and contact details.
-  - `quiktools-local-ai-prefs-v1`: Preferred Local AI model, output length, tone, style, and WebGPU/CPU setting.
-- **Optional Cloud Sync:** When self-hosted with `server/index.js` and PostgreSQL, users can optionally enable passkey authentication (`@simplewebauthn/server`) and multi-device workspace sync.
+- **Hosted Platform + Browser-Based Local AI:** QuikTools hosts the web application, AI harness, universal tool registry, deterministic document/presentation engines, and curated model catalogue. AI model weights download once into the user's browser cache and execute client-side inside Dedicated Web Workers (WebGPU + CPU/WASM fallback)—zero Ollama, Python, Docker, or local server setup required. Non-AI tools work immediately with no model download.
+- **100% Client-Side File Processing:** PDFs, images, scanned documents, CSVs, spreadsheets, documents, presentations, payslips, invoices, and Local AI prompts execute inside the browser via Canvas, WebAssembly, WebGPU, IndexedDB, and Cache Storage.
+- **No Watermarks & Zero Mandatory Sign-up:** Guest mode unlocks full creation and exports (PDF, PNG, JPG, WebP, HTML, CSV, XLSX, ZIP, DOCX, PPTX) immediately without account walls.
+- **Browser Persistence & Auth Boundaries:** Guest chats/settings remain ephemeral (`sessionStorage`); downloaded AI weights stay cached on-device (`Cache API` + device-scoped `quiktools_device_meta` IndexedDB) for instant reuse across visits.
+- **Optional Cloud Sync:** Users can optionally sign in with passkeys (`@simplewebauthn/server`) for multi-device workspace sync.
 
 ---
 
-## 2. Quik Local AI Chat (`https://thequiktools.com/local-ai`)
+## 2. Quik Local AI Chat & Universal Tool Harness (`https://thequiktools.com/local-ai`)
 
-- **Hybrid On-Device Engine (`ai-worker.js`):** Runs WebLLM (`@mlc-ai/web-llm`) with WebGPU acceleration for higher-parameter models (`Qwen3 1.7B`, `Qwen2.5 3B`, `Qwen3 4B`, `Qwen2.5 7B`) alongside Transformers.js ONNX (WASM/WebGPU) models (`Qwen3 0.6B`), with device RAM/storage safety checks and automatic CPU fallback.
-- **Conversational Document Creation:** Users can ask Quik to create an invoice, purchase bill, payslip, joining letter, NDA, email signature, or PDF directly inside chat (one active document session at a time), edit letter body copy inline, draw signatures in chat, switch templates/branding/stamps in the sidebar, and export directly.
-- **Modes:** General Q&A (`ask`), Summarize (`summarize`), Draft letter/email (`draft`), Clean OCR text (`clean`), Extract JSON/CSV fields (`extract`), and Document superpowers.
+- **Browser Inference Runtimes (`AIModelRuntime`):** Runs WebLLM (`@mlc-ai/web-llm`) with WebGPU acceleration alongside Transformers.js / ONNX Runtime Web (WebGPU with automatic CPU/WASM fallback) inside Dedicated Web Workers (`llm.worker.ts`, `onnx.worker.ts`, `vision.worker.ts`, `voice.worker.ts`).
+- **Curated Device-Checked Model Tiers:**
+  - **Lite (0.6B–2B):** Fast tool selection, simple requests, short summaries, text formatting, and CPU/WASM fallback.
+  - **Standard (3B–4B recommended):** Document drafting, presentation outlines, structured extraction, spreadsheet assistance, and multi-step workflows.
+  - **Advanced (7B–8B optional):** High-memory WebGPU devices for long-form writing and complex planning.
+- **Universal Tool Registry & Progressive Discovery:** Connects local AI to browser-executable tools across PDF (`merge`, `split`, `extract_pages`, `rotate`, `compress`, `scan_and_extract`), Image Studio (`crop`, `resize`, `convert` to WebP/JPG/PNG, `thumbnail`, `compress`, `strip_metadata`, `stitch`, `remove_bg`, `upscale`, `batch` ZIP), Documents & Presentations (deterministic pagination, 10 slide archetypes, DOCX/PPTX/PDF export), Spreadsheets (formula-first XLSX/CSV), Text utilities (`clean`, `extract_keywords`, `summarize_stats`), and ZIP packaging.
 
 ---
 

@@ -554,10 +554,28 @@
       if (QD._done) return;
       QD._done = true;
 
-      const at = GROUPS.findIndex((g) => g.id === 'tools');
-      GROUPS.splice(at < 0 ? GROUPS.length : at, 0, ...CATALOGUE_GROUPS);
+      const isFlowLayout = (id) => DOC_TYPES[id] && (DOC_TYPES[id].layout === 'letter' || DOC_TYPES[id].layout === 'memo');
 
-      registered.forEach((id) => { if (!TYPE_ORDER.includes(id)) TYPE_ORDER.push(id); });
+      // Exclude flow-based templates (letter/memo) from the Docs Generator template catalogue;
+      // AI chat composes those dynamically using the modular flow composition engine.
+      for (let i = TYPE_ORDER.length - 1; i >= 0; i--) {
+        if (isFlowLayout(TYPE_ORDER[i])) TYPE_ORDER.splice(i, 1);
+      }
+      registered.forEach((id) => {
+        if (!isFlowLayout(id) && !TYPE_ORDER.includes(id)) TYPE_ORDER.push(id);
+      });
+
+      const activeGroups = CATALOGUE_GROUPS.filter((g) => TYPE_ORDER.some((id) => DOC_TYPES[id] && DOC_TYPES[id].group === g.id));
+      const at = GROUPS.findIndex((g) => g.id === 'tools');
+      GROUPS.splice(at < 0 ? GROUPS.length : at, 0, ...activeGroups);
+
+      // Remove empty non-tool template groups (e.g. 'letters') cleanly
+      for (let i = GROUPS.length - 1; i >= 0; i--) {
+        const g = GROUPS[i];
+        if (g.id !== 'tools' && !TYPE_ORDER.some((id) => DOC_TYPES[id] && DOC_TYPES[id].group === g.id)) {
+          GROUPS.splice(i, 1);
+        }
+      }
 
       /* keep reference prefixes stable and distinct */
       const used = new Set();
@@ -572,7 +590,7 @@
         def.prefix = candidate;
       });
 
-      window.TICKER_TYPES = TICKER.filter((t) => DOC_TYPES[t]);
+      window.TICKER_TYPES = TICKER.filter((t) => TYPE_ORDER.includes(t));
 
       TYPE_ORDER.forEach((id) => {
         const t = DOC_TYPES[id];

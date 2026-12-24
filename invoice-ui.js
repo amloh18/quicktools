@@ -113,9 +113,21 @@ const InvoiceUI = (function () {
     });
   }
 
+  let lastInvMountKey = '';
+
   function mount(route, app) {
     currentRoute = route;
     syncRegionFromCountry();
+    const mountKey = `${route.view}:${route.id || ''}`;
+    const sameView = Boolean(app.firstElementChild) && mountKey === lastInvMountKey;
+    const winX = window.scrollX || 0;
+    const winY = window.scrollY || 0;
+    let focusId = '';
+    let ss = null; let se = null;
+    if (sameView && document.activeElement && app.contains(document.activeElement)) {
+      focusId = document.activeElement.id || '';
+      try { if (typeof document.activeElement.selectionStart === 'number') { ss = document.activeElement.selectionStart; se = document.activeElement.selectionEnd; } } catch (e) { /* ignore */ }
+    }
     const s = store();
     let html = '';
     if (route.view === 'invoices') html = viewList(s, 'invoice');
@@ -129,13 +141,25 @@ const InvoiceUI = (function () {
     else if (route.view === 'sample') html = viewSample(s);
 
     app.innerHTML = html;
+    lastInvMountKey = mountKey;
     document.body.dataset.view = route.view;
     $$('#mainNav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === navKey(route.view)));
     if (route.view === 'invoice') refreshPreview();
     if (route.view === 'statement') refreshStatement();
     if (route.view === 'sample') refreshSamplePreview();
     requestAnimationFrame(fitInvSheets);
-    window.scrollTo(0, 0);
+    if (sameView) {
+      if (focusId) {
+        const el = document.getElementById(focusId);
+        if (el) {
+          try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+          if (ss != null && typeof el.setSelectionRange === 'function') try { el.setSelectionRange(ss, se); } catch (e) { /* ignore */ }
+        }
+      }
+      window.scrollTo(winX, winY);
+    } else {
+      window.scrollTo(0, 0);
+    }
   }
 
   /* ============================================================

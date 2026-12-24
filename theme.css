@@ -496,6 +496,8 @@ input[type="file"]{font-size:11px}
 .searchbar input{flex:1;min-width:240px;padding:12px 15px;font-size:13px;border-radius:12px;box-shadow:var(--ax-shadow-sm)}
 .search-hint{font-size:11px;color:var(--ax-muted)}
 .group{margin-bottom:28px}
+#serviceGroups .group{content-visibility:auto;contain-intrinsic-size:auto 260px}
+#serviceGroups .svc-card{content-visibility:auto;contain-intrinsic-size:auto 140px}
 .group-head{display:flex;align-items:baseline;gap:14px;margin-bottom:11px;flex-wrap:wrap}
 .group-head h2{font-size:15px;font-weight:640;letter-spacing:-.01em}
 .group-head p{font-size:11.5px;color:var(--ax-muted)}
@@ -1599,8 +1601,10 @@ body.rail-collapsed{--rail-w:70px}
 body.docs-sidebar-open{--docs-sb-w:328px}
 body.doc-studio-sidebar.docs-sidebar-open{--docs-sb-w:clamp(360px,38vw,450px)}
 body.ai-sidebar-open.docs-sidebar-open{--docs-sb-w:clamp(380px,38vw,470px)}
+body.models-sidebar-open.docs-sidebar-open{--docs-sb-w:clamp(440px,42vw,560px)}
 body[data-view="home"]{--docs-sb-w:0px}
 body[data-view="home"].docs-sidebar-open{--docs-sb-w:328px}
+body[data-view="home"].models-sidebar-open.docs-sidebar-open{--docs-sb-w:clamp(440px,42vw,560px)}
 body.share-mode{--docs-sb-w:0px}
 body.share-mode .docs-sidebar{display:none}
 .shell-main{min-width:0;display:flex;flex-direction:column;min-height:100vh}
@@ -6604,9 +6608,7 @@ body[data-view="home"] .shell-main > #app {
     gap: 16px;
   }
   .qd-land-pill-dock {
-    padding: 6px 10px;
-    border-radius: 16px;
-    gap: 8px;
+    display: none;
   }
 }
 
@@ -6820,4 +6822,126 @@ body[data-view="pdftools"] .pd-editor-rail {
     clip-path: none !important;
     opacity: 1 !important;
   }
+}
+
+/* ============================================================
+   Floating ad offset when right sidebar is open + chat safety
+   ============================================================ */
+@media (min-width: 961px) {
+  body.docs-sidebar-open .ad-float {
+    right: calc(var(--docs-sb-w, 328px) + 20px);
+  }
+}
+@media (min-width: 720px) and (min-height: 680px) {
+  body[data-view="local-ai"] .ad-float {
+    top: 112px;
+    bottom: auto;
+  }
+}
+
+/* ============================================================
+   Save Document modal direct Signature & Stamp placement bar
+   ============================================================ */
+.ex-place-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  background: var(--ax-surface-2);
+  border: 1px solid var(--ax-line);
+  border-radius: 10px;
+}
+.ex-place-bar select {
+  max-width: 150px;
+  height: 28px;
+  font-size: 11.5px;
+  padding: 2px 6px;
+}
+.ex-place-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ax-muted);
+}
+body.ex-signing #exPreview .page,
+body.ex-stamping #exPreview .page {
+  cursor: crosshair;
+}
+#exPreview .stamp-mark[data-placement] {
+  pointer-events: auto;
+  cursor: grab;
+}
+#exPreview .stamp-mark.is-picked {
+  outline: 2px solid var(--ax-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+  background: rgba(var(--ax-accent-rgb), 0.06);
+}
+#exPreview .sig-field {
+  pointer-events: auto;
+}
+
+/* ============================================================
+   Browser AI storage onboarding & bottom-corner details popover
+   ============================================================ */
+.qt-onboard-modal {
+  max-width: 470px;
+}
+.qt-onboard-chrome-guide {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ax-line);
+  background: var(--ax-surface-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ax-ink-2);
+}
+.qt-onboard-chrome-guide p {
+  margin: 0 0 6px;
+}
+.qt-onboard-chrome-guide p:last-child {
+  margin-bottom: 0;
+}
+.qt-float-status-card {
+  position: fixed;
+  right: 20px;
+  bottom: 72px;
+  z-index: 9998;
+  width: min(310px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ax-surface);
+  border: 1px solid var(--ax-line);
+  box-shadow: var(--ax-shadow-lg);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ax-ink-2);
+}
+.qt-float-status-card h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ax-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.qt-float-status-rows {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.qt-float-status-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qt-float-status-row span {
+  color: var(--ax-muted);
+}
+.qt-float-status-row b {
+  color: var(--ax-ink);
+  font-weight: 600;
+  text-align: right;
 }

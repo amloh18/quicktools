@@ -5,7 +5,7 @@
     const text = String(message || "");
     if (/device.*lost|gpu.*lost|gpudevicelost/i.test(text)) return "device_lost";
     if (/out of memory|oom|allocat|buffer.*size|memory/i.test(text)) return "oom";
-    if (/quota|storage/i.test(text)) return "quota";
+    if (/quotaexceeded|quota|insufficient storage|storage/i.test(text)) return "quota";
     if (/cancelled|canceled|aborted|stopped/i.test(text)) return "stopped";
     if (/network|fetch|download|load.*failed|failed to fetch|import/i.test(text)) return "network";
     return "runtime";

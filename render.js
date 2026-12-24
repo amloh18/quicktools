@@ -2458,11 +2458,20 @@ function templateFor(doc) {
    Document assembly
    ============================================================ */
 function renderDocument(ws, rawDoc) {
-  // Custom documents made by the Universal Document Engine use the shared blueprint renderer.
-  if (rawDoc && rawDoc.type === 'custom' && rawDoc.blueprint && window.QuikHarness && window.QuikHarness.documents) {
-    try {
-      return window.QuikHarness.documents.renderCustomDocHtml(rawDoc.blueprint, { brand: ws.brand, missingChips: true });
-    } catch (err) { /* fall through to the standard renderer */ }
+  // Modular / blueprint documents dispatch explicitly by documentFamily first, preserving legacy fallback paths.
+  if (rawDoc && rawDoc.type === 'custom' && rawDoc.blueprint && window.QuikHarness) {
+    const bp = rawDoc.blueprint;
+    if ((bp.documentFamily || bp.design) && window.QuikHarness.composition && typeof window.QuikHarness.composition.render === 'function') {
+      try {
+        const res = window.QuikHarness.composition.render(bp, { brand: ws.brand, missingChips: true });
+        if (res && res.html) return res.html;
+      } catch (err) { /* fall through to renderCustomDocHtml / standard renderer */ }
+    }
+    if (window.QuikHarness.documents) {
+      try {
+        return window.QuikHarness.documents.renderCustomDocHtml(bp, { brand: ws.brand, missingChips: true });
+      } catch (err) { /* fall through to the standard renderer */ }
+    }
   }
   const emp = (rawDoc.employeeData && Object.keys(rawDoc.employeeData).length)
     ? rawDoc.employeeData

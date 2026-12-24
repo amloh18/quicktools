@@ -4,10 +4,13 @@
    Phase 2: deterministic agent harness (fast path, Zod tool registry, universal adapter,
    permission gate, composite workflows wired to People / Branding / Invoicing / Docs / PDF). */
 import { QuiktoolsResourceScheduler, type SchedulerWorkerUrls } from './models/scheduler';
+import { createSchedulerRuntime, type AIModelRuntime } from './models/runtime';
 import { createLegacyChatWorker, type LegacyModelDef, type LegacyWorkerLike } from './models/legacy-bridge';
-import { MODEL_MANIFESTS, getManifest, requireManifest, chatManifests, manifestsForTask } from './models/manifest';
-import { probeDevice, refreshStorage, ensurePersisted, checkQuotaFor } from './models/device';
-import { listMeta, getMeta, cacheSize } from './models/cache-meta';
+import { MODEL_MANIFESTS, MODEL_CATEGORY_INFO, getManifest, requireManifest, chatManifests, manifestsForTask, manifestsByCategory } from './models/manifest';
+import { probeDevice, refreshStorage, ensurePersisted, checkQuotaFor, computeTier, type DeviceCapabilities } from './models/device';
+import { checkBrowserSupport, checkOriginContext, assessModelCompatibility, assessCatalogue, recommendDefaultModel, type ModelCompatibility } from './models/compatibility';
+import { listMeta, getMeta, cacheSize, scanModelCaches, verifyModelCache, reconcileModelCaches } from './models/cache-meta';
+import * as storageHealth from './models/storage-health';
 import { createUserDataStore, readAuthState, EphemeralMemoryStore, PersistentUserStore, makeConversationId } from './storage/user-data-store';
 import type { UserDataStore } from './storage/user-data-store';
 import { PrefsStore } from './storage/prefs';
@@ -16,11 +19,22 @@ import { estimateTokens, truncateToTokens, contextBudget } from './context/token
 import { Bm25Index, rankChunks, tokenize } from './context/bm25';
 import { ToolRegistry } from './tools/registry';
 import { CORE_TOOLS } from './tools/core-tools';
+import { PDF_EXTRA_TOOLS } from './tools/pdf-tools';
+import { FILE_TOOLS } from './tools/file-tools';
+import { TEXT_TOOLS } from './tools/text-tools';
 import { IMAGE_TOOLS } from './tools/image-workflows';
 import { WEB_TOOLS } from './tools/web-tools';
 import { IMAGEGEN_TOOLS } from './tools/imggen-tools';
 import { SHEET_TOOLS } from './tools/spreadsheet-tools';
+import { DOCGEN_TOOLS, buildDocgenExportArtifact, docgenModeForText, docgenProgressSummary } from './tools/docgen-tools';
+import { INTENT_TOOLS } from './tools/intent-tools';
+import { docgenSession } from './docgen/core/session';
+import { renderDocgenSidebarHtml, docgenPillText } from './ui/docgen-sidebar';
+import { runDeterministicPipeline, buildDocumentPlanFromPrompt, buildDeckPlanFromPrompt } from './docgen/ai/orchestrator';
+import { runBenchmark, BENCHMARK_PROMPTS } from './docgen/evaluation/benchmark';
 import * as documentsApi from './artifacts/document-engine';
+import * as intentApi from './artifacts/intent-engine';
+import * as compositionApi from './composition/index';
 import * as mascotApi from './ui/mascot';
 import { sheetSession, loadSavedSheets, activeSheetTable } from './artifacts/sheet-session';
 import { renderSheetSidebarHtml, sheetPillText } from './ui/sheet-sidebar';
@@ -31,7 +45,7 @@ import * as formulaApi from './artifacts/formula';
 import { buildSheetExport, importSpreadsheetFile, parseCsvText, blueprintFromFile, evaluateSheetWithHyperFormula } from './artifacts/spreadsheet-io';
 import { loadPapa, loadHyperFormula, loadExcelJS, loadedSpreadsheetLibs, SPREADSHEET_VENDOR_URLS } from './artifacts/lib-loader';
 import { mountPrivacyPill } from './ui/privacy-pill';
-import { mountRuntimePill, mountGuestBadge, openStorageModal } from './ui/storage-modal';
+import { mountRuntimePill, mountGuestBadge, openStorageSidebar, mountStorageSidebar, unmountStorageSidebar } from './ui/storage-modal';
 import { ingestFile, terminateOcrWorker } from './context/attachments';
 import { createAgent } from './agent/loop';
 import type { HarnessRuntime } from './tools/runtime';
@@ -197,7 +211,19 @@ const runtime: HarnessRuntime = {
   getCurrentModule: () => (location.hash || '#/').replace(/^#\/?/, '').split('/')[0] || 'home',
 };
 
-const registry = new ToolRegistry([...CORE_TOOLS, ...IMAGE_TOOLS, ...WEB_TOOLS, ...IMAGEGEN_TOOLS, ...SHEET_TOOLS]);
+const registry = new ToolRegistry([
+  ...CORE_TOOLS,
+  ...PDF_EXTRA_TOOLS,
+  ...FILE_TOOLS,
+  ...TEXT_TOOLS,
+  ...IMAGE_TOOLS,
+  ...WEB_TOOLS,
+  ...IMAGEGEN_TOOLS,
+  ...SHEET_TOOLS,
+  ...DOCGEN_TOOLS,
+  ...INTENT_TOOLS,
+]);
+const modelRuntime: AIModelRuntime = createSchedulerRuntime(scheduler, 'chat');
 
 const attachmentsApi = {
   async ingest(file: File, opts?: { signal?: AbortSignal; onProgress?: (p: { stage: string; percent?: number }) => void }): Promise<AttachmentRecord> {
@@ -230,7 +256,33 @@ const attachmentsApi = {
     return runtime.findAttachment(id);
   },
 };
-const agent = createAgent({ scheduler, runtime, registry });
+const agent = createAgent({ scheduler, runtime, registry, modelRuntime });
+
+let latestCaps: DeviceCapabilities | null = null;
+void probeDevice().then((c) => { latestCaps = c; }).catch(() => {});
+
+function syncDeviceFallback(): DeviceCapabilities {
+  if (latestCaps) return latestCaps;
+  const nav = typeof navigator !== 'undefined' ? (navigator as unknown as { hardwareConcurrency?: number; deviceMemory?: number; gpu?: unknown }) : {};
+  const cores = Math.max(1, Number(nav.hardwareConcurrency) || 4);
+  const ramGB = typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 ? nav.deviceMemory : null;
+  const hasWebGpu = Boolean(nav.gpu);
+  const tier = computeTier({ hasWebGpu, hasF16: hasWebGpu, maxBufferMB: 0, cores, ramGB });
+  return {
+    hasWebGpu,
+    hasF16: hasWebGpu,
+    maxBufferMB: 0,
+    cores,
+    ramGB,
+    tier,
+    vramBudgetMB: tier === 'high' ? 6144 : tier === 'mid' ? 3072 : 1536,
+    storageQuota: 0,
+    storageUsage: 0,
+    storageFree: 0,
+    persisted: false,
+    checkedAt: new Date().toISOString(),
+  };
+}
 
 /* ------------------------------ auth watcher ------------------------------ */
 
@@ -251,15 +303,33 @@ function startAuthWatcher(): void {
 export interface QuikHarnessApi {
   version: string;
   scheduler: QuiktoolsResourceScheduler;
+  modelRuntime: AIModelRuntime;
   models: {
     manifests: () => ModelManifest[];
     chat: () => ModelManifest[];
+    categories: typeof MODEL_CATEGORY_INFO;
+    byCategory: typeof manifestsByCategory;
     forTask: typeof manifestsForTask;
     get: typeof getManifest;
     require: typeof requireManifest;
   };
   device: { probe: typeof probeDevice; refreshStorage: typeof refreshStorage; ensurePersisted: typeof ensurePersisted; checkQuotaFor: typeof checkQuotaFor };
-  cache: { listMeta: typeof listMeta; getMeta: typeof getMeta; size: typeof cacheSize };
+  compatibility: {
+    checkBrowser: () => ReturnType<typeof checkBrowserSupport>;
+    checkOrigin: typeof checkOriginContext;
+    assessModel: (modelId: string, opts?: { cached?: boolean; preferDevice?: 'webgpu' | 'wasm' | '' }) => Promise<ModelCompatibility | null>;
+    assessModelSync: (modelId: string, opts?: { cached?: boolean; preferDevice?: 'webgpu' | 'wasm' | '' }) => ModelCompatibility | null;
+    assessAll: () => Promise<ModelCompatibility[]>;
+    recommendDefault: () => Promise<ModelManifest | null>;
+  };
+  cache: {
+    listMeta: typeof listMeta;
+    getMeta: typeof getMeta;
+    size: typeof cacheSize;
+    scan: typeof scanModelCaches;
+    verify: (modelId: string) => ReturnType<typeof verifyModelCache>;
+    reconcile: () => ReturnType<typeof reconcileModelCaches>;
+  };
   getUserStore: () => UserDataStore;
   getAuth: () => AuthState;
   isLoggedIn: () => boolean;
@@ -293,6 +363,7 @@ export interface QuikHarnessApi {
   agent: typeof agent;
   privacy: PrivacyController;
   documents: typeof documentsApi;
+  docgen: Record<string, unknown>;
   mascot: typeof mascotApi;
   webLookup: typeof webLookupApi;
   spreadsheets: Record<string, unknown>;
@@ -307,6 +378,9 @@ export interface QuikHarnessApi {
     downloadArtifactById: typeof downloadArtifactById;
     mountPrivacyPill: typeof mountPrivacyPill;
     openStorageModal: () => void;
+    openStorageSidebar: () => void;
+    mountStorageSidebar: (host: HTMLElement) => void;
+    unmountStorageSidebar: () => void;
     mountRuntimePill: () => void;
     mountGuestBadge: () => void;
   };
@@ -315,15 +389,72 @@ export interface QuikHarnessApi {
 const api: QuikHarnessApi & Record<string, unknown> = {
   version: '1.0.0',
   scheduler,
+  modelRuntime,
+  diagnostics: {
+    slots: () => scheduler.getDiagnostics(),
+    slot: (slotId: 'chat' | 'vision' | 'imggen' | 'voice' = 'chat') => scheduler.getSlotDiagnostics(slotId),
+    origin: checkOriginContext,
+  },
+  storageHealth,
   models: {
     manifests: () => MODEL_MANIFESTS.slice(),
     chat: chatManifests,
+    categories: MODEL_CATEGORY_INFO,
+    byCategory: manifestsByCategory,
     forTask: manifestsForTask,
     get: getManifest,
     require: requireManifest,
   },
-  device: { probe: probeDevice, refreshStorage, ensurePersisted, checkQuotaFor },
-  cache: { listMeta, getMeta, size: cacheSize },
+  device: {
+    probe: async (force?: boolean) => {
+      const c = await probeDevice(force);
+      latestCaps = c;
+      return c;
+    },
+    refreshStorage,
+    ensurePersisted,
+    checkQuotaFor,
+  },
+  compatibility: {
+    checkBrowser: () => checkBrowserSupport(latestCaps || undefined),
+    checkOrigin: checkOriginContext,
+    assessModel: async (modelId, opts = {}) => {
+      const m = getManifest(modelId);
+      if (!m) return null;
+      const caps = await probeDevice();
+      latestCaps = caps;
+      const cached = opts.cached ?? await scheduler.isCached(modelId);
+      return assessModelCompatibility(m, caps, { cached, preferDevice: opts.preferDevice });
+    },
+    assessModelSync: (modelId, opts = {}) => {
+      const m = getManifest(modelId);
+      if (!m) return null;
+      return assessModelCompatibility(m, syncDeviceFallback(), opts);
+    },
+    assessAll: async () => {
+      const caps = await probeDevice();
+      latestCaps = caps;
+      const inv = await scanModelCaches(MODEL_MANIFESTS);
+      const cachedIds = new Set(Object.keys(inv.byModel).filter((k) => (inv.byModel[k]?.bytes || 0) > 0));
+      return Array.from(assessCatalogue(MODEL_MANIFESTS, caps, cachedIds).values());
+    },
+    recommendDefault: async () => {
+      const caps = await probeDevice();
+      latestCaps = caps;
+      return recommendDefaultModel(MODEL_MANIFESTS, caps);
+    },
+  },
+  cache: {
+    listMeta,
+    getMeta,
+    size: cacheSize,
+    scan: scanModelCaches,
+    verify: (modelId) => {
+      const m = getManifest(modelId);
+      return verifyModelCache(modelId, m?.integrity);
+    },
+    reconcile: () => reconcileModelCaches(MODEL_MANIFESTS),
+  },
   getUserStore: () => userStore,
   getAuth: () => currentAuth,
   isLoggedIn: () => currentAuth.isLoggedIn,
@@ -360,6 +491,35 @@ const api: QuikHarnessApi & Record<string, unknown> = {
   agent,
   privacy,
   documents: documentsApi,
+  intent: intentApi,
+  composition: {
+    ...compositionApi,
+    render: (bp: documentsApi.DocumentBlueprint, ctx: compositionApi.DispatchContext = {}) =>
+      compositionApi.renderComposedDocument(bp, ctx),
+  },
+  docgen: {
+    session: docgenSession,
+    renderSidebar: renderDocgenSidebarHtml,
+    pillText: docgenPillText,
+    tools: DOCGEN_TOOLS,
+    modeForText: docgenModeForText,
+    progress: () => docgenProgressSummary(docgenSession.getSnapshot()),
+    generate: (prompt: string, opts: { kind?: 'document' | 'deck'; themeId?: string; density?: 'compact' | 'comfortable' | 'spacious'; tocEnabled?: boolean } = {}) => {
+      const result = runDeterministicPipeline(prompt, opts);
+      if (result.kind === 'document' && result.document) docgenSession.openDocument(result.document);
+      else if (result.kind === 'deck' && result.deck) docgenSession.openDeck(result.deck);
+      return { kind: result.kind, opened: docgenSession.hasActive(), unresolvedOverflow: result.unresolvedOverflow, rescues: result.rescues, diagnostics: result.diagnostics, pill: docgenPillText(docgenSession.getSnapshot()) };
+    },
+    buildDocumentPlan: buildDocumentPlanFromPrompt,
+    buildDeckPlan: buildDeckPlanFromPrompt,
+    planDocument: (title: string, themeId?: string) => docgenSession.newDocument(title, themeId ? { themeId } : {}),
+    planDeck: (title: string, themeId?: string) => docgenSession.newDeck(title, themeId ? { themeId } : {}),
+    loadSaved: () => docgenSession.loadSaved(),
+    exportActive: (format: 'html' | 'pdf' | 'docx' | 'pptx') => buildDocgenExportArtifact(format),
+    close: () => docgenSession.close(),
+    benchmark: (modelId?: string) => runBenchmark({ modelId }),
+    benchmarkPrompts: () => BENCHMARK_PROMPTS.slice(),
+  },
   mascot: mascotApi,
   webLookup: webLookupApi,
   spreadsheets: {
@@ -393,15 +553,21 @@ const api: QuikHarnessApi & Record<string, unknown> = {
     renderMessageExtras,
     downloadArtifactById,
     mountPrivacyPill,
-    openStorageModal: () => openStorageModal({
-      scheduler,
-      manifests: MODEL_MANIFESTS.slice(),
-      refreshStorage,
-      listMeta,
-    }),
-    mountRuntimePill: () => mountRuntimePill(scheduler, () => api.ui.openStorageModal()),
+    openStorageModal: () => openStorageSidebar(storageDeps),
+    openStorageSidebar: () => openStorageSidebar(storageDeps),
+    mountStorageSidebar: (host: HTMLElement) => mountStorageSidebar(host, storageDeps),
+    unmountStorageSidebar: () => unmountStorageSidebar(),
+    mountRuntimePill: () => mountRuntimePill(scheduler, () => api.ui.openStorageSidebar()),
     mountGuestBadge: () => mountGuestBadge(() => currentAuth.isLoggedIn, (fn) => { authListeners.add(() => fn()); }),
   },
+};
+
+const storageDeps = {
+  scheduler,
+  manifests: MODEL_MANIFESTS.slice(),
+  refreshStorage,
+  listMeta,
+  scanCaches: () => scanModelCaches(MODEL_MANIFESTS.slice()),
 };
 
 const w = window as unknown as { QuikHarness?: typeof api };
@@ -436,7 +602,7 @@ function boot(): void {
   startAuthWatcher();
   installArtifactHandlers();
   mountPrivacyPill(privacy);
-  mountRuntimePill(scheduler, () => api.ui.openStorageModal());
+  mountRuntimePill(scheduler, () => api.ui.openStorageSidebar());
   mountGuestBadge(() => currentAuth.isLoggedIn, (fn) => { authListeners.add(() => fn()); });
   document.documentElement.dataset.quikHarness = 'ready';
 }

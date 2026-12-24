@@ -6,6 +6,7 @@
 import type {
   ArtifactCard,
   ChatMessage,
+  LoadingState,
   PermissionLevel,
   PrivacyMode,
   RuntimeKind,
@@ -14,6 +15,7 @@ import type {
   WebCitation,
 } from '../types';
 import type { QuiktoolsResourceScheduler } from '../models/scheduler';
+import { createSchedulerRuntime, type AIModelRuntime } from '../models/runtime';
 import type { HarnessRuntime } from '../tools/runtime';
 import type { ToolDef, ToolResult } from '../tools/types';
 import type { ToolRegistry } from '../tools/registry';
@@ -33,7 +35,8 @@ export interface AgentCallbacks {
   onDelta?: (text: string) => void;
   onReset?: () => void;
   onActivity?: (steps: ToolActivityStep[], artifacts: ArtifactCard[]) => void;
-  onStatus?: (state: 'loading' | 'running' | 'ready' | 'error', stage: string) => void;
+  onStatus?: (state: 'loading' | 'running' | 'ready' | 'error', stage: string, loadState?: LoadingState) => void;
+  onProgress?: (p: { percent: number; loadedMB: number; totalMB: number; file?: string; isCachedRead?: boolean; networkBytes?: number; cacheBytes?: number; loadState?: LoadingState }) => void;
   onConfirm?: (req: { title: string; message: string; confirmLabel?: string }) => Promise<boolean>;
   /** Live web lookup activity line (null clears the line when fetching ends). */
   onWebStep?: (line: string | null) => void;
@@ -79,6 +82,7 @@ export interface AgentDeps {
   scheduler: QuiktoolsResourceScheduler;
   runtime: HarnessRuntime;
   registry: ToolRegistry;
+  modelRuntime?: AIModelRuntime;
 }
 
 const MAX_LLM_TURNS = 4;
@@ -95,11 +99,32 @@ function toolDisplayName(tool: ToolDef): string {
     'docs.bulk_generate': 'Bulk generated Documents',
     'pdf.scan_and_extract': 'Scanned PDF',
     'pdf.merge': 'Merged PDFs',
+    'pdf.split': 'Split PDF',
+    'pdf.extract_pages': 'Extracted PDF pages',
+    'pdf.rotate': 'Rotated PDF',
+    'pdf.compress': 'Compressed PDF',
     'image_studio.process': 'Processed image',
+    'image_studio.batch': 'Batch processed images',
+    'file.create_zip': 'Created ZIP archive',
+    'text.transform': 'Processed text',
     'image_gen.create': 'Generated image',
     'web.search': 'Searched the web',
     'web.read_url': 'Read web page',
     'tools.discover': 'Found tools',
+    set_theme: 'Set theme',
+    get_outline_summary: 'Read outline',
+    inspect_layout: 'Inspected layout',
+    request_media_slot: 'Reserved image slot',
+    doc_create_outline: 'Created document outline',
+    doc_append_blocks: 'Added document blocks',
+    doc_add_table: 'Added table',
+    doc_add_visual: 'Added visual',
+    doc_patch_block: 'Patched block',
+    slide_create_outline: 'Created slide outline',
+    slide_create: 'Added slide',
+    slide_patch_zone: 'Patched slide zone',
+    slide_split: 'Split slide',
+    slide_add_visual: 'Added slide visual',
   };
   return map[tool.name] || tool.name;
 }
@@ -144,6 +169,7 @@ function trimWorking(messages: ChatMessage[], budgetTokens: number): ChatMessage
 
 export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => Promise<AgentRunResult> } {
   const { scheduler, runtime, registry } = deps;
+  const modelRuntime: AIModelRuntime = deps.modelRuntime || createSchedulerRuntime(scheduler, 'chat');
 
   async function askConfirm(req: { title: string; message: string; confirmLabel?: string }): Promise<boolean> {
     try {
@@ -236,6 +262,7 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
       onReset: input.callbacks?.onReset,
       onActivity: input.callbacks?.onActivity,
       onStatus: input.callbacks?.onStatus,
+      onProgress: input.callbacks?.onProgress,
       onConfirm: input.callbacks?.onConfirm,
       onWebStep: input.callbacks?.onWebStep,
     });
@@ -278,7 +305,7 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
         const tool = registry.get(fp.tool);
         const hidden = tool && tool.permission === 'external_network' && privacyMode === 'air-gapped';
         if (tool && !hidden) {
-          const validation = validateToolArgs(tool.zod, fp.args || {});
+          const validation = validateToolArgs(tool.zod, fp.args || {}, tool.normalizeArgs);
           if (validation.ok) {
             const step: ToolActivityStep = { label: fp.reply || toolDisplayName(tool), status: 'running' };
             steps.push(step);
@@ -361,7 +388,14 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
     const nativeAllowed = effectiveRuntime === 'webllm' && input.preferDevice !== 'wasm' && device.hasWebGpu && Boolean(manifest && manifest.supportsToolCalling);
     const route = routeDomains(text, attachments.map((a) => a.manifest), privacyMode);
     const available = registry.availableNames(privacyMode);
-    const names = toolsForDomains(route.domains, privacyMode, available);
+    const docMode: 'document' | 'deck' | null = route.domains.includes('slides') ? 'deck' : route.domains.includes('docgen') ? 'document' : null;
+    const names = toolsForDomains(route.domains, privacyMode, available).filter((name) => {
+      const t = registry.get(name);
+      if (!t || !t.docgenMode || t.docgenMode === 'shared') return true;
+      if (docMode === 'document') return t.docgenMode === 'document';
+      if (docMode === 'deck') return t.docgenMode === 'deck';
+      return false;
+    });
     if (available.has('tools.discover')) names.push('tools.discover');
     const specs = registry.specsFor(names, privacyMode);
     const contextTokens = input.contextTokens || (manifest && manifest.defaultContextTokens) || 4096;
@@ -395,7 +429,7 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
     let accumulated = '';
     let selfCorrections = 0;
 
-    callbacks.onStatus?.('running', stateStage(scheduler.getSlotState('chat').state, specs.tools.length));
+    callbacks.onStatus?.('running', stateStage(modelRuntime.getStatus().state, specs.tools.length));
 
     /* ------------------------- LLM reasoning turns (max 4) ------------------------- */
     for (let turn = 0; turn < MAX_LLM_TURNS; turn++) {
@@ -403,21 +437,24 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
       accumulated = '';
       let result;
       try {
-        result = await scheduler.generate('chat', {
+        result = await modelRuntime.generate(trimWorking(working, built.budgetTokens), {
           modelId,
           runtime: input.runtime,
           preferDevice: input.preferDevice,
           fallbackModelId: input.fallbackModelId,
-          messages: trimWorking(working, built.budgetTokens),
           tools: nativeAllowed ? toNativeTools(specs.schemas) : undefined,
           maxTokens: input.maxTokens || 512,
           temperature: input.temperature,
           doSample: input.doSample,
           signal,
           onStatus: (s) => {
-            if (s.status === 'downloading') callbacks.onStatus?.('loading', s.stage);
-            else callbacks.onStatus?.('running', s.stage || 'Thinking…');
+            if (s.status === 'downloading' || s.loadState === 'DOWNLOADING') {
+              callbacks.onStatus?.('loading', s.stage, s.loadState || 'DOWNLOADING');
+            } else {
+              callbacks.onStatus?.('running', s.stage || 'Thinking…', s.loadState);
+            }
           },
+          onProgress: (p) => callbacks.onProgress?.(p),
           onChunk: (chunk) => {
             accumulated += chunk;
             callbacks.onDelta?.(accumulated);
@@ -484,7 +521,7 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
           hadProblem = true;
           continue;
         }
-        const validation = validateToolArgs(tool.zod, inv.arguments);
+        const validation = validateToolArgs(tool.zod, inv.arguments, tool.normalizeArgs);
         if (!validation.ok) {
           problems.push(`Invalid arguments for ${inv.name}: ${validation.error}`);
           hadProblem = true;

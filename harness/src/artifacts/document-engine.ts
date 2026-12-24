@@ -5,10 +5,27 @@
 import { z } from 'zod';
 import { escapeHtml } from '../util/misc';
 import { UndoStack, UNDO_LIMIT } from './undo';
+import {
+  academicRecordSchema,
+  contentBlockSchema,
+  designSpecSchema,
+  DOCUMENT_FAMILIES,
+  identityCardSchema,
+  type AcademicRecordData,
+  type ContentBlock,
+  type DesignSpec,
+  type DocumentFamily,
+  type IdentityCardData,
+} from '../composition/types';
 
 export { UndoStack, UNDO_LIMIT };
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'currency' | 'date' | 'select' | 'table' | 'signature' | 'image';
+export type FieldType = 'text' | 'textarea' | 'number' | 'currency' | 'date' | 'select' | 'checkbox' | 'table' | 'signature' | 'image';
+
+export interface BlueprintFieldOption {
+  label: string;
+  value: string;
+}
 
 export interface BlueprintField {
   key: string;
@@ -17,7 +34,12 @@ export interface BlueprintField {
   type: FieldType;
   required?: boolean;
   canonicalKey?: string;
-  options?: string[];
+  placeholder?: string;
+  helpText?: string;
+  group?: string;
+  visibleWhen?: { fieldId: string; equals: unknown };
+  validation?: Record<string, unknown>;
+  options?: Array<string | BlueprintFieldOption>;
   columns?: Array<{ key: string; label: string; type: 'text' | 'number' | 'currency' }>;
 }
 
@@ -38,11 +60,20 @@ export interface DocumentBlueprint {
   sections: BlueprintSection[];
   userTouchedFields: string[];
   version: number;
+  mode?: 'dynamic' | 'template';
+  purpose?: string;
+  recipient?: string;
+  hideBrandHeader?: boolean;
+  documentFamily?: DocumentFamily;
+  design?: DesignSpec;
+  blocks?: ContentBlock[];
+  academicRecord?: AcademicRecordData;
+  identityCard?: IdentityCardData;
 }
 
 /* ------------------------------- Zod schemas ------------------------------- */
 
-export const fieldTypeSchema = z.enum(['text', 'textarea', 'number', 'currency', 'date', 'select', 'table', 'signature', 'image']);
+export const fieldTypeSchema = z.enum(['text', 'textarea', 'number', 'currency', 'date', 'select', 'checkbox', 'table', 'signature', 'image']);
 
 export const blueprintFieldSchema = z.object({
   key: z.string().trim().min(1).max(80),
@@ -51,7 +82,18 @@ export const blueprintFieldSchema = z.object({
   type: fieldTypeSchema,
   required: z.boolean().optional(),
   canonicalKey: z.string().trim().min(1).max(80).optional(),
-  options: z.array(z.string().max(200)).max(120).optional(),
+  placeholder: z.string().max(200).optional(),
+  helpText: z.string().max(300).optional(),
+  group: z.string().max(80).optional(),
+  visibleWhen: z.object({
+    fieldId: z.string().trim().min(1).max(80),
+    equals: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  }).strict().optional(),
+  validation: z.record(z.string(), z.unknown()).optional(),
+  options: z.array(z.union([
+    z.string().max(200),
+    z.object({ label: z.string().max(200), value: z.string().max(200) }).strict(),
+  ])).max(120).optional(),
   columns: z.array(z.object({
     key: z.string().trim().min(1).max(60),
     label: z.string().trim().min(1).max(120),
@@ -79,6 +121,15 @@ export const documentBlueprintSchema = z.object({
   sections: z.array(blueprintSectionSchema).max(120),
   userTouchedFields: z.array(z.string().trim().min(1).max(100)).max(500),
   version: z.number().int().min(0).max(1000000),
+  mode: z.enum(['dynamic', 'template']).optional(),
+  purpose: z.string().max(400).optional(),
+  recipient: z.string().max(200).optional(),
+  hideBrandHeader: z.boolean().optional(),
+  documentFamily: z.enum(DOCUMENT_FAMILIES).optional(),
+  design: designSpecSchema.optional(),
+  blocks: z.array(contentBlockSchema).max(120).optional(),
+  academicRecord: academicRecordSchema.optional(),
+  identityCard: identityCardSchema.optional(),
 }).strict();
 
 const patchValue = z.union([z.string().max(8000), z.number(), z.boolean(), z.null()]);
@@ -1065,7 +1116,7 @@ function formatValueForHtml(value: unknown): string {
 }
 
 function replaceTokensWithChips(template: string, bp: DocumentBlueprint, opts: { missingChips?: boolean } = {}): string {
-  return String(template || '').replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_all, keyRaw: string) => {
+  const resolveOne = (keyRaw: string): string => {
     const key = keyRaw.trim();
     const field = bp.fields.find((f) => f.key === key);
     const value = field ? bp.values[field.key] : bp.values[key];
@@ -1076,37 +1127,89 @@ function replaceTokensWithChips(template: string, bp: DocumentBlueprint, opts: {
       if (Array.isArray(value)) return formatValueForHtml(value);
       return escapeHtml(value);
     }
-    if (opts.missingChips === false) return '';
+    if (opts.missingChips === false) {
+      const label = field ? field.label : humanize(key);
+      return `[${escapeHtml(label)}]`;
+    }
     const label = field ? field.label : humanize(key);
     return `<button type="button" class="ds-missing-chip" data-ds-missing="${escapeHtml(key)}" title="Add ${escapeHtml(label)}">[+ ${escapeHtml(label)}]</button>`;
-  });
+  };
+  return String(template || '')
+    .replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_all, keyRaw: string) => resolveOne(keyRaw))
+    .replace(/\{([a-zA-Z][\w.-]{1,40})\}/g, (_all, keyRaw: string) => resolveOne(keyRaw));
 }
 
-/** Renders a self-contained preview page for any custom DocumentBlueprint. */
+/** Detects unresolved template tokens ({{name}}, {applicant}, ${token}) in strings or blueprints. */
+export function detectUnresolvedTemplateTokens(input: string | DocumentBlueprint): string[] {
+  const tokens = new Set<string>();
+  const scan = (s: string): void => {
+    const txt = String(s || '');
+    for (const re of [/\{\{\s*([\w.-]+)\s*\}\}/g, /\$\{\s*([\w.-]+)\s*\}/g, /\{([a-zA-Z][\w.-]{1,40})\}/g]) {
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(txt))) {
+        if (m[1]) tokens.add(m[1]);
+      }
+    }
+  };
+  if (typeof input === 'string') {
+    scan(input);
+  } else if (input && typeof input === 'object') {
+    Object.values(input.values || {}).forEach((v) => {
+      if (typeof v === 'string') scan(v);
+    });
+    (input.sections || []).forEach((s) => scan(s.bodyTemplate || ''));
+  }
+  return Array.from(tokens);
+}
+
+/** Renders a self-contained preview page for any custom or dynamic DocumentBlueprint. */
 export function renderCustomDocHtml(bp: DocumentBlueprint, opts: { brand?: Record<string, unknown>; missingChips?: boolean } = {}): string {
   const brand = opts.brand || {};
+  const isDynamic = bp.mode === 'dynamic' || Boolean(bp.hideBrandHeader);
   const accent = String(brand.accent || '#14315c');
-  const logo = typeof brand.logo === 'string' && /^data:image\//.test(brand.logo) ? `<img class="cd-logo" src="${escapeHtml(brand.logo)}" alt="" />` : '';
+  const logo = !isDynamic && typeof brand.logo === 'string' && /^data:image\//.test(brand.logo) ? `<img class="cd-logo" src="${escapeHtml(brand.logo)}" alt="" />` : '';
   const signatureImg = typeof brand.signature === 'string' && /^data:image\//.test(brand.signature) ? `<img class="cd-sign-img" src="${escapeHtml(brand.signature)}" alt="" />` : '';
   const values = bp.values;
   const dateVal = values.date ? String(values.date) : '';
   const refVal = values.refNo ? String(values.refNo) : '';
   const placeVal = values.place ? String(values.place) : '';
+  const senderDisplay = isDynamic
+    ? String(values.sender_name || values.applicant_name || values.complainant_name || values.student_name || values.referee_name || values['issuer.name'] || '')
+    : String(brand.name || values['issuer.name'] || '');
+  const senderAddr = isDynamic
+    ? String(values.sender_address || values.sender_contact || values['issuer.address'] || '')
+    : String(brand.address || '');
+  const showCompanyTax = !isDynamic && Boolean(brand.gstin);
+
   const sectionHtml = bp.sections.map((s) => {
     const body = replaceTokensWithChips(s.bodyTemplate, bp, opts);
     if (!body.trim()) return '';
     return `<section class="cd-section">${s.heading ? `<h3>${escapeHtml(s.heading)}</h3>` : ''}<div class="cd-section-body">${body}</div></section>`;
   }).join('');
+  const signName = String(
+    values.signatory
+    || values.sender_name
+    || values.applicant_name
+    || values.complainant_name
+    || values.student_name
+    || values.referee_name
+    || (!isDynamic ? brand.signatoryName : '')
+    || '',
+  );
+  const signRole = isDynamic
+    ? String(values.referee_title || values.sender_role || '')
+    : String(values['issuer.signatoryRole'] || brand.signatoryRole || '');
+
   return `<article class="slip doc-letter cd-slip" style="--ax-accent:${escapeHtml(accent)}" data-custom-doc="${escapeHtml(bp.id)}">
     <header class="cd-head">
-      <div class="cd-brand">${logo}<div><b>${escapeHtml(brand.name || values['issuer.name'] || '')}</b>${brand.address ? `<small>${escapeHtml(brand.address)}</small>` : ''}${brand.gstin ? `<small>GSTIN: ${escapeHtml(brand.gstin)}</small>` : ''}</div></div>
+      <div class="cd-brand">${logo}<div><b>${escapeHtml(senderDisplay)}</b>${senderAddr ? `<small>${escapeHtml(senderAddr)}</small>` : ''}${showCompanyTax ? `<small>GSTIN: ${escapeHtml(brand.gstin)}</small>` : ''}</div></div>
       <div class="cd-meta">${refVal ? `<span><b>Ref.</b> ${escapeHtml(refVal)}</span>` : ''}${dateVal ? `<span><b>Date</b> ${escapeHtml(dateVal)}</span>` : ''}${placeVal ? `<span><b>Place</b> ${escapeHtml(placeVal)}</span>` : ''}</div>
     </header>
     <h1 class="cd-title">${escapeHtml(bp.title)}</h1>
     ${sectionHtml}
     <footer class="cd-foot">
-      <div class="cd-sign">${signatureImg}<b>${escapeHtml(values.signatory || brand.signatoryName || '')}</b><small>${escapeHtml(values['issuer.signatoryRole'] || brand.signatoryRole || '')}</small></div>
-      <div class="cd-foot-note">${[brand.phone, brand.email, brand.website].filter(Boolean).map((x) => escapeHtml(x)).join(' · ')}</div>
+      <div class="cd-sign">${signatureImg}<b>${escapeHtml(signName)}</b>${signRole ? `<small>${escapeHtml(signRole)}</small>` : ''}</div>
+      <div class="cd-foot-note">${isDynamic ? '' : [brand.phone, brand.email, brand.website].filter(Boolean).map((x) => escapeHtml(x)).join(' · ')}</div>
     </footer>
   </article>`;
 }

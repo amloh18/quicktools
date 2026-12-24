@@ -640,8 +640,8 @@ function base64urlToUint8Array(base64url3) {
 function uint8ArrayToBase64url(bytes) {
   return uint8ArrayToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
-function hexToUint8Array(hex3) {
-  const cleanHex = hex3.replace(/^0x/, "");
+function hexToUint8Array(hex4) {
+  const cleanHex = hex4.replace(/^0x/, "");
   if (cleanHex.length % 2 !== 0) {
     throw new Error("Invalid hex string length");
   }
@@ -4551,9 +4551,9 @@ function cloneIssues(issues) {
   return issues.map((iss) => iss.path ? { ...iss, path: iss.path.slice() } : { ...iss });
 }
 function isRecursive(inst, stack, resolve) {
-  const cached3 = recursive.get(inst);
-  if (cached3 !== void 0)
-    return cached3 ? PROVEN : NONE;
+  const cached4 = recursive.get(inst);
+  if (cached4 !== void 0)
+    return cached4 ? PROVEN : NONE;
   if (stack.has(inst))
     return PROVEN;
   stack.add(inst);
@@ -12900,9 +12900,9 @@ function compileValidator(schema, parser) {
 function compile(schema, options) {
   try {
     const parser = compileFn(schema);
-    const clone2 = withParser(schema, parser);
-    clone2._zod.bag.validator = compileValidator(schema, parser);
-    return clone2;
+    const clone3 = withParser(schema, parser);
+    clone3._zod.bag.validator = compileValidator(schema, parser);
+    return clone3;
   } catch (err) {
     if (options?.strict)
       throw err;
@@ -12913,7 +12913,7 @@ function withParser(schema, parser) {
   if (isRecursiveSchema(schema)) {
     throw new ZodCompileUnsupportedError("a schema whose subtree contains a reference cycle");
   }
-  const clone2 = clone(schema);
+  const clone3 = clone(schema);
   const liveRun = schema._zod.run;
   const originalRun = liveRun.__originalRun ?? liveRun;
   const wrapped = (payload, ctx) => {
@@ -12933,12 +12933,12 @@ function withParser(schema, parser) {
     return originalRun(payload, ctx);
   };
   wrapped.__originalRun = originalRun;
-  clone2._zod.bag.fallbackRun = originalRun;
-  clone2._zod.bag.validator = parser;
-  clone2._zod.run = wrapped;
+  clone3._zod.bag.fallbackRun = originalRun;
+  clone3._zod.bag.validator = parser;
+  clone3._zod.run = wrapped;
   if (!liveRun.__originalRun)
-    installCompiledUserMethods(clone2, schema, parser);
-  return clone2;
+    installCompiledUserMethods(clone3, schema, parser);
+  return clone3;
 }
 function installCompiledUserMethods(target, source, parser) {
   const targetAny = target;
@@ -13251,14 +13251,14 @@ function generatePropertyCheck(doc, ctx, def, accessor) {
   generateCheck(doc, ctx, def.schema, propAccessor);
 }
 function generateOverwriteCheck(doc, ctx, check2, currentAccessor, newAccessor) {
-  const tx = check2._zod.def.tx;
-  if (!tx) {
+  const tx2 = check2._zod.def.tx;
+  if (!tx2) {
     throw new ZodCompileUnsupportedError("overwrite check without a transform function");
   }
-  if (isAsyncFunction(tx)) {
+  if (isAsyncFunction(tx2)) {
     throw new ZodCompileAsyncError("z.compile: async overwrite transforms are not supported");
   }
-  const txConst = addConstant(ctx, tx);
+  const txConst = addConstant(ctx, tx2);
   doc.write(`const ${newAccessor} = ${txConst}(${currentAccessor});`);
 }
 function throwAsync() {
@@ -13302,45 +13302,45 @@ function generateCustomRefineCheck(doc, ctx, check2, accessor) {
   throw new ZodCompileUnsupportedError("custom check without a predicate or check function");
 }
 function generateStringFormatCheck(doc, ctx, def, accessor, needsValue = true) {
-  const fmt = def.format;
-  if (fmt === "base64") {
+  const fmt2 = def.format;
+  if (fmt2 === "base64") {
     const validator = addConstant(ctx, isValidBase64);
     doc.write(`if (!${validator}(${accessor})) return INVALID;`);
     return accessor;
   }
-  if (fmt === "base64url") {
+  if (fmt2 === "base64url") {
     const validator = addConstant(ctx, isValidBase64URL);
     doc.write(`if (!${validator}(${accessor})) return INVALID;`);
     return accessor;
   }
-  if (fmt === "jwt") {
+  if (fmt2 === "jwt") {
     const validator = addConstant(ctx, isValidJWT);
     const alg = addConstant(ctx, def.alg ?? null);
     doc.write(`if (!${validator}(${accessor}, ${alg})) return INVALID;`);
     return accessor;
   }
-  if (fmt === "ipv6") {
+  if (fmt2 === "ipv6") {
     const validator = addConstant(ctx, isValidIPv6);
     doc.write(`if (!${validator}(${accessor})) return INVALID;`);
     return accessor;
   }
-  if (fmt === "cidrv6") {
+  if (fmt2 === "cidrv6") {
     const validator = addConstant(ctx, isValidCIDRv6);
     doc.write(`if (!${validator}(${accessor})) return INVALID;`);
     return accessor;
   }
-  if (fmt === "credit_card") {
+  if (fmt2 === "credit_card") {
     const validator = addConstant(ctx, isValidCreditCard);
     doc.write(`if (!${validator}(${accessor})) return INVALID;`);
     return accessor;
   }
-  if (fmt === "iban") {
+  if (fmt2 === "iban") {
     const validator = addConstant(ctx, isValidIBAN);
     doc.write(`if (!${validator}(${accessor})) return INVALID;`);
     return accessor;
   }
   const formatDef = def;
-  if (fmt === "url" || fmt === "httpurl" || formatDef.normalize || formatDef.hostname !== void 0 || formatDef.protocol !== void 0) {
+  if (fmt2 === "url" || fmt2 === "httpurl" || formatDef.normalize || formatDef.hostname !== void 0 || formatDef.protocol !== void 0) {
     const parseConst = addConstant(ctx, validateURL);
     const defConst = addConstant(ctx, def);
     const trimVar = newVar(ctx);
@@ -13366,12 +13366,12 @@ function generateStringFormatCheck(doc, ctx, def, accessor, needsValue = true) {
   const customFn = def.fn;
   if (customFn) {
     if (isAsyncFunction(customFn))
-      throw new ZodCompileUnsupportedError(`async string format ${fmt}`);
+      throw new ZodCompileUnsupportedError(`async string format ${fmt2}`);
     const fnConst = addConstant(ctx, customFn);
     doc.write(`if (!${fnConst}(${accessor})) return INVALID;`);
     return accessor;
   }
-  if (PATTERN_IS_COMPLETE.has(fmt) && def.pattern) {
+  if (PATTERN_IS_COMPLETE.has(fmt2) && def.pattern) {
     const patternConst = addConstant(ctx, def.pattern);
     doc.write(`${patternConst}.lastIndex = 0;`);
     doc.write(`if (!${patternConst}.test(${accessor})) return INVALID;`);
@@ -15181,10 +15181,10 @@ function _mime(types, params) {
   });
 }
 // @__NO_SIDE_EFFECTS__
-function _overwrite(tx) {
+function _overwrite(tx2) {
   return new $ZodCheckOverwrite({
     check: "overwrite",
-    tx
+    tx: tx2
   });
 }
 // @__NO_SIDE_EFFECTS__
@@ -18165,8 +18165,8 @@ var init_schemas2 = __esm({
       and(arg) {
         return intersection(this, arg);
       },
-      transform(tx) {
-        return pipe(this, transform(tx));
+      transform(tx2) {
+        return pipe(this, transform(tx2));
       },
       default(d) {
         return _default2(this, d);
@@ -19891,15 +19891,15 @@ function visit(schema, fnOrHandlers) {
   };
   const cache2 = /* @__PURE__ */ new Map();
   function run(s) {
-    const cached3 = cache2.get(s);
-    if (cached3 === RESOLVING) {
+    const cached4 = cache2.get(s);
+    if (cached4 === RESOLVING) {
       return new $ZodLazy({
         type: "lazy",
         getter: () => cache2.get(s)
       });
     }
-    if (cached3 !== void 0)
-      return cached3;
+    if (cached4 !== void 0)
+      return cached4;
     cache2.set(s, RESOLVING);
     const inner = mapInner(s);
     const mapped = fn(inner, inner !== s);
@@ -20889,15 +20889,15 @@ function runSheetEval(sheet, getSheet) {
       const rowIdx = sheetRow - 2;
       if (rowIdx >= tab2.rows.length) return null;
       const key = `${columnLetter(col)}${sheetRow}`;
-      const cacheKey2 = `${tab2.name}!${key}`;
-      if (cache2.has(cacheKey2)) return cache2.get(cacheKey2);
+      const cacheKey3 = `${tab2.name}!${key}`;
+      if (cache2.has(cacheKey3)) return cache2.get(cacheKey3);
       const raw = tab2.rows[rowIdx][header.key];
       let value;
       if (typeof raw === "string" && raw.trim().startsWith("=")) {
-        if (visiting.has(cacheKey2)) {
+        if (visiting.has(cacheKey3)) {
           value = "#REF!";
         } else {
-          visiting.add(cacheKey2);
+          visiting.add(cacheKey3);
           value = evaluateFormula(raw, {
             currentSheet: tab2.name,
             resolveCell: (sheetName, c, r) => {
@@ -20911,7 +20911,7 @@ function runSheetEval(sheet, getSheet) {
               return resolverFor(target).range(c1, r1, c2, r2);
             }
           });
-          visiting.delete(cacheKey2);
+          visiting.delete(cacheKey3);
           if (isFormulaError(value)) {
             errors.push({ sheetId: tab2.id, sheet: tab2.name, cell: `${tab2.name}!${key}`, formula: raw, error: value });
           }
@@ -20921,7 +20921,7 @@ function runSheetEval(sheet, getSheet) {
       } else {
         value = raw;
       }
-      cache2.set(cacheKey2, value);
+      cache2.set(cacheKey3, value);
       return value;
     };
     const resolveRange = (c1, r1, c2, r2) => {
@@ -21505,8 +21505,8 @@ function loadScriptOnce(key, src) {
 async function loadPapa() {
   const w = typeof window !== "undefined" ? window : globalThis;
   if (w.Papa || libs.Papa) return w.Papa || libs.Papa;
-  const ok = await loadScriptOnce("papaparse", VENDOR.papaparse);
-  if (!ok) return null;
+  const ok2 = await loadScriptOnce("papaparse", VENDOR.papaparse);
+  if (!ok2) return null;
   const ww = window;
   libs.Papa = ww.Papa || null;
   return libs.Papa;
@@ -21514,8 +21514,8 @@ async function loadPapa() {
 async function loadHyperFormula() {
   const w = typeof window !== "undefined" ? window : globalThis;
   if (w.HyperFormula || libs.HyperFormula) return w.HyperFormula || libs.HyperFormula;
-  const ok = await loadScriptOnce("hyperformula", VENDOR.hyperformula);
-  if (!ok) return null;
+  const ok2 = await loadScriptOnce("hyperformula", VENDOR.hyperformula);
+  if (!ok2) return null;
   const ww = window;
   libs.HyperFormula = ww.HyperFormula || null;
   return libs.HyperFormula;
@@ -21523,8 +21523,8 @@ async function loadHyperFormula() {
 async function loadExcelJS() {
   const w = typeof window !== "undefined" ? window : globalThis;
   if (w.ExcelJS || libs.ExcelJS) return w.ExcelJS || libs.ExcelJS;
-  const ok = await loadScriptOnce("exceljs", VENDOR.exceljs);
-  if (!ok) return null;
+  const ok2 = await loadScriptOnce("exceljs", VENDOR.exceljs);
+  if (!ok2) return null;
   const ww = window;
   libs.ExcelJS = ww.ExcelJS || null;
   return libs.ExcelJS;
@@ -22751,9 +22751,9 @@ ${ctxText}`;
   }
   const groundingBlock = input2.webGrounding && input2.webGrounding.trim() ? truncateToTokens(input2.webGrounding.trim(), Math.max(120, Math.min(1500, Math.floor(budget * 0.42)))) : "";
   const groundingCost = groundingBlock ? estimateTokens(groundingBlock) + 4 : 0;
-  let remaining = budget - used - groundingCost;
+  let remaining2 = budget - used - groundingCost;
   const minFinal = Math.min(estimateTokens(finalUserContent) + groundingCost, Math.floor(budget * 0.25) + groundingCost);
-  remaining -= minFinal;
+  remaining2 -= minFinal;
   let attachmentBlock = "";
   const included = [];
   if (retrieved.length) {
@@ -22780,8 +22780,8 @@ ${parts.join("\n")}`;
     const msg = history[i];
     const content = msg.role === "assistant" ? truncateToTokens(msg.content, 500) : truncateToTokens(msg.content, 400);
     const cost = estimateTokens(content) + 6;
-    if (cost > remaining) break;
-    remaining -= cost;
+    if (cost > remaining2) break;
+    remaining2 -= cost;
     kept.unshift({ role: msg.role, content });
   }
   kept.forEach((m) => tail.push({ role: m.role, content: m.content }));
@@ -22860,19 +22860,56 @@ function summarizeTurns(messages, facts) {
 
 // harness/src/models/manifest.ts
 var MB = 1024 * 1024;
+var MODEL_CATEGORY_INFO = {
+  lite: {
+    title: "Lite (0.6B\u20132B)",
+    subtitle: "For lighter devices \xB7 Tool selection, simple requests, short summaries, text formatting and basic workflows"
+  },
+  standard: {
+    title: "Standard (3B\u20134B)",
+    subtitle: "Recommended default where compatible \xB7 Document drafting, presentation outlines, structured extraction and multi-step workflows"
+  },
+  advanced: {
+    title: "Advanced (7B\u20138B)",
+    subtitle: "Optional for high-memory WebGPU devices \xB7 Complex planning, long-form writing and demanding tasks"
+  },
+  specialist: {
+    title: "Specialist (Voice & Vision)",
+    subtitle: "On-device speech, background removal, upscaling and experimental image tools"
+  }
+};
 var MODEL_MANIFESTS = [
+  /* --------------------------- Lite tier (<= 2B) --------------------------- */
   {
     id: "onnx-community/Qwen3-0.6B-ONNX",
     displayName: "Qwen3 0.6B (Fast \xB7 Universal)",
     version: "1.0",
     task: "chat",
+    category: "lite",
+    family: "Qwen3",
+    parameterCountB: 0.6,
     runtime: "transformers",
+    compatibleRuntimes: ["transformers", "onnx"],
+    artifactLocation: "huggingface:onnx-community/Qwen3-0.6B-ONNX",
+    artifactFormat: "onnx",
+    quantisation: "q4f16/q8",
     downloadBytes: 420 * MB,
     estimatedRuntimeMemoryMB: 900,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: false,
     backends: ["webgpu", "wasm"],
     minDeviceTier: "low",
+    minRamGB: 2,
+    recRamGB: 4,
+    minBufferMB: 256,
+    intendedUse: "Fast tool selection, simple requests, short summaries and reliable CPU/WASM fallback.",
+    recommendedRequirements: "Any modern browser \xB7 2+ GB RAM \xB7 Works with or without WebGPU",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@huggingface/transformers@3.7.5",
+    integrity: { strategy: "cache-nonzero-and-sri-when-provided" },
+    speedScore: 95,
+    accuracyScore: 70,
     note: "Runs on CPU (WASM) and WebGPU. Uses the prompt-based tool format."
   },
   {
@@ -22880,13 +22917,31 @@ var MODEL_MANIFESTS = [
     displayName: "Qwen3 0.6B Turbo (WebLLM)",
     version: "1.0",
     task: "chat",
+    category: "lite",
+    family: "Qwen3",
+    parameterCountB: 0.6,
     runtime: "webllm",
+    compatibleRuntimes: ["webllm"],
+    artifactLocation: "mlc-prebuilt:Qwen3-0.6B-q4f16_1-MLC",
+    artifactFormat: "mlc-webgpu",
+    quantisation: "q4f16_1",
     downloadBytes: 440 * MB,
     estimatedRuntimeMemoryMB: 1050,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: true,
     backends: ["webgpu"],
     minDeviceTier: "low",
+    minRamGB: 2,
+    recRamGB: 4,
+    minBufferMB: 256,
+    intendedUse: "Fastest WebGPU throughput for quick formatting, tool routing and simple chats.",
+    recommendedRequirements: "WebGPU browser \xB7 4+ GB RAM",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@mlc-ai/web-llm@0.2.79",
+    integrity: { strategy: "webllm-cache-verified" },
+    speedScore: 98,
+    accuracyScore: 72,
     fallbackModelId: "onnx-community/Qwen3-0.6B-ONNX",
     note: "WebGPU-only. Fastest small-model throughput."
   },
@@ -22895,13 +22950,31 @@ var MODEL_MANIFESTS = [
     displayName: "Qwen2.5 1.5B (CPU / GPU ONNX)",
     version: "1.0",
     task: "chat",
+    category: "lite",
+    family: "Qwen2.5",
+    parameterCountB: 1.5,
     runtime: "transformers",
+    compatibleRuntimes: ["transformers", "onnx"],
+    artifactLocation: "huggingface:onnx-community/Qwen2.5-1.5B-Instruct",
+    artifactFormat: "onnx",
+    quantisation: "q4f16/q8",
     downloadBytes: 1024 * MB,
     estimatedRuntimeMemoryMB: 1900,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: false,
     backends: ["webgpu", "wasm"],
     minDeviceTier: "mid",
+    minRamGB: 4,
+    recRamGB: 8,
+    minBufferMB: 512,
+    intendedUse: "Simple workflows, rewriting, short summaries and CPU/GPU flexibility.",
+    recommendedRequirements: "4+ GB RAM (8 GB recommended) \xB7 WebGPU or CPU WASM",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@huggingface/transformers@3.7.5",
+    integrity: { strategy: "cache-nonzero-and-sri-when-provided" },
+    speedScore: 80,
+    accuracyScore: 78,
     note: "Mid-size ONNX model for writing and extraction."
   },
   {
@@ -22909,28 +22982,66 @@ var MODEL_MANIFESTS = [
     displayName: "Qwen3 1.7B (WebLLM GPU)",
     version: "1.0",
     task: "chat",
+    category: "lite",
+    family: "Qwen3",
+    parameterCountB: 1.7,
     runtime: "webllm",
+    compatibleRuntimes: ["webllm"],
+    artifactLocation: "mlc-prebuilt:Qwen3-1.7B-q4f16_1-MLC",
+    artifactFormat: "mlc-webgpu",
+    quantisation: "q4f16_1",
     downloadBytes: 1126 * MB,
     estimatedRuntimeMemoryMB: 2150,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: true,
     backends: ["webgpu"],
     minDeviceTier: "mid",
+    minRamGB: 4,
+    recRamGB: 8,
+    minBufferMB: 512,
+    intendedUse: "Balanced Lite tier for fast tool use, rewriting, and lightweight workflows.",
+    recommendedRequirements: "WebGPU GPU \xB7 4\u20138+ GB RAM",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@mlc-ai/web-llm@0.2.79",
+    integrity: { strategy: "webllm-cache-verified" },
+    speedScore: 86,
+    accuracyScore: 81,
     fallbackModelId: "onnx-community/Qwen2.5-1.5B-Instruct",
     note: "Balanced quality and speed."
   },
+  /* ------------------------- Standard tier (3B–4B) ------------------------- */
   {
     id: "Qwen2.5-3B-Instruct-q4f16_1-MLC",
     displayName: "Qwen2.5 3B (WebLLM GPU)",
     version: "1.0",
     task: "chat",
+    category: "standard",
+    family: "Qwen2.5",
+    parameterCountB: 3,
     runtime: "webllm",
+    compatibleRuntimes: ["webllm"],
+    artifactLocation: "mlc-prebuilt:Qwen2.5-3B-Instruct-q4f16_1-MLC",
+    artifactFormat: "mlc-webgpu",
+    quantisation: "q4f16_1",
     downloadBytes: 1945 * MB,
     estimatedRuntimeMemoryMB: 3300,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: true,
     backends: ["webgpu"],
     minDeviceTier: "mid",
+    minRamGB: 6,
+    recRamGB: 8,
+    minBufferMB: 1024,
+    recommended: true,
+    intendedUse: "Recommended default \xB7 Document creation, presentation outlines, structured extraction and multi-step tool workflows.",
+    recommendedRequirements: "WebGPU laptop/desktop \xB7 8+ GB RAM \xB7 ~2.6 GB free browser storage",
+    license: "Qwen-Research / Apache-2.0 compatible",
+    minRuntimeVersion: "@mlc-ai/web-llm@0.2.79",
+    integrity: { strategy: "webllm-cache-verified" },
+    speedScore: 76,
+    accuracyScore: 88,
     fallbackModelId: "onnx-community/Qwen2.5-3B-Instruct",
     note: "Strong writing and extraction."
   },
@@ -22939,43 +23050,91 @@ var MODEL_MANIFESTS = [
     displayName: "Qwen3 4B Pro (WebLLM GPU)",
     version: "1.0",
     task: "chat",
+    category: "standard",
+    family: "Qwen3",
+    parameterCountB: 4,
     runtime: "webllm",
+    compatibleRuntimes: ["webllm"],
+    artifactLocation: "mlc-prebuilt:Qwen3-4B-q4f16_1-MLC",
+    artifactFormat: "mlc-webgpu",
+    quantisation: "q4f16_1",
     downloadBytes: 2560 * MB,
     estimatedRuntimeMemoryMB: 4100,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: true,
     backends: ["webgpu"],
     minDeviceTier: "high",
+    minRamGB: 8,
+    recRamGB: 12,
+    minBufferMB: 1024,
+    intendedUse: "Higher-accuracy Standard tier for multi-step document, spreadsheet and presentation workflows.",
+    recommendedRequirements: "Strong WebGPU GPU \xB7 8\u201312+ GB RAM \xB7 ~3.3 GB free browser storage",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@mlc-ai/web-llm@0.2.79",
+    integrity: { strategy: "webllm-cache-verified" },
+    speedScore: 68,
+    accuracyScore: 92,
     fallbackModelId: "onnx-community/Qwen3-4B-ONNX",
     note: "Deep reasoning on WebGPU."
   },
+  /* ------------------------- Advanced tier (7B–8B) ------------------------- */
   {
     id: "Qwen2.5-7B-Instruct-q4f16_1-MLC",
     displayName: "Qwen2.5 7B Flagship (WebLLM)",
     version: "1.0",
     task: "chat",
+    category: "advanced",
+    family: "Qwen2.5",
+    parameterCountB: 7,
     runtime: "webllm",
+    compatibleRuntimes: ["webllm"],
+    artifactLocation: "mlc-prebuilt:Qwen2.5-7B-Instruct-q4f16_1-MLC",
+    artifactFormat: "mlc-webgpu",
+    quantisation: "q4f16_1",
     downloadBytes: 4400 * MB,
     estimatedRuntimeMemoryMB: 6400,
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: true,
     backends: ["webgpu"],
     minDeviceTier: "high",
+    minRamGB: 12,
+    recRamGB: 16,
+    minBufferMB: 2048,
+    intendedUse: "Optional Advanced tier for long-form content creation, complex planning and demanding transformations.",
+    recommendedRequirements: "Dedicated/high-VRAM WebGPU GPU \xB7 12\u201316+ GB RAM \xB7 ~5.7 GB free storage",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@mlc-ai/web-llm@0.2.79",
+    integrity: { strategy: "webllm-cache-verified" },
+    speedScore: 52,
+    accuracyScore: 96,
     fallbackModelId: "onnx-community/Qwen2.5-3B-Instruct",
     note: "Large model. Needs 12 GB+ RAM and a strong GPU."
   },
-  /* Vision and image generation slots (Phase 3 and Phase 5). */
+  /* ------------- Specialist Vision, Image Gen, and Voice slots ------------- */
   {
     id: "briaai/RMBG-1.4",
     displayName: "RMBG-1.4 Background Remover",
     version: "1.4",
     task: "vision_bg",
+    category: "specialist",
+    family: "Bria RMBG",
     runtime: "transformers",
+    compatibleRuntimes: ["transformers", "onnx"],
+    artifactLocation: "huggingface:briaai/RMBG-1.4",
+    artifactFormat: "onnx",
+    quantisation: "fp16/q8",
     downloadBytes: 176 * MB,
     estimatedRuntimeMemoryMB: 520,
+    modalities: ["image"],
     supportsToolCalling: false,
     backends: ["webgpu", "wasm"],
     minDeviceTier: "low",
+    intendedUse: "Removes image backgrounds locally in Image Studio.",
+    recommendedRequirements: "Any modern browser",
+    license: "bria-rmbg-1.4",
+    minRuntimeVersion: "@huggingface/transformers@3.7.5",
     note: "Vision background removal. Runs locally."
   },
   {
@@ -22983,12 +23142,23 @@ var MODEL_MANIFESTS = [
     displayName: "Swin2SR 2x Upscaler",
     version: "1.0",
     task: "vision_upscale",
+    category: "specialist",
+    family: "Swin2SR",
     runtime: "transformers",
+    compatibleRuntimes: ["transformers", "onnx"],
+    artifactLocation: "huggingface:Xenova/swin2SR-classical-sr-x2-64",
+    artifactFormat: "onnx",
+    quantisation: "fp32/fp16",
     downloadBytes: 48 * MB,
     estimatedRuntimeMemoryMB: 380,
+    modalities: ["image"],
     supportsToolCalling: false,
     backends: ["webgpu", "wasm"],
     minDeviceTier: "low",
+    intendedUse: "2x resolution upscaling locally in Image Studio.",
+    recommendedRequirements: "Any modern browser",
+    license: "Apache-2.0",
+    minRuntimeVersion: "@huggingface/transformers@3.7.5",
     note: "Vision 2x upscaling. Runs locally."
   },
   {
@@ -22996,27 +23166,52 @@ var MODEL_MANIFESTS = [
     displayName: "SD Turbo Image Generator",
     version: "1.0",
     task: "image_gen",
+    category: "specialist",
+    family: "Stable Diffusion Turbo",
     runtime: "transformers",
+    compatibleRuntimes: ["transformers", "onnx"],
+    artifactLocation: "huggingface:Xenova/sd-turbo",
+    artifactFormat: "onnx",
+    quantisation: "fp16/q4",
     downloadBytes: 2100 * MB,
     estimatedRuntimeMemoryMB: 4096,
+    modalities: ["image"],
     supportsToolCalling: false,
     backends: ["webgpu", "wasm"],
     minDeviceTier: "high",
+    minRamGB: 8,
+    recRamGB: 12,
+    minBufferMB: 1024,
+    intendedUse: "Experimental on-device image generation.",
+    recommendedRequirements: "High-tier WebGPU GPU \xB7 12+ GB RAM",
+    license: "Stability AI Non-Commercial",
+    minRuntimeVersion: "@huggingface/transformers@3.7.5",
     experimental: true,
     note: "Experimental. Uses the GPU alone while it runs."
   },
-  /* Voice ASR / translation slot (Canary 180M Flash only). */
   {
     id: "istupakov/canary-180m-flash-onnx",
     displayName: "Canary 180M Flash",
     version: "1.0",
     task: "voice_asr",
+    category: "specialist",
+    family: "Canary",
+    parameterCountB: 0.18,
     runtime: "onnx",
+    compatibleRuntimes: ["onnx"],
+    artifactLocation: "huggingface:istupakov/canary-180m-flash-onnx",
+    artifactFormat: "onnx",
+    quantisation: "int8",
     downloadBytes: 208 * MB,
     estimatedRuntimeMemoryMB: 420,
+    modalities: ["audio"],
     supportsToolCalling: false,
     backends: ["webgpu", "wasm"],
     minDeviceTier: "low",
+    intendedUse: "Fast local speech recognition and translation.",
+    recommendedRequirements: "Any modern browser",
+    license: "CC-BY-4.0",
+    minRuntimeVersion: "onnxruntime-web",
     recommended: true,
     languagesLabel: "4 languages",
     capabilityLabel: "Translate",
@@ -23036,6 +23231,9 @@ function manifestsForTask(task) {
 function chatManifests() {
   return manifestsForTask("chat");
 }
+function manifestsByCategory(category) {
+  return MODEL_MANIFESTS.filter((m) => (m.category || (m.task === "chat" ? "lite" : "specialist")) === category);
+}
 var TIER_RANK = { low: 0, mid: 1, high: 2 };
 function tierAllows(deviceTier, minTier) {
   return TIER_RANK[deviceTier] >= TIER_RANK[minTier];
@@ -23048,15 +23246,23 @@ var DEVICE_VRAM_BUDGET_MB = {
 function manifestFromLegacy(def) {
   const runtime = def.engine === "webllm" || /-MLC$/i.test(def.id) ? "webllm" : "transformers";
   const sizeMB = Number(def.sizeMB) || 500;
+  const paramMatch = /(\d+(?:\.\d+)?)\s*B/i.exec(`${def.id} ${def.label || ""}`);
+  const paramB = paramMatch ? Number(paramMatch[1]) : sizeMB > 2800 ? 7 : sizeMB > 1400 ? 3 : 1;
+  const category = paramB >= 6.5 ? "advanced" : paramB >= 2.5 ? "standard" : "lite";
   return {
     id: def.id,
     displayName: def.label || def.id,
     version: "legacy",
     task: "chat",
+    category,
+    parameterCountB: paramB,
     runtime,
+    compatibleRuntimes: [runtime],
+    artifactFormat: runtime === "webllm" ? "mlc-webgpu" : "onnx",
     downloadBytes: sizeMB * MB,
     estimatedRuntimeMemoryMB: Math.round(sizeMB * 2.1),
     defaultContextTokens: 4096,
+    modalities: ["text"],
     supportsToolCalling: runtime === "webllm",
     backends: runtime === "webllm" ? ["webgpu"] : ["webgpu", "wasm"],
     minDeviceTier: sizeMB > 2e3 ? "high" : sizeMB > 800 ? "mid" : "low",
@@ -23067,6 +23273,13 @@ function manifestFromLegacy(def) {
 
 // harness/src/models/device.ts
 var cached = null;
+var persistGranted = null;
+var persistInFlight = null;
+function resetDeviceProbeCache() {
+  cached = null;
+  persistGranted = null;
+  persistInFlight = null;
+}
 function computeTier(input2) {
   if (!input2.hasWebGpu) return "low";
   if (input2.cores <= 4) return "low";
@@ -23077,6 +23290,88 @@ function computeTier(input2) {
   const bufferStrong = input2.maxBufferMB === 0 || input2.maxBufferMB >= 1024;
   if (input2.hasF16 && strongCores && strongRam && bufferStrong) return "high";
   return "mid";
+}
+async function probeDevice(force = false) {
+  if (cached && !force) return cached;
+  let hasWebGpu = false;
+  let hasF16 = false;
+  let maxBufferMB = 0;
+  try {
+    const gpu = navigator.gpu;
+    if (gpu && typeof gpu.requestAdapter === "function") {
+      const adapter = await gpu.requestAdapter();
+      if (adapter) {
+        hasWebGpu = true;
+        hasF16 = Boolean(adapter.features && adapter.features.has("shader-f16"));
+        if (adapter.limits && adapter.limits.maxBufferSize) {
+          maxBufferMB = Math.round(Number(adapter.limits.maxBufferSize) / 1048576);
+        }
+      }
+    }
+  } catch {
+    hasWebGpu = false;
+  }
+  const cores = Math.max(1, Number(navigator.hardwareConcurrency) || 4);
+  const nav = navigator;
+  const ramGB = typeof nav.deviceMemory === "number" && nav.deviceMemory > 0 ? nav.deviceMemory : null;
+  const tier = computeTier({ hasWebGpu, hasF16, maxBufferMB, cores, ramGB });
+  let storageQuota = 0;
+  let storageUsage = 0;
+  let persisted = false;
+  try {
+    if (navigator.storage && typeof navigator.storage.estimate === "function") {
+      const est = await navigator.storage.estimate();
+      storageQuota = Number(est.quota) || 0;
+      storageUsage = Number(est.usage) || 0;
+    }
+    if (navigator.storage && typeof navigator.storage.persisted === "function") {
+      persisted = await navigator.storage.persisted();
+    }
+  } catch {
+  }
+  cached = {
+    hasWebGpu,
+    hasF16,
+    maxBufferMB,
+    cores,
+    ramGB,
+    tier,
+    vramBudgetMB: DEVICE_VRAM_BUDGET_MB[tier],
+    storageQuota,
+    storageUsage,
+    storageFree: Math.max(0, storageQuota - storageUsage),
+    persisted,
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  return cached;
+}
+function ensurePersisted() {
+  if (persistGranted === true) return Promise.resolve(true);
+  if (persistInFlight) return persistInFlight;
+  persistInFlight = (async () => {
+    try {
+      if (navigator.storage && typeof navigator.storage.persisted === "function") {
+        const already = await navigator.storage.persisted();
+        if (already) {
+          persistGranted = true;
+          if (cached) cached.persisted = true;
+          return true;
+        }
+      }
+      if (navigator.storage && typeof navigator.storage.persist === "function") {
+        const ok2 = Boolean(await navigator.storage.persist());
+        persistGranted = ok2;
+        if (cached) cached.persisted = ok2;
+        return ok2;
+      }
+    } catch {
+    }
+    persistGranted = false;
+    return false;
+  })().finally(() => {
+    persistInFlight = null;
+  });
+  return persistInFlight;
 }
 async function refreshStorage() {
   let quota = 0;
@@ -23114,6 +23409,575 @@ async function checkQuotaFor(manifest) {
     };
   }
   return { ok: true, freeBytes: free, requiredBytes, quotaBytes: quota };
+}
+
+// harness/src/models/compatibility.ts
+function checkBrowserSupport(caps) {
+  const g2 = typeof globalThis !== "undefined" ? globalThis : {};
+  const hasWorker = typeof g2.Worker === "function";
+  const hasWasm = typeof g2.WebAssembly === "object" && g2.WebAssembly !== null;
+  const hasCacheStorage = typeof g2.caches === "object" && g2.caches !== null;
+  const hasIndexedDb = typeof g2.indexedDB === "object" && g2.indexedDB !== null;
+  const hasWebGpu = Boolean(caps?.hasWebGpu);
+  if (!hasWorker) {
+    return {
+      supported: false,
+      hasWorker,
+      hasWasm,
+      hasCacheStorage,
+      hasIndexedDb,
+      hasWebGpu,
+      reason: "This browser does not support Web Workers for background AI inference. Non-AI Quiktools utilities remain available."
+    };
+  }
+  if (!hasWebGpu && !hasWasm) {
+    return {
+      supported: false,
+      hasWorker,
+      hasWasm,
+      hasCacheStorage,
+      hasIndexedDb,
+      hasWebGpu,
+      reason: "Neither WebGPU nor WebAssembly is available in this browser. Non-AI Quiktools utilities remain available."
+    };
+  }
+  if (!hasCacheStorage && !hasIndexedDb) {
+    return {
+      supported: false,
+      hasWorker,
+      hasWasm,
+      hasCacheStorage,
+      hasIndexedDb,
+      hasWebGpu,
+      reason: "Browser storage for caching AI weights (Cache API / IndexedDB) is unavailable (for example in a restricted private mode). Non-AI utilities remain available."
+    };
+  }
+  return {
+    supported: true,
+    hasWorker,
+    hasWasm,
+    hasCacheStorage,
+    hasIndexedDb,
+    hasWebGpu,
+    reason: hasWebGpu ? "WebGPU and browser storage are available." : "WebGPU is unavailable; CPU/WASM fallback is available for Lite ONNX models."
+  };
+}
+function checkOriginContext() {
+  const loc = typeof location !== "undefined" ? location : null;
+  const origin = loc && loc.origin && loc.origin !== "null" ? loc.origin : "unknown";
+  const protocol = loc ? String(loc.protocol || "") : "";
+  const hostname3 = loc ? String(loc.hostname || "").toLowerCase() : "";
+  const isHttps = protocol === "https:";
+  const isWww = hostname3.startsWith("www.");
+  let isEmbedded = false;
+  try {
+    isEmbedded = typeof window !== "undefined" && window.top !== window.self;
+  } catch {
+    isEmbedded = true;
+  }
+  const warnings = [];
+  if (protocol === "http:" && hostname3 !== "localhost" && hostname3 !== "127.0.0.1" && hostname3 !== "[::1]") {
+    warnings.push("Models cached over HTTP are separate from HTTPS and may lack persistent storage or WebGPU.");
+  }
+  if (isEmbedded) {
+    warnings.push("Embedded iframe contexts can have partitioned or temporary storage separate from the top-level site.");
+  }
+  if (origin === "unknown") {
+    warnings.push("Opaque origin detected; cached models cannot persist across visits without a standard HTTP/HTTPS origin.");
+  }
+  return { origin, protocol, hostname: hostname3, isHttps, isWww, isEmbedded, warnings };
+}
+function benchmarkNote(manifest) {
+  const parts = [];
+  if (typeof manifest.speedScore === "number") parts.push(`speed ${manifest.speedScore}/100`);
+  if (typeof manifest.accuracyScore === "number") parts.push(`quality ${manifest.accuracyScore}/100`);
+  if (manifest.defaultContextTokens) parts.push(`${manifest.defaultContextTokens} ctx`);
+  return parts.join(" \xB7 ");
+}
+function assessModelCompatibility(manifest, caps, opts = {}) {
+  const browser = opts.browser || checkBrowserSupport(caps);
+  const category = manifest.category || (manifest.task === "chat" ? "lite" : "specialist");
+  const requiredStorageBytes = Math.ceil(manifest.downloadBytes * 1.3);
+  const freeStorageBytes = caps.storageQuota > 0 ? caps.storageFree : Number.MAX_SAFE_INTEGER;
+  const contextWindowTokens = manifest.defaultContextTokens || 4096;
+  const benchmarkSummary = benchmarkNote(manifest);
+  const paramB = manifest.parameterCountB ?? (manifest.downloadBytes > 28e8 ? 7 : manifest.downloadBytes > 15e8 ? 3 : 1);
+  const minRam = manifest.minRamGB ?? (paramB >= 6.5 ? 12 : paramB >= 2.5 ? 6 : paramB >= 1.4 ? 4 : 2);
+  const minBuf = manifest.minBufferMB ?? (paramB >= 6.5 ? 2048 : paramB >= 2.5 ? 1024 : paramB >= 1.4 ? 512 : 256);
+  const supportsWasm = manifest.backends.includes("wasm") || Boolean(manifest.fallbackModelId);
+  const wantsWasm = opts.preferDevice === "wasm" || !caps.hasWebGpu;
+  const effectiveRuntime = manifest.runtime === "webllm" && wantsWasm && manifest.fallbackModelId ? "transformers" : manifest.runtime;
+  const effectiveBackend = !browser.supported ? "none" : caps.hasWebGpu && opts.preferDevice !== "wasm" && manifest.backends.includes("webgpu") ? "webgpu" : supportsWasm ? "wasm" : "none";
+  const make = (verdict, allowed, badge, reason) => ({
+    modelId: manifest.id,
+    category,
+    verdict,
+    allowed,
+    badge,
+    reason,
+    effectiveRuntime,
+    effectiveBackend,
+    requiredStorageBytes,
+    freeStorageBytes: caps.storageQuota > 0 ? caps.storageFree : 0,
+    estimatedRuntimeMemoryMB: manifest.estimatedRuntimeMemoryMB,
+    contextWindowTokens,
+    benchmarkSummary
+  });
+  if (!browser.supported) {
+    return make("blocked", false, "Browser unsupported", browser.reason);
+  }
+  if (!opts.cached && caps.storageQuota > 0 && caps.storageFree < requiredStorageBytes) {
+    const needGB = (requiredStorageBytes / 1073741824).toFixed(2);
+    const freeGB = (caps.storageFree / 1073741824).toFixed(2);
+    return make(
+      "blocked",
+      false,
+      "Low storage",
+      `${manifest.displayName} needs ~${needGB} GB free browser storage (download + working space), but only ${freeGB} GB is free.`
+    );
+  }
+  if (caps.ramGB !== null && caps.ramGB <= 2 && paramB > 1) {
+    return make(
+      "blocked",
+      false,
+      "Low memory",
+      `This device reports ${caps.ramGB} GB RAM. ${manifest.displayName} needs ~${manifest.estimatedRuntimeMemoryMB} MB runtime memory and would destabilize the tab.`
+    );
+  }
+  if (caps.ramGB !== null && caps.ramGB <= 4 && paramB >= 3) {
+    return make(
+      "blocked",
+      false,
+      "Needs more RAM",
+      `This device reports ${caps.ramGB} GB RAM. ${category.toUpperCase()} models (${paramB}B) require at least ${minRam} GB RAM. Use a Lite model instead.`
+    );
+  }
+  if (!caps.hasWebGpu && !manifest.backends.includes("wasm")) {
+    if (paramB >= 3 || !manifest.fallbackModelId) {
+      return make(
+        "blocked",
+        false,
+        "Requires WebGPU",
+        `${manifest.displayName} requires WebGPU hardware acceleration, which is unavailable in this browser. Choose a Lite CPU/WASM-compatible model instead.`
+      );
+    }
+  }
+  if (caps.hasWebGpu && caps.maxBufferMB > 0 && caps.maxBufferMB < minBuf) {
+    return make(
+      "blocked",
+      false,
+      "GPU buffer limit",
+      `Your GPU reports a ${caps.maxBufferMB} MB max buffer limit, below the ${minBuf} MB needed by ${manifest.displayName}. Choose a smaller model.`
+    );
+  }
+  if (manifest.estimatedRuntimeMemoryMB > caps.vramBudgetMB * 1.45 && caps.ramGB !== null && caps.ramGB < minRam) {
+    return make(
+      "blocked",
+      false,
+      "Exceeds memory budget",
+      `${manifest.displayName} needs ~${manifest.estimatedRuntimeMemoryMB} MB runtime memory, above this device's safe budget (${caps.vramBudgetMB} MB).`
+    );
+  }
+  if (caps.ramGB !== null && caps.ramGB <= 4 && paramB >= 1.5) {
+    return make(
+      "caution",
+      true,
+      `Tight on ${caps.ramGB} GB RAM`,
+      `${manifest.displayName} may run slowly on ${caps.ramGB} GB RAM. Qwen3 0.6B will feel faster.`
+    );
+  }
+  if (paramB >= 7) {
+    const ramText = caps.ramGB !== null ? `${caps.ramGB}+ GB reported RAM` : "device RAM unreported";
+    return make(
+      "caution",
+      true,
+      "High-memory model",
+      `7B models need 12\u201316+ GB RAM and a strong GPU (${ramText}). Standard (3B\u20134B) or Lite models load much faster.`
+    );
+  }
+  if (!tierAllows(caps.tier, manifest.minDeviceTier)) {
+    return make(
+      "caution",
+      true,
+      "May run slowly",
+      `${manifest.displayName} prefers a ${manifest.minDeviceTier}-tier GPU (${caps.tier} tier detected).`
+    );
+  }
+  if (!caps.hasWebGpu && manifest.runtime === "webllm" && manifest.fallbackModelId) {
+    return make(
+      "caution",
+      true,
+      "CPU fallback",
+      `WebGPU is unavailable here; Quiktools will use the lighter ONNX CPU/WASM fallback instead.`
+    );
+  }
+  if (manifest.recommended) {
+    return make(
+      "recommended",
+      true,
+      "Recommended",
+      `${manifest.displayName} fits your device well (${caps.hasWebGpu ? "WebGPU" : "CPU WASM"}, ${contextWindowTokens} context tokens).`
+    );
+  }
+  return make(
+    "compatible",
+    true,
+    "Compatible",
+    `${manifest.displayName} is compatible with your device (${caps.hasWebGpu ? "WebGPU" : "CPU WASM"}).`
+  );
+}
+function assessCatalogue(manifests, caps, cachedIds = /* @__PURE__ */ new Set(), preferDevice) {
+  const browser = checkBrowserSupport(caps);
+  const map2 = /* @__PURE__ */ new Map();
+  for (const m of manifests) {
+    map2.set(m.id, assessModelCompatibility(m, caps, { cached: cachedIds.has(m.id), browser, preferDevice }));
+  }
+  return map2;
+}
+function recommendDefaultModel(manifests, caps, cachedIds = /* @__PURE__ */ new Set()) {
+  const browser = checkBrowserSupport(caps);
+  if (!browser.supported) return null;
+  const chat = manifests.filter((m) => m.task === "chat");
+  const checks = assessCatalogue(chat, caps, cachedIds);
+  const order = [
+    "Qwen2.5-3B-Instruct-q4f16_1-MLC",
+    "Qwen3-1.7B-q4f16_1-MLC",
+    "onnx-community/Qwen2.5-1.5B-Instruct",
+    "Qwen3-0.6B-q4f16_1-MLC",
+    "onnx-community/Qwen3-0.6B-ONNX"
+  ];
+  for (const id of order) {
+    const m = chat.find((x) => x.id === id);
+    const c = m ? checks.get(id) : null;
+    if (m && c && (c.verdict === "recommended" || c.verdict === "compatible")) return m;
+  }
+  for (const m of chat) {
+    const c = checks.get(m.id);
+    if (c && c.allowed) return m;
+  }
+  return null;
+}
+
+// harness/src/models/runtime.ts
+var SchedulerAIModelRuntime = class {
+  scheduler;
+  slot;
+  constructor(scheduler, slot = "chat") {
+    this.scheduler = scheduler;
+    this.slot = slot;
+  }
+  async initialize(modelId, options = {}) {
+    this.scheduler.setDesiredModel(this.slot, modelId);
+    await this.scheduler.load(this.slot, {
+      modelId,
+      runtime: options.runtime,
+      preferDevice: options.preferDevice,
+      fallbackModelId: options.fallbackModelId,
+      signal: options.signal,
+      onStatus: options.onStatus,
+      onProgress: options.onProgress
+    });
+  }
+  async generate(messages, options = {}) {
+    return this.scheduler.generate(this.slot, {
+      modelId: options.modelId,
+      runtime: options.runtime,
+      preferDevice: options.preferDevice,
+      fallbackModelId: options.fallbackModelId,
+      messages,
+      tools: options.tools,
+      maxTokens: options.maxTokens,
+      temperature: options.temperature,
+      doSample: options.doSample,
+      repetitionPenalty: options.repetitionPenalty,
+      prefill: options.prefill,
+      balanced: options.balanced,
+      signal: options.signal,
+      firstTokenMs: options.firstTokenMs,
+      stallMs: options.stallMs,
+      onStatus: options.onStatus,
+      onProgress: options.onProgress,
+      onChunk: options.onChunk
+    });
+  }
+  async *stream(messages, options = {}) {
+    const queue = [];
+    let wake = null;
+    let finished = false;
+    let failure2 = null;
+    const push = (chunk) => {
+      queue.push(chunk);
+      if (wake) {
+        const fn = wake;
+        wake = null;
+        fn();
+      }
+    };
+    const runPromise = this.generate(messages, {
+      ...options,
+      onChunk: (delta) => {
+        options.onChunk?.(delta);
+        push({ delta });
+      }
+    }).then(
+      (res) => {
+        push({ delta: "", done: true, toolCalls: res.toolCalls, stopped: res.stopped, device: res.device });
+        finished = true;
+      },
+      (err) => {
+        failure2 = err;
+        finished = true;
+        if (wake) {
+          const fn = wake;
+          wake = null;
+          fn();
+        }
+      }
+    );
+    while (!finished || queue.length > 0) {
+      if (queue.length > 0) {
+        yield queue.shift();
+        continue;
+      }
+      await new Promise((resolve) => {
+        wake = resolve;
+      });
+    }
+    await runPromise.catch(() => {
+    });
+    if (failure2) throw failure2;
+  }
+  async unload() {
+    await this.scheduler.offload(this.slot, "runtime-unload");
+  }
+  getStatus() {
+    const snap = this.scheduler.getSlotState(this.slot);
+    const diag = typeof this.scheduler.getSlotDiagnostics === "function" ? this.scheduler.getSlotDiagnostics(this.slot) : null;
+    return {
+      slot: snap.slot,
+      state: snap.state,
+      loadState: snap.loadState,
+      cacheHit: snap.cacheHit,
+      actualBytesDownloaded: snap.actualBytesDownloaded,
+      modelId: snap.loadedModelId,
+      desiredModelId: snap.desiredModelId,
+      device: snap.device,
+      percent: snap.percent,
+      stage: snap.stage,
+      detail: snap.detail,
+      diagnostics: diag || void 0
+    };
+  }
+};
+function createSchedulerRuntime(scheduler, slot = "chat") {
+  return new SchedulerAIModelRuntime(scheduler, slot);
+}
+
+// harness/src/models/legacy-bridge.ts
+var DEFAULT_MODEL_ID = "onnx-community/Qwen3-0.6B-ONNX";
+function runtimeOf(modelId, engine) {
+  if (engine === "webllm" || /-MLC$/i.test(modelId)) return "webllm";
+  if (engine === "transformers" || engine === "onnx") return "transformers";
+  return "transformers";
+}
+function createLegacyChatWorker(scheduler, modelDefFor) {
+  let closed = false;
+  let activeGeneration = null;
+  let loadSeq = 0;
+  const emit3 = (msg) => {
+    if (closed) return;
+    try {
+      facade.onmessage?.({ data: msg });
+    } catch {
+    }
+  };
+  const emitError = (err, requestId, fallbackCode = "generate") => {
+    const e = err;
+    const code = e?.code || (e?.name === "AbortError" ? "stopped" : fallbackCode);
+    emit3({ type: "error", code, message: String(e?.message || err || "The local AI failed."), ...requestId ? { requestId } : {} });
+  };
+  const mapStatus = (status, stageKind, loadState) => {
+    if (loadState === "CHECKING_CACHE" || stageKind === "checking_cache") return "checking_cache";
+    if (loadState === "CACHE_HIT" || stageKind === "cache_hit") return "cache_hit";
+    if (loadState === "LOADING_FROM_CACHE" || stageKind === "loading_cache") return "loading_cache";
+    if (loadState === "VERIFYING" || stageKind === "verifying") return "verifying";
+    if (loadState === "INITIALIZING_GPU" || stageKind === "initializing_gpu" || stageKind === "initializing") return "initializing_gpu";
+    if (loadState === "DOWNLOADING" || status === "downloading" || stageKind === "downloading") return "downloading";
+    if (status === "writing") return "writing";
+    return "thinking";
+  };
+  async function handleLoad(msg) {
+    const seq = ++loadSeq;
+    const modelId = String(msg.modelId || DEFAULT_MODEL_ID);
+    const def = modelDefFor ? modelDefFor(modelId) : null;
+    const fallbackModelId = String(msg.fallbackModelId || def && def.fallbackId || DEFAULT_MODEL_ID);
+    const preferDevice = msg.preferDevice === "wasm" ? "wasm" : msg.preferDevice === "webgpu" ? "webgpu" : "";
+    try {
+      const res = await scheduler.load("chat", {
+        modelId,
+        runtime: runtimeOf(modelId, msg.engine ? String(msg.engine) : void 0),
+        preferDevice,
+        fallbackModelId,
+        onStatus: (s) => {
+          if (seq !== loadSeq) return;
+          emit3({
+            type: "status",
+            status: mapStatus(s.status, s.stageKind, s.loadState),
+            stage: s.stage,
+            loadState: s.loadState
+          });
+        },
+        onProgress: (p) => {
+          if (seq !== loadSeq) return;
+          emit3({
+            type: "progress",
+            percent: p.percent,
+            loadedMB: p.loadedMB,
+            totalMB: p.totalMB,
+            file: p.file || "",
+            isCachedRead: Boolean(p.isCachedRead),
+            networkBytes: p.networkBytes || 0,
+            cacheBytes: p.cacheBytes || 0,
+            loadState: p.loadState
+          });
+        }
+      });
+      if (seq !== loadSeq) return;
+      emit3({
+        type: "progress",
+        percent: 100,
+        loadedMB: 0,
+        totalMB: 0,
+        file: "",
+        isCachedRead: true,
+        loadState: "READY"
+      });
+      emit3({ type: "ready", model: res.modelId, device: res.device || res.runtime });
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      emitError(err, void 0, "load");
+    }
+  }
+  async function handleGenerate(msg) {
+    const requestId = String(msg.requestId || scheduler.nextRequestId("legacy"));
+    const modelId = String(msg.modelId || scheduler.getSlotState("chat").desiredModelId || DEFAULT_MODEL_ID);
+    const def = modelDefFor ? modelDefFor(modelId) : null;
+    const fallbackModelId = String(msg.fallbackModelId || def && def.fallbackId || DEFAULT_MODEL_ID);
+    const preferDevice = msg.preferDevice === "wasm" ? "wasm" : msg.preferDevice === "webgpu" ? "webgpu" : "";
+    const prefill = String(msg.prefill || "");
+    activeGeneration = { requestId, prefill };
+    const messages = [
+      { role: "system", content: String(msg.system || "You are a concise, accurate writing assistant. Reply with only the requested output.") }
+    ];
+    const history = Array.isArray(msg.history) ? msg.history : [];
+    history.forEach((h) => {
+      if (h && typeof h.content === "string" && h.content && (h.role === "user" || h.role === "assistant")) {
+        messages.push({ role: h.role, content: h.content });
+      }
+    });
+    messages.push({ role: "user", content: String(msg.prompt || "") });
+    let sentStatusWriting = false;
+    try {
+      await scheduler.load("chat", {
+        modelId,
+        runtime: runtimeOf(modelId, msg.engine ? String(msg.engine) : void 0),
+        preferDevice,
+        fallbackModelId,
+        onStatus: (s) => emit3({
+          type: "status",
+          status: mapStatus(s.status, s.stageKind, s.loadState),
+          stage: s.stage,
+          loadState: s.loadState
+        }),
+        onProgress: (p) => emit3({
+          type: "progress",
+          percent: p.percent,
+          loadedMB: p.loadedMB,
+          totalMB: p.totalMB,
+          file: p.file || "",
+          isCachedRead: Boolean(p.isCachedRead),
+          networkBytes: p.networkBytes || 0,
+          cacheBytes: p.cacheBytes || 0,
+          loadState: p.loadState
+        })
+      });
+      if (closed) return;
+      if (prefill) emit3({ type: "chunk", requestId, text: prefill });
+      emit3({ type: "status", status: "thinking", stage: "Thinking\u2026" });
+      let streamedAny = false;
+      const result = await scheduler.generateLoaded("chat", {
+        messages,
+        maxTokens: Number(msg.maxTokens) || 380,
+        temperature: typeof msg.temperature === "number" ? msg.temperature : void 0,
+        doSample: Boolean(msg.doSample),
+        repetitionPenalty: Number(msg.repetitionPenalty) || 1.06,
+        balanced: Boolean(msg.balanced),
+        prefill: prefill || void 0,
+        onStatus: (s) => {
+          if (s.status === "writing") emit3({ type: "status", status: "writing" });
+        },
+        onChunk: (text) => {
+          if (activeGeneration && activeGeneration.requestId !== requestId) return;
+          streamedAny = true;
+          if (!sentStatusWriting) {
+            sentStatusWriting = true;
+            emit3({ type: "status", status: "writing" });
+          }
+          emit3({ type: "chunk", requestId, text });
+        }
+      });
+      if (closed) return;
+      void streamedAny;
+      let finalText = String(result.text || "");
+      if (finalText.trimStart().startsWith(prefill.trim()) && prefill) finalText = finalText.slice(finalText.indexOf(prefill) + prefill.length);
+      finalText = finalText.replace(/<\|im_end\|>[\s\S]*$/i, "").replace(/<\|endoftext\|>[\s\S]*$/i, "").replace(/<\|eot_id\|>[\s\S]*$/i, "").trimEnd();
+      const fullText = prefill && !finalText.startsWith(prefill) ? prefill + finalText : finalText;
+      emit3({ type: "done", requestId, text: fullText, stopped: result.stopped || void 0 });
+    } catch (err) {
+      const e = err;
+      if (e && e.code === "stopped") {
+        emit3({ type: "done", requestId, text: prefill, stopped: true });
+      } else {
+        emitError(err, requestId, "generate");
+      }
+    } finally {
+      if (activeGeneration && activeGeneration.requestId === requestId) activeGeneration = null;
+    }
+  }
+  const facade = {
+    onmessage: null,
+    onerror: null,
+    postMessage(msg) {
+      if (closed || !msg || typeof msg !== "object") return;
+      const type = String(msg.type || "");
+      if (type === "load") {
+        void handleLoad(msg);
+      } else if (type === "generate") {
+        if (activeGeneration) scheduler.stop("chat");
+        void handleGenerate(msg);
+      } else if (type === "stop") {
+        scheduler.stop("chat");
+      } else if (type === "cancel_download") {
+        loadSeq += 1;
+        scheduler.abortLoad("chat");
+        emit3({ type: "status", status: "idle", stage: "Download cancelled." });
+      } else if (type === "unload") {
+        loadSeq += 1;
+        activeGeneration = null;
+        void scheduler.offload("chat", "user").then(() => {
+          emit3({ type: "status", status: "idle", stage: "Offloaded from GPU (cached on disk \u2014 instant wake)" });
+        });
+      }
+    },
+    terminate() {
+      if (closed) return;
+      closed = true;
+      loadSeq += 1;
+      activeGeneration = null;
+      void scheduler.offload("chat", "terminate");
+    }
+  };
+  return facade;
 }
 
 // harness/src/storage/user-data-store.ts
@@ -23426,15 +24290,1543 @@ function errorCodeFromMessage(message) {
   const text = String(message || "");
   if (/device.*lost|gpu.*lost|gpudevicelost/i.test(text)) return "device_lost";
   if (/out of memory|oom|allocat|buffer.*size|memory/i.test(text)) return "oom";
-  if (/quota|storage/i.test(text)) return "quota";
+  if (/quotaexceeded|quota|insufficient storage|storage/i.test(text)) return "quota";
   if (/cancelled|canceled|aborted|stopped/i.test(text)) return "stopped";
   if (/network|fetch|download|load.*failed|failed to fetch|import/i.test(text)) return "network";
   return "runtime";
 }
 
+// harness/src/models/cache-meta.ts
+var DB_NAME = "quiktools_device_meta";
+var DB_VERSION = 1;
+var STORE = "models";
+var memFallback = /* @__PURE__ */ new Map();
+var dbPromise = null;
+var dbBroken = false;
+function openDb() {
+  if (dbPromise) return dbPromise;
+  const pending = new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    let req;
+    try {
+      req = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "modelId" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+    req.onblocked = () => reject(new Error("IndexedDB blocked"));
+  }).catch((err) => {
+    dbBroken = true;
+    throw err;
+  });
+  dbPromise = pending;
+  return pending;
+}
+function tx(mode, run) {
+  return openDb().then((db) => new Promise((resolve, reject) => {
+    try {
+      const t = db.transaction(STORE, mode);
+      const req = run(t.objectStore(STORE));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("device meta request failed"));
+    } catch (err) {
+      reject(err);
+    }
+  }));
+}
+async function getMeta(modelId) {
+  if (dbBroken) return memFallback.get(modelId) || null;
+  try {
+    const value = await tx("readonly", (s) => s.get(modelId));
+    return value || memFallback.get(modelId) || null;
+  } catch {
+    return memFallback.get(modelId) || null;
+  }
+}
+async function listMeta() {
+  if (dbBroken) return Array.from(memFallback.values());
+  try {
+    const values = await tx("readonly", (s) => s.getAll());
+    return Array.isArray(values) ? values : Array.from(memFallback.values());
+  } catch {
+    return Array.from(memFallback.values());
+  }
+}
+async function putMeta(entry) {
+  memFallback.set(entry.modelId, entry);
+  if (dbBroken) return;
+  try {
+    await tx("readwrite", (s) => s.put(entry));
+  } catch {
+  }
+}
+async function touchMeta(modelId) {
+  const existing = await getMeta(modelId);
+  if (!existing) return;
+  existing.lastUsedAt = (/* @__PURE__ */ new Date()).toISOString();
+  await putMeta(existing);
+}
+async function deleteMeta(modelId) {
+  memFallback.delete(modelId);
+  if (dbBroken) return;
+  try {
+    await tx("readwrite", (s) => s.delete(modelId));
+  } catch {
+  }
+}
+function modelCacheSlug(modelId) {
+  return String(modelId || "").split("/").pop()?.toLowerCase() || String(modelId || "").toLowerCase();
+}
+function isModelWeightUrl(url2) {
+  const u = String(url2 || "").toLowerCase();
+  return /\.onnx(_data)?(?:\?|$)/.test(u) || /\.bin(?:\?|$)/.test(u) || /\.safetensors(?:\?|$)/.test(u) || u.includes("/mlc") && (u.includes("params_shard") || u.includes(".wasm") || u.includes(".bin"));
+}
+function isCacheSizeComplete(totalBytes, weightBytes, expectedDownloadBytes) {
+  if (totalBytes <= 0 || weightBytes <= 0) return false;
+  if (!expectedDownloadBytes || expectedDownloadBytes <= 0) return true;
+  const minRatio = expectedDownloadBytes >= 100 * 1024 * 1024 ? 0.15 : 0.1;
+  const floor = Math.max(1024, Math.floor(expectedDownloadBytes * minRatio));
+  return totalBytes >= floor;
+}
+function weightDtypeFromUrl(url2) {
+  const u = String(url2 || "").toLowerCase();
+  const token = (name) => new RegExp(`(?:^|[_.\\-/])${name}(?=[_.\\-/]|$)`).test(u);
+  if (token("q4f16")) return "q4f16";
+  if (token("q4")) return "q4";
+  if (token("q8") || token("quantized")) return "q8";
+  if (token("int8")) return "int8";
+  if (token("uint8")) return "uint8";
+  if (token("fp16")) return "fp16";
+  if (token("fp32")) return "fp32";
+  if (token("bnb4")) return "bnb4";
+  if (/\.onnx(?:_data)?(?:\?|$)/.test(u)) return "fp32";
+  return "";
+}
+async function responseBytes(res) {
+  const header = Number(res.headers.get("content-length"));
+  if (Number.isFinite(header) && header > 0) return header;
+  try {
+    return (await res.clone().blob()).size;
+  } catch {
+    return 0;
+  }
+}
+async function scanModelCaches(modelIds) {
+  const inventory = { byModel: {}, totalBytes: 0, totalFiles: 0, scanned: false };
+  if (typeof caches === "undefined" || !Array.isArray(modelIds) || !modelIds.length) return inventory;
+  const matchers = modelIds.map((m) => ({ id: m.id, slug: modelCacheSlug(m.id), downloadBytes: m.downloadBytes })).filter((m) => m.slug.length > 0).sort((a, b) => b.slug.length - a.slug.length);
+  const expectedById = new Map(matchers.map((m) => [m.id, m.downloadBytes]));
+  try {
+    inventory.scanned = true;
+    for (const key of await caches.keys()) {
+      const cache2 = await caches.open(key);
+      const reqs = await cache2.keys();
+      for (const req of reqs) {
+        const url2 = String(req.url || "");
+        const low = url2.toLowerCase();
+        const match = matchers.find((m) => low.includes(m.slug));
+        if (!match) continue;
+        if (!/huggingface|mlc|onnx|transformers/i.test(low) && !/transformers|webllm|mlc/i.test(key)) continue;
+        let bytes = 0;
+        try {
+          const res = await cache2.match(req);
+          if (res) bytes = await responseBytes(res);
+        } catch {
+        }
+        const entry = inventory.byModel[match.id] || { bytes: 0, files: 0, weightBytes: 0, partial: false, artifactUrls: [] };
+        entry.bytes += bytes;
+        entry.files += 1;
+        if (isModelWeightUrl(low)) entry.weightBytes = (entry.weightBytes || 0) + bytes;
+        if (entry.artifactUrls && entry.artifactUrls.length < 32) entry.artifactUrls.push(url2);
+        inventory.byModel[match.id] = entry;
+        inventory.totalBytes += bytes;
+        inventory.totalFiles += 1;
+      }
+    }
+    for (const [id, entry] of Object.entries(inventory.byModel)) {
+      const expected = expectedById.get(id);
+      entry.partial = !isCacheSizeComplete(entry.bytes, entry.weightBytes || 0, expected);
+    }
+    return inventory;
+  } catch {
+    return inventory;
+  }
+}
+async function deleteModelCacheFiles(modelId) {
+  if (typeof caches === "undefined") return 0;
+  const slug = modelCacheSlug(modelId);
+  let removed = 0;
+  try {
+    for (const key of await caches.keys()) {
+      const cache2 = await caches.open(key);
+      const reqs = await cache2.keys();
+      for (const req of reqs) {
+        const url2 = String(req.url || "").toLowerCase();
+        if (!url2.includes(slug)) continue;
+        if (!/huggingface|mlc|onnx|transformers/i.test(url2) && !/transformers|webllm|mlc/i.test(key)) continue;
+        if (await cache2.delete(req)) removed += 1;
+      }
+    }
+  } catch {
+  }
+  return removed;
+}
+async function sha256Hex(buffer) {
+  const subtle = typeof crypto !== "undefined" ? crypto.subtle : void 0;
+  if (!subtle || typeof subtle.digest !== "function") return "";
+  const digest = await subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function verifyModelCache(modelId, integrity, opts) {
+  if (typeof caches === "undefined") {
+    const meta3 = await getMeta(modelId);
+    return {
+      ok: Boolean(meta3),
+      exists: Boolean(meta3),
+      complete: Boolean(meta3),
+      files: meta3 ? 1 : 0,
+      weightFiles: meta3 ? 1 : 0,
+      verifiedBytes: meta3 ? meta3.bytes : 0,
+      artifactUrls: [],
+      cacheBackend: meta3 ? "indexeddb" : "none",
+      reason: meta3 ? void 0 : "Cache Storage unavailable."
+    };
+  }
+  const slug = modelCacheSlug(modelId);
+  const hashEntries = Object.entries(integrity || {}).filter(([k, v]) => k !== "strategy" && /^[0-9a-f]{64}$/i.test(String(v || "").trim()));
+  let files = 0;
+  let weightFiles = 0;
+  let weightBytes = 0;
+  let verifiedBytes = 0;
+  let hasWeight = false;
+  const artifactUrls = [];
+  try {
+    for (const key of await caches.keys()) {
+      const cache2 = await caches.open(key);
+      const reqs = await cache2.keys();
+      for (const req of reqs) {
+        const url2 = String(req.url || "");
+        const low = url2.toLowerCase();
+        if (!low.includes(slug)) continue;
+        if (!/huggingface|mlc|onnx|transformers/i.test(low) && !/transformers|webllm|mlc/i.test(key)) continue;
+        const res = await cache2.match(req);
+        if (!res) continue;
+        if (res.status && res.status >= 400) {
+          return { ok: false, exists: true, complete: false, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache", reason: `Cached artifact returned HTTP ${res.status}.` };
+        }
+        const bytes = await responseBytes(res);
+        if (bytes <= 0) {
+          return { ok: false, exists: true, complete: false, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache", reason: `Cached file ${url2.split("/").pop() || ""} is empty.` };
+        }
+        if (isModelWeightUrl(low) || /params_shard|tokenizer|ndarray-cache/i.test(low)) {
+          hasWeight = true;
+        }
+        if (isModelWeightUrl(low)) {
+          weightFiles += 1;
+          weightBytes += bytes;
+        }
+        if (hashEntries.length) {
+          const matchedHash = hashEntries.find(([suffix]) => low.includes(suffix.toLowerCase()));
+          if (matchedHash) {
+            const actual = await sha256Hex(await res.clone().arrayBuffer());
+            if (actual && actual.toLowerCase() !== matchedHash[1].toLowerCase()) {
+              return { ok: false, exists: true, complete: false, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache", reason: `Checksum mismatch for ${matchedHash[0]}.` };
+            }
+          }
+        }
+        files += 1;
+        verifiedBytes += bytes;
+        if (artifactUrls.length < 64) artifactUrls.push(url2);
+      }
+    }
+    if (files === 0) {
+      return { ok: false, exists: false, complete: false, files: 0, weightFiles: 0, verifiedBytes: 0, artifactUrls: [], cacheBackend: "cache", reason: "No cached files found on disk." };
+    }
+    if (!hasWeight && verifiedBytes < 1024) {
+      return { ok: false, exists: true, complete: false, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache", reason: "Model weights appear incomplete." };
+    }
+    if (opts?.expectedDownloadBytes && !isCacheSizeComplete(verifiedBytes, weightBytes, opts.expectedDownloadBytes)) {
+      return { ok: false, exists: true, complete: false, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache", reason: "Only partial model files are cached on disk; remaining weight files still need to download." };
+    }
+    return { ok: true, exists: true, complete: true, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache" };
+  } catch (err) {
+    return { ok: false, exists: false, complete: false, files, weightFiles, verifiedBytes, artifactUrls, cacheBackend: "cache", reason: String(err?.message || err) };
+  }
+}
+async function reconcileModelCaches(manifests) {
+  const metas = await listMeta();
+  const inventory = await scanModelCaches(manifests);
+  const installed = [];
+  const evicted = [];
+  const updatesAvailable = [];
+  const byId = new Map(manifests.map((m) => [m.id, m]));
+  for (const meta3 of metas) {
+    const inv = inventory.scanned ? inventory.byModel[meta3.modelId] : void 0;
+    const onDisk = inv ? inv.bytes : meta3.bytes;
+    if (inventory.scanned && (onDisk <= 0 || inv?.partial)) {
+      evicted.push(meta3);
+      await deleteMeta(meta3.modelId);
+      continue;
+    }
+    installed.push(meta3);
+    const man = byId.get(meta3.modelId);
+    if (man && man.version && meta3.version && man.version !== "legacy" && meta3.version !== man.version) {
+      updatesAvailable.push({ modelId: meta3.modelId, installedVersion: meta3.version, latestVersion: man.version });
+    }
+  }
+  return { installed, evicted, updatesAvailable };
+}
+
 // harness/src/models/scheduler.ts
 var GPU_LOCK_NAME = "quiktools-gpu-lock";
+var SchedulerError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "SchedulerError";
+    this.code = code;
+  }
+};
+var SLOT_IDS = ["chat", "vision", "imggen", "voice"];
 var IDLE_OFFLOAD_MS = 20 * 60 * 1e3;
+function createAbortError(message = "Cancelled") {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+function terminateWorker(worker) {
+  if (!worker) return;
+  try {
+    worker.terminate();
+  } catch {
+  }
+}
+function combineAbortSignals(a, b) {
+  if (!a) return b;
+  const anyFn = AbortSignal.any;
+  if (typeof anyFn === "function") {
+    try {
+      return anyFn([a, b]);
+    } catch {
+    }
+  }
+  const ctrl = new AbortController();
+  const onAbort = () => {
+    try {
+      ctrl.abort();
+    } catch {
+    }
+  };
+  if (a.aborted || b.aborted) ctrl.abort();
+  else {
+    a.addEventListener("abort", onAbort, { once: true });
+    b.addEventListener("abort", onAbort, { once: true });
+  }
+  return ctrl.signal;
+}
+function dtypeFromDeviceString(device) {
+  const m = /\b(q4f16|q4|q8|fp16|fp32|int8|uint8|bnb4)\b/i.exec(String(device || ""));
+  return m ? m[1].toLowerCase() : void 0;
+}
+var QuiktoolsResourceScheduler = class {
+  slots;
+  listeners = /* @__PURE__ */ new Set();
+  opts;
+  localLocks = /* @__PURE__ */ new Map();
+  slotQueues;
+  requestSeq = 0;
+  lastProgress = /* @__PURE__ */ new WeakMap();
+  constructor(options) {
+    this.opts = options;
+    const make = (id) => ({
+      id,
+      desiredModelId: null,
+      loadedModelId: null,
+      state: "idle",
+      loadState: "READY",
+      cacheHit: false,
+      actualBytesDownloaded: 0,
+      diagnostics: null,
+      percent: 0,
+      stage: "",
+      device: "",
+      detail: "",
+      runtime: null,
+      preferDevice: "",
+      worker: null,
+      loadWaiter: null,
+      loadCancel: null,
+      loadAborts: /* @__PURE__ */ new Set(),
+      jobs: /* @__PURE__ */ new Map(),
+      idleTimer: null,
+      lastRecoveryAt: 0
+    });
+    this.slots = { chat: make("chat"), vision: make("vision"), imggen: make("imggen"), voice: make("voice") };
+    this.slotQueues = { chat: Promise.resolve(), vision: Promise.resolve(), imggen: Promise.resolve(), voice: Promise.resolve() };
+  }
+  /** Serialize load / offload / delete operations per slot so two runs never race. */
+  enqueueSlot(slotId, fn) {
+    const previous = this.slotQueues[slotId];
+    const next = previous.catch(() => {
+    }).then(fn);
+    this.slotQueues[slotId] = next.catch(() => {
+    });
+    return next;
+  }
+  nextRequestId(prefix = "req") {
+    this.requestSeq += 1;
+    return `${prefix}_${this.requestSeq}_${Date.now().toString(36)}`;
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  snapshot(slot) {
+    const list = slot ? [this.slots[slot]] : SLOT_IDS.map((id) => this.slots[id]);
+    return list.map((s) => ({
+      slot: s.id,
+      desiredModelId: s.desiredModelId,
+      loadedModelId: s.loadedModelId,
+      state: s.state,
+      loadState: s.loadState,
+      cacheHit: s.cacheHit,
+      actualBytesDownloaded: s.actualBytesDownloaded,
+      percent: s.percent,
+      stage: s.stage,
+      device: s.device,
+      detail: s.detail
+    }));
+  }
+  getSlotState(slot) {
+    return this.snapshot(slot)[0];
+  }
+  getSlotDiagnostics(slot) {
+    return this.slots[slot]?.diagnostics || null;
+  }
+  getDiagnostics(slot) {
+    const list = slot ? [this.slots[slot]] : SLOT_IDS.map((id) => this.slots[id]);
+    return list.map((s) => s.diagnostics).filter((d) => Boolean(d));
+  }
+  emit() {
+    const snap = this.snapshot();
+    this.listeners.forEach((fn) => {
+      try {
+        fn(snap);
+      } catch {
+      }
+    });
+  }
+  notice(message, kind = "info") {
+    try {
+      this.opts.onNotice?.(message, kind);
+    } catch {
+    }
+  }
+  setSlot(slot, patch) {
+    Object.assign(slot, patch);
+    this.emit();
+  }
+  /* ------------------------- Web Locks / mutex ------------------------- */
+  async withLocalMutex(name, fn) {
+    const previous = this.localLocks.get(name) || Promise.resolve();
+    let release = () => {
+    };
+    const current = new Promise((resolve) => {
+      release = resolve;
+    });
+    this.localLocks.set(name, previous.then(() => current));
+    await previous.catch(() => {
+    });
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+  async withGpuLock(signal, fn) {
+    const locks = navigator.locks;
+    const lockName = GPU_LOCK_NAME;
+    const run = () => this.withLocalMutex(lockName, fn);
+    if (!locks || typeof locks.request !== "function") return run();
+    if (signal?.aborted) throw createAbortError();
+    const request = { mode: "exclusive" };
+    if (signal) request.signal = signal;
+    return locks.request(lockName, request, () => run());
+  }
+  /* --------------------------- model helpers --------------------------- */
+  resolveManifest(modelId, runtime, fallbackModelId) {
+    const known = getManifest(modelId);
+    if (known) return known;
+    return manifestFromLegacy({ id: modelId, engine: runtime === "webllm" ? "webllm" : runtime, fallbackId: fallbackModelId });
+  }
+  workerForRuntime(slot, runtime) {
+    const urls = this.opts.workerUrls;
+    if (slot === "vision") return urls.vision || urls.onnx;
+    if (slot === "imggen") return urls.imggen || urls.onnx;
+    if (slot === "voice") return urls.voice || urls.onnx;
+    if (runtime === "webllm") return urls.llm;
+    return urls.onnx;
+  }
+  /** Verify Cache Storage for complete cached model weights (device-level, works for guests too). */
+  async isCached(modelId) {
+    const manifest = getManifest(modelId);
+    if (typeof caches !== "undefined") {
+      try {
+        const res = await verifyModelCache(modelId, manifest?.integrity, {
+          expectedDownloadBytes: manifest?.downloadBytes
+        });
+        return Boolean(res.ok && res.complete !== false);
+      } catch {
+      }
+    }
+    const meta3 = await getMeta(modelId);
+    return Boolean(meta3);
+  }
+  setDesiredModel(slotId, modelId) {
+    const slot = this.slots[slotId];
+    if (slot.desiredModelId === modelId) return;
+    this.setSlot(slot, { desiredModelId: modelId });
+  }
+  /* ------------------------------ spawning ------------------------------ */
+  spawnWorker(slot, url2) {
+    terminateWorker(slot.worker);
+    const worker = new Worker(url2);
+    slot.worker = worker;
+    worker.onmessage = (ev) => this.onWorkerMessage(slot, worker, ev.data);
+    worker.onerror = (ev) => this.onWorkerCrash(slot, worker, ev && ev.message || "The AI worker crashed.");
+    worker.onmessageerror = () => this.onWorkerCrash(slot, worker, "The AI worker sent a message that could not be read.");
+    return worker;
+  }
+  onWorkerCrash(slot, worker, message) {
+    if (slot.worker !== worker) return;
+    const wasLoaded = slot.loadedModelId;
+    slot.worker = null;
+    terminateWorker(worker);
+    const err = new SchedulerError("worker", message);
+    if (slot.loadWaiter) {
+      const waiter = slot.loadWaiter;
+      slot.loadWaiter = null;
+      slot.loadCancel = null;
+      waiter.reject(err);
+    }
+    slot.jobs.forEach((job) => {
+      this.clearJobTimers(job);
+      job.reject(err);
+    });
+    slot.jobs.clear();
+    if (wasLoaded) {
+      slot.loadedModelId = null;
+      this.setSlot(slot, { state: "recovering", stage: "Recovering AI worker\u2026", detail: message });
+      void this.recoverSlot(slot, wasLoaded, "worker", message);
+    } else if (slot.state !== "unloading" && slot.state !== "offloaded") {
+      this.setSlot(slot, { state: "failed", stage: "AI worker stopped", detail: message });
+    }
+  }
+  /* --------------------------- worker messages --------------------------- */
+  onWorkerMessage(slot, worker, msg) {
+    if (slot.worker !== worker || !msg || typeof msg !== "object") return;
+    const now = Date.now();
+    if (msg.type === "STATUS") {
+      const stage = msg.stage || "";
+      const loadState = msg.loadState || (msg.stageKind === "checking_cache" ? "CHECKING_CACHE" : msg.stageKind === "cache_hit" ? "CACHE_HIT" : msg.stageKind === "loading_cache" ? "LOADING_FROM_CACHE" : msg.stageKind === "verifying" ? "VERIFYING" : msg.stageKind === "initializing_gpu" || msg.stageKind === "initializing" ? "INITIALIZING_GPU" : msg.stageKind === "downloading" ? "DOWNLOADING" : void 0);
+      if (msg.status === "downloading" || loadState === "DOWNLOADING") {
+        this.setSlot(slot, {
+          stage: stage || "Downloading model weights\u2026",
+          percent: slot.percent,
+          ...loadState ? { loadState } : { loadState: "DOWNLOADING" }
+        });
+      } else if (msg.status === "thinking" || msg.status === "idle") {
+        if (slot.state === "loading" || slot.state === "running" || slot.state === "recovering") {
+          this.setSlot(slot, {
+            stage: stage || slot.stage,
+            ...loadState ? { loadState } : {}
+          });
+        }
+      }
+      if (msg.device) slot.device = msg.device;
+      if (slot.loadWaiter) {
+        slot.loadWaiter.onStatus?.({ status: msg.status, stage, stageKind: msg.stageKind, loadState });
+      }
+      if (msg.requestId) {
+        const job = slot.jobs.get(msg.requestId);
+        if (job) job.onStatus?.({ status: msg.status, stage, stageKind: msg.stageKind, loadState });
+      }
+      return;
+    }
+    if (msg.type === "PROGRESS") {
+      const last = this.lastProgress.get(msg) || 0;
+      this.lastProgress.set(msg, now);
+      void last;
+      const inferredState = msg.loadState || (msg.isCachedRead || slot.cacheHit ? "LOADING_FROM_CACHE" : "DOWNLOADING");
+      const netBytes = Number(msg.networkBytes) || 0;
+      if (netBytes > slot.actualBytesDownloaded) slot.actualBytesDownloaded = netBytes;
+      if (slot.state === "loading") {
+        this.setSlot(slot, {
+          percent: Math.max(0, Math.min(100, msg.percent)),
+          loadState: inferredState
+        });
+      } else {
+        slot.percent = msg.percent;
+      }
+      this.resetLoadWatchdog(slot);
+      const progressPayload = {
+        percent: msg.percent,
+        loadedMB: msg.loadedMB,
+        totalMB: msg.totalMB,
+        file: msg.file,
+        networkBytes: msg.networkBytes,
+        cacheBytes: msg.cacheBytes,
+        isCachedRead: Boolean(msg.isCachedRead || slot.cacheHit),
+        loadState: inferredState
+      };
+      if (slot.loadWaiter) slot.loadWaiter.onProgress?.(progressPayload);
+      if (msg.requestId) {
+        const job = slot.jobs.get(msg.requestId);
+        if (job) job.onProgress?.(progressPayload);
+      }
+      return;
+    }
+    if (msg.type === "READY") {
+      const waiter = slot.loadWaiter;
+      if (waiter && (!msg.requestId || msg.requestId === waiter.requestId)) {
+        slot.loadWaiter = null;
+        slot.loadCancel = null;
+        this.clearLoadWatchdog(slot);
+        const readyNetBytes = typeof msg.networkBytes === "number" ? msg.networkBytes : slot.actualBytesDownloaded;
+        const cacheHit = typeof msg.cacheHit === "boolean" ? msg.cacheHit : slot.cacheHit || readyNetBytes === 0;
+        this.setSlot(slot, {
+          loadedModelId: msg.modelId,
+          state: "ready",
+          loadState: "READY",
+          cacheHit,
+          actualBytesDownloaded: readyNetBytes,
+          percent: 100,
+          stage: "Ready",
+          device: msg.device || msg.backend,
+          detail: ""
+        });
+        waiter.resolve({
+          cacheHit,
+          cacheBackend: msg.cacheBackend || "cache",
+          artifactUrls: msg.artifactUrls,
+          cachedArtifactCount: msg.cachedArtifactCount,
+          networkBytes: readyNetBytes,
+          cacheBytes: msg.cacheBytes,
+          initDurationMs: msg.initDurationMs,
+          gpuInitDurationMs: msg.gpuInitDurationMs
+        });
+      }
+      return;
+    }
+    if (msg.type === "CHUNK") {
+      const job = slot.jobs.get(msg.requestId);
+      if (!job) return;
+      if (!job.gotFirst) {
+        job.gotFirst = true;
+        if (job.firstTokenTimer) {
+          clearTimeout(job.firstTokenTimer);
+          job.firstTokenTimer = null;
+        }
+      }
+      this.resetStallTimer(slot, job);
+      if (job.onChunk) {
+        try {
+          job.onChunk(msg.text);
+        } catch {
+        }
+      }
+      return;
+    }
+    if (msg.type === "DONE") {
+      const job = slot.jobs.get(msg.requestId);
+      if (!job) return;
+      this.clearJobTimers(job);
+      slot.jobs.delete(msg.requestId);
+      if (job.kind === "generate") {
+        job.resolve({
+          requestId: msg.requestId,
+          text: msg.text || "",
+          toolCalls: msg.toolCalls,
+          stopped: Boolean(msg.stopped),
+          device: slot.device
+        });
+      } else {
+        job.resolve({ text: msg.text || "", stopped: Boolean(msg.stopped) });
+      }
+      if (slot.jobs.size === 0 && slot.state === "running") this.setSlot(slot, { state: "ready", stage: "Ready" });
+      return;
+    }
+    if (msg.type === "IMAGE_RESULT") {
+      const job = slot.jobs.get(msg.requestId);
+      if (!job) return;
+      this.clearJobTimers(job);
+      slot.jobs.delete(msg.requestId);
+      job.resolve(msg.result);
+      if (slot.jobs.size === 0 && slot.state === "running") this.setSlot(slot, { state: "ready", stage: "Ready" });
+      return;
+    }
+    if (msg.type === "ERROR") {
+      const error62 = new SchedulerError(msg.code || "runtime", msg.message || "The local AI failed.");
+      if (slot.loadWaiter && (!msg.requestId || msg.requestId === slot.loadWaiter.requestId)) {
+        const waiter = slot.loadWaiter;
+        slot.loadWaiter = null;
+        slot.loadCancel = null;
+        this.clearLoadWatchdog(slot);
+        waiter.reject(error62);
+        return;
+      }
+      const job = msg.requestId ? slot.jobs.get(msg.requestId) : void 0;
+      if (job) {
+        this.clearJobTimers(job);
+        slot.jobs.delete(job.requestId);
+        job.reject(error62);
+        if (slot.jobs.size === 0) this.setSlot(slot, { state: slot.loadedModelId ? "ready" : "failed", stage: "Needs attention", detail: error62.message });
+      }
+      return;
+    }
+    if (msg.type === "UNLOADED") {
+      return;
+    }
+    if (msg.type === "CACHE_INFO") {
+      return;
+    }
+  }
+  /* ------------------------------- load -------------------------------- */
+  clearLoadWatchdog(slot) {
+    const holder = slot;
+    if (holder._loadTimer) {
+      clearTimeout(holder._loadTimer);
+      holder._loadTimer = void 0;
+    }
+  }
+  resetLoadWatchdog(slot) {
+    this.clearLoadWatchdog(slot);
+    const waiter = slot.loadWaiter;
+    if (!waiter) return;
+    const timeout = this.opts.loadIdleTimeoutMs || 18e4;
+    const holder = slot;
+    holder._loadTimer = setTimeout(() => {
+      if (!slot.loadWaiter) return;
+      const fail = slot.loadWaiter;
+      slot.loadWaiter = null;
+      slot.loadCancel = null;
+      slot.loadCancel = null;
+      fail.reject(new SchedulerError("timeout", "The model did not respond for too long. Check your connection and try again."));
+    }, timeout);
+  }
+  clearJobTimers(job) {
+    if (job.firstTokenTimer) {
+      clearTimeout(job.firstTokenTimer);
+      job.firstTokenTimer = null;
+    }
+    if (job.stallTimer) {
+      clearTimeout(job.stallTimer);
+      job.stallTimer = null;
+    }
+  }
+  resetStallTimer(slot, job) {
+    if (job.stallTimer) clearTimeout(job.stallTimer);
+    job.stallTimer = setTimeout(() => {
+      if (!slot.jobs.has(job.requestId)) return;
+      slot.jobs.delete(job.requestId);
+      this.clearJobTimers(job);
+      try {
+        slot.worker?.postMessage({ type: "STOP", requestId: this.nextRequestId("stop") });
+      } catch {
+      }
+      job.reject(new SchedulerError("timeout", "The model stopped responding and the request was cancelled."));
+    }, Math.max(5e3, this.opts.generateStallMs || 6e4));
+  }
+  /** Resolve the runtime + model to actually run (handles WASM-only mode and missing WebGPU). */
+  async resolveRuntime(modelId, runtime, preferDevice, fallbackModelId) {
+    let manifest = this.resolveManifest(modelId, runtime, fallbackModelId);
+    let targetId = manifest.id;
+    let targetRuntime = manifest.runtime;
+    let prefer = preferDevice || "";
+    const device = await probeDevice();
+    const fallbackId = fallbackModelId || manifest.fallbackModelId || "onnx-community/Qwen3-0.6B-ONNX";
+    if (targetRuntime === "webllm" && (prefer === "wasm" || !device.hasWebGpu)) {
+      targetId = fallbackId;
+      manifest = this.resolveManifest(targetId, "transformers", fallbackModelId);
+      targetRuntime = manifest.runtime === "webllm" ? "transformers" : manifest.runtime;
+      if (!device.hasWebGpu) prefer = "wasm";
+    }
+    if (manifest.task !== "chat" && manifest.runtime === "webllm") targetRuntime = "transformers";
+    return { modelId: targetId, runtime: targetRuntime, manifest, preferDevice: prefer };
+  }
+  load(slotId, options) {
+    const slot = this.slots[slotId];
+    const ctrl = new AbortController();
+    slot.loadAborts.add(ctrl);
+    return this.enqueueSlot(slotId, async () => {
+      if (ctrl.signal.aborted) {
+        if (slot.state === "loading") this.setSlot(slot, { state: "offloaded", stage: "Download cancelled", percent: 0, detail: "" });
+        throw createAbortError("Cancelled");
+      }
+      return this.loadInternal(slotId, options, ctrl.signal);
+    }).finally(() => {
+      slot.loadAborts.delete(ctrl);
+    });
+  }
+  async loadInternal(slotId, options, internalSignal) {
+    const slot = this.slots[slotId];
+    const signal = combineAbortSignals(options.signal, internalSignal);
+    if (signal.aborted) throw createAbortError("Cancelled");
+    const resolved = await this.resolveRuntime(options.modelId, options.runtime, options.preferDevice, options.fallbackModelId);
+    const { modelId, runtime, manifest } = resolved;
+    const prefer = resolved.preferDevice;
+    slot.desiredModelId = slot.desiredModelId || options.modelId;
+    if (signal.aborted) throw createAbortError("Cancelled");
+    if (slot.loadedModelId === modelId && slot.worker && (slot.state === "ready" || slot.state === "running") && !options.force) {
+      if (slot.desiredModelId !== modelId) slot.desiredModelId = modelId;
+      await touchMeta(modelId);
+      return { modelId, runtime, device: slot.device, manifest };
+    }
+    if (slot.worker || slot.loadedModelId || slot.loadWaiter) {
+      await this.offloadInternal(slotId, "switch-model");
+    }
+    if (signal.aborted) throw createAbortError("Cancelled");
+    const loadStartedAt = Date.now();
+    const originInfo = checkOriginContext();
+    this.setSlot(slot, {
+      desiredModelId: options.modelId,
+      state: "loading",
+      loadState: "CHECKING_CACHE",
+      cacheHit: false,
+      actualBytesDownloaded: 0,
+      percent: 0,
+      stage: "Checking storage\u2026",
+      device: "",
+      detail: "",
+      runtime,
+      preferDevice: prefer
+    });
+    options.onStatus?.({ status: "thinking", stage: "Checking storage\u2026", stageKind: "checking_cache", loadState: "CHECKING_CACHE" });
+    const existingMeta = await getMeta(modelId);
+    const cached4 = await this.isCached(modelId);
+    const deviceCaps = await probeDevice();
+    const compat = assessModelCompatibility(manifest, deviceCaps, { cached: cached4, preferDevice: prefer });
+    if (!cached4 && compat.verdict === "blocked") {
+      this.setSlot(slot, { state: "failed", loadState: "ERROR", stage: "Model incompatible", detail: compat.reason });
+      throw new SchedulerError("compatibility", compat.reason);
+    }
+    let persistedStatus = deviceCaps.persisted;
+    if (!cached4) {
+      const quota = await checkQuotaFor(manifest);
+      if (!quota.ok) {
+        this.setSlot(slot, { state: "failed", loadState: "ERROR", stage: "Insufficient storage", detail: quota.message || "Not enough storage." });
+        throw new SchedulerError("quota", quota.message || "Not enough storage for this model.");
+      }
+      persistedStatus = await ensurePersisted();
+      if (!persistedStatus) {
+        this.notice("Persistent storage was not granted by this browser; cached models remain in normal browser storage and may be evicted under disk pressure.", "warn");
+      }
+    }
+    const url2 = this.workerForRuntime(slotId, runtime);
+    if (!url2) throw new SchedulerError("runtime", "No worker is configured for this model type.");
+    const worker = this.spawnWorker(slot, url2);
+    const requestId = this.nextRequestId("load");
+    const initialLoadState = cached4 ? "LOADING_FROM_CACHE" : "DOWNLOADING";
+    if (cached4) {
+      options.onStatus?.({ status: "thinking", stage: "Cached model found. Loading cached model\u2026", stageKind: "cache_hit", loadState: "CACHE_HIT" });
+    }
+    this.setSlot(slot, {
+      desiredModelId: options.modelId,
+      state: "loading",
+      loadState: initialLoadState,
+      cacheHit: cached4,
+      percent: 0,
+      stage: cached4 ? "Loading cached model\u2026" : "Downloading model\u2026",
+      device: "",
+      detail: "",
+      runtime,
+      preferDevice: prefer
+    });
+    options.onStatus?.({
+      status: cached4 ? "thinking" : "downloading",
+      stage: cached4 ? "Loading cached model\u2026" : "Downloading model\u2026",
+      stageKind: cached4 ? "loading_cache" : "downloading",
+      loadState: initialLoadState
+    });
+    const needsGpuLock = runtime === "webllm" || prefer !== "wasm";
+    const runLoad = () => new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(createAbortError("Cancelled"));
+        return;
+      }
+      slot.loadWaiter = { requestId, resolve, reject, onStatus: options.onStatus, onProgress: options.onProgress };
+      slot.loadedModelId = modelId;
+      const cancelThisLoad = () => {
+        if (slot.loadCancel !== cancelThisLoad) return;
+        slot.loadCancel = null;
+        try {
+          worker.postMessage({ type: "STOP", requestId: this.nextRequestId("stop") });
+        } catch {
+        }
+        terminateWorker(worker);
+        if (slot.worker === worker) slot.worker = null;
+        const waiter = slot.loadWaiter;
+        slot.loadWaiter = null;
+        this.clearLoadWatchdog(slot);
+        slot.loadedModelId = null;
+        waiter?.reject(new SchedulerError("stopped", "cancelled"));
+      };
+      slot.loadCancel = cancelThisLoad;
+      const onAbort = () => {
+        cancelThisLoad();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      const cleanupAbort = () => {
+        signal.removeEventListener("abort", onAbort);
+      };
+      const done = (fn) => {
+        cleanupAbort();
+        fn();
+      };
+      slot.loadWaiter.resolve = (info) => done(() => resolve(info));
+      slot.loadWaiter.reject = (err) => done(() => reject(err));
+      this.resetLoadWatchdog(slot);
+      try {
+        worker.postMessage({
+          type: "LOAD",
+          requestId,
+          modelId,
+          runtime,
+          preferDevice: prefer,
+          preferredDtype: existingMeta?.dtype,
+          contextWindow: options.contextWindow || manifest.defaultContextTokens || 4096
+        });
+      } catch (err) {
+        slot.loadWaiter = null;
+        slot.loadCancel = null;
+        this.clearLoadWatchdog(slot);
+        reject(new SchedulerError("worker", String(err?.message || err)));
+      }
+    });
+    try {
+      const telemetry = needsGpuLock ? await this.withGpuLock(signal, runLoad) : await this.withLocalMutex(`slot:${slotId}`, runLoad);
+      let verifiedAt;
+      let verifiedBytes;
+      let verifiedUrls = telemetry?.artifactUrls || [];
+      let verifiedCount = telemetry?.cachedArtifactCount || verifiedUrls.length;
+      let cacheBackend = telemetry?.cacheBackend || (typeof caches !== "undefined" ? "cache" : "indexeddb");
+      if (typeof caches !== "undefined") {
+        if (!cached4) {
+          options.onStatus?.({ status: "thinking", stage: "Verifying files\u2026", stageKind: "verifying", loadState: "VERIFYING" });
+        }
+        const verification = await verifyModelCache(modelId, manifest.integrity, { expectedDownloadBytes: manifest.downloadBytes }).catch(() => null);
+        if (verification && verification.exists && !verification.ok) {
+          this.notice(`Model verification warning for ${manifest.displayName}: ${verification.reason || "incomplete cache"}.`, "warn");
+        } else if (verification && verification.ok) {
+          verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+          verifiedBytes = verification.verifiedBytes;
+          if (!verifiedUrls.length && verification.artifactUrls?.length) verifiedUrls = verification.artifactUrls;
+          if (!verifiedCount && verification.files) verifiedCount = verification.files;
+          if (verification.cacheBackend) cacheBackend = verification.cacheBackend;
+        }
+      }
+      const storageAfter = await refreshStorage().catch(() => ({ quota: deviceCaps.storageQuota, usage: deviceCaps.storageUsage, free: deviceCaps.storageFree }));
+      const totalInitMs = telemetry?.initDurationMs ?? Math.max(0, Date.now() - loadStartedAt);
+      const effectiveHit = telemetry?.cacheHit ?? cached4;
+      const actualNetBytes = effectiveHit ? 0 : Math.max(0, telemetry?.networkBytes ?? verifiedBytes ?? 0);
+      slot.cacheHit = effectiveHit;
+      slot.actualBytesDownloaded = actualNetBytes;
+      slot.diagnostics = {
+        origin: originInfo.origin,
+        modelId,
+        modelVersion: manifest.version || "1.0",
+        artifactUrls: verifiedUrls.length ? verifiedUrls : manifest.artifactLocation ? [manifest.artifactLocation] : [],
+        cacheBackend,
+        cacheHit: effectiveHit,
+        cachedArtifactCount: verifiedCount,
+        estimatedStorageUsage: storageAfter.usage,
+        storageQuota: storageAfter.quota,
+        persisted: persistedStatus,
+        actualBytesDownloaded: actualNetBytes,
+        cachedBytesRead: effectiveHit ? telemetry?.cacheBytes ?? verifiedBytes ?? manifest.downloadBytes : 0,
+        initDurationMs: totalInitMs,
+        gpuInitDurationMs: telemetry?.gpuInitDurationMs ?? 0,
+        loadState: "READY",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      await putMeta({
+        modelId,
+        version: manifest.version,
+        runtime,
+        bytes: verifiedBytes || manifest.downloadBytes,
+        installedAt: existingMeta?.installedAt || now,
+        lastUsedAt: now,
+        device: slot.device || existingMeta?.device,
+        dtype: dtypeFromDeviceString(slot.device) || existingMeta?.dtype,
+        ...verifiedAt ? { verifiedAt, verifiedBytes } : {}
+      });
+      this.scheduleIdleOffload(slotId);
+      return { modelId, runtime, device: slot.device, manifest };
+    } catch (err) {
+      this.clearLoadWatchdog(slot);
+      const rawName = String(err?.name || "");
+      const rawMessage = String(err?.message || err || "Model load failed.");
+      const isQuotaErr = rawName === "QuotaExceededError" || /quotaexceeded|insufficient storage/i.test(rawMessage);
+      const error62 = err instanceof SchedulerError ? err : new SchedulerError(
+        signal.aborted || rawName === "AbortError" ? "stopped" : isQuotaErr ? "quota" : errorCodeFromMessage(rawMessage),
+        isQuotaErr ? "Browser storage quota was exceeded while caching this model. Free space or try a smaller model." : rawMessage
+      );
+      if (slot.worker === worker) {
+        terminateWorker(worker);
+        slot.worker = null;
+      }
+      slot.loadWaiter = null;
+      slot.loadCancel = null;
+      slot.loadedModelId = null;
+      slot.diagnostics = {
+        origin: originInfo.origin,
+        modelId,
+        modelVersion: manifest.version || "1.0",
+        artifactUrls: manifest.artifactLocation ? [manifest.artifactLocation] : [],
+        cacheBackend: typeof caches !== "undefined" ? "cache" : "indexeddb",
+        cacheHit: cached4,
+        cachedArtifactCount: 0,
+        estimatedStorageUsage: deviceCaps.storageUsage,
+        storageQuota: deviceCaps.storageQuota,
+        persisted: persistedStatus,
+        actualBytesDownloaded: slot.actualBytesDownloaded,
+        cachedBytesRead: 0,
+        initDurationMs: Math.max(0, Date.now() - loadStartedAt),
+        gpuInitDurationMs: 0,
+        loadState: "ERROR",
+        lastError: error62.message,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      if (error62.code === "stopped") {
+        this.setSlot(slot, { state: "offloaded", loadState: "ERROR", stage: "Download cancelled", percent: 0, detail: "" });
+      } else {
+        this.setSlot(slot, { state: "failed", loadState: "ERROR", stage: "Model could not start", detail: error62.message });
+      }
+      throw error62;
+    }
+  }
+  /** Cancel every queued or active model load on a slot immediately. */
+  abortLoad(slotId) {
+    const slot = this.slots[slotId];
+    if (slot.loadAborts.size) {
+      const list = Array.from(slot.loadAborts);
+      slot.loadAborts.clear();
+      for (const ctrl of list) {
+        try {
+          ctrl.abort();
+        } catch {
+        }
+      }
+    }
+    slot.loadCancel?.();
+  }
+  /* ----------------------------- generate ------------------------------ */
+  ensureWorkerReady(slot) {
+    if (!slot.worker) throw new SchedulerError("load", "The model is not loaded.");
+    return slot.worker;
+  }
+  buildJob(slot, kind, requestId, opts) {
+    let resolveFn = () => {
+    };
+    let rejectFn = () => {
+    };
+    const promise2 = new Promise((resolve, reject) => {
+      resolveFn = resolve;
+      rejectFn = reject;
+    });
+    const job = {
+      kind,
+      requestId,
+      resolve: resolveFn,
+      reject: rejectFn,
+      onStatus: opts.onStatus,
+      onProgress: opts.onProgress,
+      onChunk: opts.onChunk,
+      firstTokenTimer: null,
+      stallTimer: null,
+      gotFirst: false
+    };
+    job.firstTokenTimer = setTimeout(() => {
+      if (!slot.jobs.has(requestId)) return;
+      slot.jobs.delete(requestId);
+      this.clearJobTimers(job);
+      try {
+        slot.worker?.postMessage({ type: "STOP", requestId: this.nextRequestId("stop") });
+      } catch {
+      }
+      job.reject(new SchedulerError("timeout", "The model took too long to start answering. Try again or pick a smaller model."));
+    }, Math.max(1e4, opts.firstTokenMs));
+    job.promise = promise2;
+    return job;
+  }
+  async generate(slotId, req) {
+    const slot = this.slots[slotId];
+    const targetModelId = req.modelId || slot.desiredModelId || "onnx-community/Qwen3-0.6B-ONNX";
+    const manifest = getManifest(targetModelId);
+    const runtime = req.runtime || (manifest ? manifest.runtime : void 0);
+    const wantWasm = req.preferDevice === "wasm";
+    const currentWasm = slot.preferDevice === "wasm" || slot.device.includes("wasm");
+    const modeMismatch = req.preferDevice ? wantWasm !== currentWasm && !slot.device.includes("onnx \xB7 webgpu") && !slot.device.includes("webllm") || wantWasm && slot.runtime !== "transformers" : false;
+    const needsLoad = !slot.worker || slot.loadedModelId !== targetModelId || modeMismatch;
+    if (needsLoad) {
+      await this.load(slotId, {
+        modelId: targetModelId,
+        runtime,
+        preferDevice: req.preferDevice,
+        fallbackModelId: req.fallbackModelId,
+        signal: req.signal,
+        onStatus: req.onStatus,
+        onProgress: req.onProgress
+      });
+    }
+    return this.generateLoaded(slotId, req);
+  }
+  /** Generate on the already-loaded model. */
+  async generateLoaded(slotId, req) {
+    const slot = this.slots[slotId];
+    if (req.signal?.aborted) throw createAbortError();
+    if (slot.loadWaiter) {
+      await new Promise((resolve, reject) => {
+        const tick = () => {
+          if (slot.loadWaiter) {
+            setTimeout(tick, 50);
+            return;
+          }
+          if (slot.worker && slot.loadedModelId) resolve();
+          else reject(new SchedulerError("load", "The model is not ready."));
+        };
+        tick();
+      });
+    }
+    const worker = this.ensureWorkerReady(slot);
+    if (slot.jobs.size > 0) {
+      const active2 = slot.jobs.values().next().value;
+      if (active2) {
+        try {
+          worker.postMessage({ type: "STOP", requestId: this.nextRequestId("stop"), targetRequestId: active2.requestId });
+        } catch {
+        }
+        await (active2.promise || Promise.resolve()).catch(() => {
+        });
+      }
+    }
+    if (req.signal?.aborted) throw createAbortError();
+    if (slot.idleTimer) {
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = null;
+    }
+    const requestId = this.nextRequestId("gen");
+    const manifest = getManifest(slot.loadedModelId || "");
+    const isGpu = slot.runtime === "webllm" || slot.device.includes("webgpu");
+    const firstTokenMs = req.firstTokenMs || this.opts.generateFirstTokenMs || (isGpu ? 6e4 : 1e5);
+    const stallMs = req.stallMs || this.opts.generateStallMs || 6e4;
+    const job = this.buildJob(slot, "generate", requestId, {
+      firstTokenMs,
+      stallMs,
+      onStatus: req.onStatus,
+      onProgress: req.onProgress,
+      onChunk: req.onChunk
+    });
+    slot.jobs.set(requestId, job);
+    this.setSlot(slot, { state: "running", stage: "Thinking\u2026" });
+    const onAbort = () => {
+      try {
+        worker.postMessage({ type: "STOP", requestId: this.nextRequestId("stop"), targetRequestId: requestId });
+      } catch {
+      }
+    };
+    if (req.signal) req.signal.addEventListener("abort", onAbort, { once: true });
+    const run = async () => {
+      try {
+        worker.postMessage({
+          type: "GENERATE",
+          requestId,
+          messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+          tools: req.tools,
+          maxTokens: req.maxTokens,
+          temperature: req.temperature,
+          doSample: req.doSample,
+          repetitionPenalty: req.repetitionPenalty,
+          prefill: req.prefill,
+          balanced: req.balanced
+        });
+      } catch (err) {
+        slot.jobs.delete(requestId);
+        this.clearJobTimers(job);
+        throw new SchedulerError("worker", String(err?.message || err));
+      }
+      try {
+        const result = await job.promise;
+        if (req.signal?.aborted && !result.stopped) result.stopped = true;
+        return result;
+      } finally {
+        if (req.signal) req.signal.removeEventListener("abort", onAbort);
+      }
+    };
+    try {
+      const result = isGpu ? await this.withGpuLock(void 0, run) : await this.withLocalMutex(`slot:${slotId}`, run);
+      if (!req.balanced) await touchMeta(slot.loadedModelId || "").catch(() => {
+      });
+      void manifest;
+      return result;
+    } catch (err) {
+      const error62 = err instanceof SchedulerError ? err : new SchedulerError(errorCodeFromMessage(String(err?.message || err)), String(err?.message || err || "Generation failed."));
+      if (["oom", "device_lost", "worker"].includes(error62.code) && slot.loadedModelId) {
+        const modelId = slot.loadedModelId;
+        slot.loadedModelId = null;
+        terminateWorker(slot.worker);
+        slot.worker = null;
+        this.setSlot(slot, { state: "recovering", stage: "Recovering after a GPU error\u2026", detail: error62.message });
+        const recovered = await this.recoverSlot(slot, modelId, error62.code, error62.message);
+        if (recovered) {
+          return this.generateLoaded(slotId, { ...req, runtime: void 0, preferDevice: slot.preferDevice });
+        }
+      }
+      if (slot.jobs.size === 0 && slot.state === "running") {
+        this.setSlot(slot, { state: slot.loadedModelId ? "ready" : "failed", stage: slot.loadedModelId ? "Ready" : "Needs attention", detail: error62.message });
+      }
+      throw error62;
+    } finally {
+      this.scheduleIdleOffload(slotId);
+    }
+  }
+  stop(slotId) {
+    const slot = this.slots[slotId];
+    try {
+      slot.worker?.postMessage({ type: "STOP", requestId: this.nextRequestId("stop") });
+    } catch {
+    }
+    slot.jobs.forEach((job) => {
+      const timer = setTimeout(() => {
+        if (!slot.jobs.has(job.requestId)) return;
+        slot.jobs.delete(job.requestId);
+        this.clearJobTimers(job);
+        job.reject(new SchedulerError("stopped", "Stopped"));
+      }, 800);
+      const originalResolve = job.resolve;
+      job.resolve = (value) => {
+        clearTimeout(timer);
+        originalResolve(value);
+      };
+      const originalReject = job.reject;
+      job.reject = (err) => {
+        clearTimeout(timer);
+        originalReject(err);
+      };
+    });
+  }
+  /* --------------------------- vision / tasks -------------------------- */
+  async runTask(slotId, req) {
+    const slot = this.slots[slotId];
+    const targetModelId = req.modelId || slot.desiredModelId;
+    if (!targetModelId) throw new SchedulerError("model", "No model is selected for this task.");
+    if (!slot.worker || slot.loadedModelId !== targetModelId) {
+      await this.load(slotId, {
+        modelId: targetModelId,
+        runtime: req.runtime,
+        preferDevice: req.preferDevice,
+        fallbackModelId: req.fallbackModelId,
+        signal: req.signal,
+        onStatus: req.onStatus,
+        onProgress: req.onProgress
+      });
+    }
+    if (req.signal?.aborted) throw createAbortError();
+    const worker = this.ensureWorkerReady(slot);
+    const requestId = this.nextRequestId("task");
+    const job = this.buildJob(slot, "task", requestId, {
+      firstTokenMs: req.timeoutMs || 18e4,
+      stallMs: req.timeoutMs || 18e4,
+      onStatus: req.onStatus,
+      onProgress: req.onProgress
+    });
+    slot.jobs.set(requestId, job);
+    this.setSlot(slot, { state: "running", stage: "Running local task\u2026" });
+    const onAbort = () => {
+      try {
+        worker.postMessage({ type: "STOP", requestId: this.nextRequestId("stop"), targetRequestId: requestId });
+      } catch {
+      }
+    };
+    if (req.signal) req.signal.addEventListener("abort", onAbort, { once: true });
+    const run = async () => {
+      worker.postMessage({ type: "TASK", requestId, payload: req.payload });
+      try {
+        return await job.promise;
+      } finally {
+        if (req.signal) req.signal.removeEventListener("abort", onAbort);
+      }
+    };
+    const isGpu = slot.runtime === "webllm" || slot.device.includes("webgpu") || slot.id === "imggen";
+    try {
+      return isGpu ? await this.withGpuLock(void 0, run) : await this.withLocalMutex(`slot:${slotId}`, run);
+    } catch (err) {
+      const error62 = err instanceof SchedulerError ? err : new SchedulerError(errorCodeFromMessage(String(err?.message || err)), String(err?.message || err || "Task failed."));
+      if (slot.jobs.size === 0 && slot.state === "running") {
+        this.setSlot(slot, { state: slot.loadedModelId ? "ready" : "failed", stage: "Ready", detail: error62.message });
+      }
+      throw error62;
+    } finally {
+      if (slot.idleTimer) clearTimeout(slot.idleTimer);
+      slot.idleTimer = null;
+      this.scheduleIdleOffload(slotId);
+    }
+  }
+  /* ----------------------------- offloading ---------------------------- */
+  scheduleIdleOffload(slotId) {
+    const slot = this.slots[slotId];
+    if (slot.idleTimer) clearTimeout(slot.idleTimer);
+    if (!slot.loadedModelId || slot.jobs.size > 0 || slot.loadWaiter) {
+      slot.idleTimer = null;
+      return;
+    }
+    if (slotId === "imggen") {
+      slot.idleTimer = setTimeout(() => {
+        void this.offload(slotId, "idle");
+      }, 2500);
+      const t2 = slot.idleTimer;
+      if (typeof t2?.unref === "function") t2.unref();
+      return;
+    }
+    slot.idleTimer = setTimeout(() => {
+      void this.offload(slotId, "idle");
+    }, IDLE_OFFLOAD_MS);
+    const t = slot.idleTimer;
+    if (typeof t?.unref === "function") t.unref();
+  }
+  /** Release GPU/RAM memory. Cached weights on disk are NEVER touched. */
+  async offload(slotId, reason = "user") {
+    this.abortLoad(slotId);
+    return this.enqueueSlot(slotId, () => this.offloadInternal(slotId, reason));
+  }
+  async offloadInternal(slotId, reason = "user") {
+    const slot = this.slots[slotId];
+    if (slot.idleTimer) {
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = null;
+    }
+    if (slot.loadWaiter) {
+      this.setSlot(slot, { state: "unloading", stage: "Cancelling model load\u2026" });
+      slot.loadCancel?.();
+    }
+    if (slot.jobs.size > 0) {
+      const pending = Array.from(slot.jobs.values());
+      this.stop(slotId);
+      await Promise.race([
+        Promise.allSettled(pending.map((j) => j.promise)),
+        new Promise((resolve) => setTimeout(resolve, 2500))
+      ]);
+    }
+    if (!slot.worker && !slot.loadedModelId) {
+      if (slot.state !== "offloaded" && slot.state !== "idle") this.setSlot(slot, { state: "offloaded", percent: 0, stage: "Offloaded from GPU (cached on disk \u2014 instant wake)", device: "" });
+      return;
+    }
+    this.setSlot(slot, { state: "unloading", stage: "Releasing GPU memory\u2026" });
+    const worker = slot.worker;
+    if (worker) {
+      try {
+        await new Promise((resolve) => {
+          const requestId = this.nextRequestId("unload");
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            worker.onmessage = null;
+            resolve();
+          };
+          const timer = setTimeout(finish, this.opts.offloadAckMs || 1500);
+          const prevOnMessage = worker.onmessage;
+          worker.onmessage = (ev) => {
+            const data = ev.data;
+            if (data && data.type === "UNLOADED" && (!data.requestId || data.requestId === requestId)) {
+              finish();
+              return;
+            }
+            if (prevOnMessage) prevOnMessage.call(worker, ev);
+          };
+          try {
+            worker.postMessage({ type: "UNLOAD", requestId });
+          } catch {
+            finish();
+          }
+        });
+      } finally {
+        terminateWorker(worker);
+      }
+    }
+    if (slot.worker === worker) slot.worker = null;
+    const prevLoaded = slot.loadedModelId;
+    this.setSlot(slot, {
+      loadedModelId: null,
+      state: "offloaded",
+      percent: 0,
+      device: "",
+      stage: reason === "exclusive" ? "Offloaded from GPU for an exclusive task (cached on disk \u2014 instant wake)" : "Offloaded from GPU (cached on disk \u2014 instant wake)",
+      detail: ""
+    });
+    if (prevLoaded) void touchMeta(prevLoaded).catch(() => {
+    });
+  }
+  /* --------------------------- conflict policy -------------------------- */
+  /** Prepare the vision slot. Offloads the chat LLM when it is large or memory would not fit. */
+  async prepareVisionSlot() {
+    const chat = this.slots.chat;
+    const device = await probeDevice();
+    const chatManifest = chat.loadedModelId ? getManifest(chat.loadedModelId) : null;
+    const visionManifest = getManifest("briaai/RMBG-1.4");
+    const chatNeed = chatManifest ? chatManifest.estimatedRuntimeMemoryMB : 0;
+    const visionNeed = visionManifest ? visionManifest.estimatedRuntimeMemoryMB : 520;
+    if (chat.loadedModelId) {
+      const smallChat = chatNeed <= 2200;
+      const fits = smallChat && device.tier !== "low" && chatNeed + visionNeed <= device.vramBudgetMB;
+      if (!fits) await this.offload("chat", "exclusive");
+    }
+  }
+  /** Image generation is strictly exclusive on WebGPU: offload chat and vision first. */
+  async prepareExclusiveSlot(target) {
+    for (const id of SLOT_IDS) {
+      if (id === target) continue;
+      if (this.slots[id].worker || this.slots[id].loadedModelId) await this.offload(id, "exclusive");
+    }
+  }
+  /* ------------------------------ recovery ------------------------------ */
+  async recoverSlot(slot, modelId, code, message) {
+    const now = Date.now();
+    if (now - slot.lastRecoveryAt < 45e3) {
+      this.setSlot(slot, { state: "failed", stage: "Model stopped", detail: message });
+      return false;
+    }
+    slot.lastRecoveryAt = now;
+    terminateWorker(slot.worker);
+    slot.worker = null;
+    this.setSlot(slot, { state: "recovering", stage: "Recovering local AI\u2026", detail: message });
+    const manifest = this.resolveManifest(modelId);
+    const fallbackId = manifest.fallbackModelId || "onnx-community/Qwen3-0.6B-ONNX";
+    const fallback = this.resolveManifest(fallbackId, "transformers");
+    const reasonText = code === "device_lost" ? "The GPU device was lost." : code === "oom" ? "The GPU ran out of memory." : "The AI worker stopped.";
+    try {
+      await this.load(slot.id, {
+        modelId: fallback.id,
+        runtime: fallback.runtime,
+        preferDevice: fallback.backends.includes("webgpu") && (await probeDevice()).hasWebGpu ? "webgpu" : "wasm",
+        force: true
+      });
+      this.notice(`${reasonText} Switched to ${fallback.displayName} (CPU-safe) \u2014 your chats and files are intact.`, "warn");
+      return fallback.id !== modelId;
+    } catch (err) {
+      this.setSlot(slot, {
+        state: "failed",
+        stage: "Local AI stopped",
+        detail: String(err?.message || err || message)
+      });
+      this.notice(`${reasonText} The fallback model could not start. Open Models & Storage to try again.`, "error");
+      return false;
+    }
+  }
+  /* --------------------------- delete (explicit) ------------------------ */
+  /** Delete a model's downloaded weights. ONLY call from the explicit Delete button. */
+  async deleteModel(modelId) {
+    const manifest = getManifest(modelId);
+    const runtime = manifest ? manifest.runtime : /-MLC$/i.test(modelId) ? "webllm" : "transformers";
+    for (const id of SLOT_IDS) {
+      const slot = this.slots[id];
+      if (slot.loadedModelId === modelId || slot.desiredModelId === modelId) {
+        await this.offload(id, "delete-model");
+      }
+    }
+    const url2 = runtime === "webllm" ? this.opts.workerUrls.llm : manifest && manifest.task === "voice_asr" ? this.opts.workerUrls.voice || this.opts.workerUrls.onnx : manifest && manifest.task === "chat" ? this.opts.workerUrls.onnx : this.opts.workerUrls.vision || this.opts.workerUrls.onnx;
+    if (url2) {
+      try {
+        const worker = new Worker(url2);
+        await new Promise((resolve) => {
+          const requestId = this.nextRequestId("del");
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            terminateWorker(worker);
+            resolve();
+          };
+          const timer = setTimeout(finish, 2e4);
+          worker.onmessage = (ev) => {
+            const data = ev.data;
+            if (data && (data.type === "UNLOADED" || data.type === "ERROR") && data.requestId === requestId) finish();
+          };
+          worker.onerror = finish;
+          worker.postMessage({ type: "DELETE_CACHE", requestId, modelId });
+        });
+      } catch {
+      }
+    }
+    try {
+      await deleteModelCacheFiles(modelId);
+    } catch {
+    }
+    await deleteMeta(modelId);
+    for (const id of SLOT_IDS) {
+      const slot = this.slots[id];
+      if (!slot.loadedModelId && slot.desiredModelId === modelId && slot.state !== "offloaded") {
+        this.setSlot(slot, { state: "offloaded", stage: "Model removed from this device", percent: 0 });
+      }
+    }
+    await refreshStorage();
+    this.emit();
+  }
+  async storageSummary() {
+    const storage = await refreshStorage();
+    const device = await probeDevice();
+    const installed = await listMeta();
+    return { ...storage, persisted: device.persisted, installed };
+  }
+  /** Detect models whose browser cache was evicted and models with newer manifest versions. */
+  async reconcileCaches() {
+    const report = await reconcileModelCaches(MODEL_MANIFESTS);
+    if (report.evicted.length) {
+      for (const ev of report.evicted) {
+        const chatSlot = this.slots.chat;
+        if (!chatSlot.loadedModelId && chatSlot.desiredModelId === ev.modelId) {
+          this.setSlot(chatSlot, { state: "idle", stage: "Cached model was cleared by your browser", detail: "Re-download to continue using AI." });
+        }
+      }
+    }
+    return report;
+  }
+  /** Pick an existing cached + compatible chat model on subsequent visits so it can auto-load without re-downloading. */
+  async pickAutoLoadModel(preferredId) {
+    const device = await probeDevice();
+    const reconciliation = await this.reconcileCaches();
+    const installedSorted = reconciliation.installed.slice().sort((a, b) => String(b.lastUsedAt || "").localeCompare(String(a.lastUsedAt || "")));
+    const candidates = [];
+    if (preferredId) candidates.push(preferredId);
+    for (const meta3 of installedSorted) {
+      if (!candidates.includes(meta3.modelId)) candidates.push(meta3.modelId);
+    }
+    for (const m of MODEL_MANIFESTS) {
+      if (m.task === "chat" && !candidates.includes(m.id)) candidates.push(m.id);
+    }
+    for (const id of candidates) {
+      const manifest = getManifest(id);
+      if (!manifest || manifest.task !== "chat") continue;
+      const cached4 = await this.isCached(id);
+      if (!cached4) continue;
+      const compatibility = assessModelCompatibility(manifest, device, { cached: true });
+      if (compatibility.allowed) return { modelId: id, manifest, compatibility };
+    }
+    return null;
+  }
+};
 
 // harness/src/storage/prefs.ts
 var GUEST_SESSION_KEY2 = "qt_guest_ephemeral_v1";
@@ -23674,11 +26066,11 @@ function normalizeToolName(name, known) {
 }
 function normalizeInvocations(rawCalls, knownNames, knownTools) {
   const invocations = [];
-  const rejected = [];
+  const rejected2 = [];
   rawCalls.forEach((raw, index) => {
     const originalName = String(raw.name || "").trim();
     if (originalName === "<malformed>") {
-      rejected.push({ name: "(tool call)", reason: 'Tool call arguments were not valid JSON. Send one JSON object inside <tool_call>, for example <tool_call>{"name":"people.search","arguments":{"query":"Mira"}}</tool_call>.' });
+      rejected2.push({ name: "(tool call)", reason: 'Tool call arguments were not valid JSON. Send one JSON object inside <tool_call>, for example <tool_call>{"name":"people.search","arguments":{"query":"Mira"}}</tool_call>.' });
       return;
     }
     let resolved = normalizeToolName(originalName, knownNames);
@@ -23691,7 +26083,7 @@ function normalizeInvocations(rawCalls, knownNames, knownTools) {
       }
     }
     if (!resolved) {
-      rejected.push({ name: originalName || "(missing name)", reason: `Unknown tool "${originalName || "(missing)"}". Use only the tools listed in Available tools.` });
+      rejected2.push({ name: originalName || "(missing name)", reason: `Unknown tool "${originalName || "(missing)"}". Use only the tools listed in Available tools.` });
       return;
     }
     let args = {};
@@ -23700,19 +26092,19 @@ function normalizeInvocations(rawCalls, knownNames, knownTools) {
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
       else if (raw.arguments.trim() === "") args = {};
       else {
-        rejected.push({ name: resolved, reason: `Arguments for ${resolved} were not valid JSON. Send one JSON object inside <tool_call>.` });
+        rejected2.push({ name: resolved, reason: `Arguments for ${resolved} were not valid JSON. Send one JSON object inside <tool_call>.` });
         return;
       }
     } else if (raw.arguments && typeof raw.arguments === "object" && !Array.isArray(raw.arguments)) {
       args = raw.arguments;
     } else if (raw.arguments != null && raw.arguments !== "") {
-      rejected.push({ name: resolved, reason: `Arguments for ${resolved} must be a JSON object.` });
+      rejected2.push({ name: resolved, reason: `Arguments for ${resolved} must be a JSON object.` });
       return;
     }
     const id = raw.id && raw.id.trim() ? raw.id.trim() : `call_${index + 1}_${Date.now().toString(36)}`;
     invocations.push({ id, name: resolved, arguments: args });
   });
-  return { invocations, rejected };
+  return { invocations, rejected: rejected2 };
 }
 function adaptToolCalls(opts) {
   const native = parseNativeToolCalls(opts.nativeToolCalls);
@@ -23725,8 +26117,16 @@ function adaptToolCalls(opts) {
   const norm = normalizeInvocations(extracted.calls, opts.knownNames, opts.knownTools);
   return { visibleText: extracted.text, ...norm };
 }
-function validateToolArgs(schema, args) {
-  const result = schema.safeParse(args);
+function validateToolArgs(schema, args, normalizer) {
+  let input2 = args;
+  if (normalizer) {
+    try {
+      input2 = normalizer(args);
+    } catch {
+      input2 = args;
+    }
+  }
+  const result = schema.safeParse(input2);
   if (result.success) return { ok: true, args: result.data };
   const issues = result.error.issues.slice(0, 6).map((issue2) => {
     const path = issue2.path && issue2.path.length ? issue2.path.join(".") : "(root)";
@@ -23918,30 +26318,39 @@ function matchFastPath(input2) {
 // harness/src/tools/domains.ts
 var DOMAIN_TOOLS = {
   workspace: ["people.search", "people.get", "branding.get_profile", "invoice.create_complete", "docs.generate_for_person"],
-  docs: ["people.search", "docs.generate_for_person", "docs.bulk_generate"],
+  docs: ["doc_intent.interpret", "doc_intent.create_dynamic", "doc_intent.edit_active", "doc_intent.validate", "docs.generate_for_person", "docs.bulk_generate"],
   sheets: ["sheet.create", "sheet.apply_patch", "sheet.query", "sheet.audit_formulas", "sheet.export"],
-  pdf_files: ["pdf.scan_and_extract", "pdf.merge"],
-  image_studio: ["image_studio.process"],
+  pdf_files: ["pdf.scan_and_extract", "pdf.merge", "pdf.split", "pdf.extract_pages", "pdf.rotate", "pdf.compress"],
+  image_studio: ["image_studio.process", "image_studio.batch", "file.create_zip"],
   image_gen: ["image_gen.create"],
-  web: ["web.search", "web.read_url"]
+  text_tools: ["text.transform"],
+  web: ["web.search", "web.read_url"],
+  docgen: ["set_theme", "get_outline_summary", "inspect_layout", "request_media_slot", "doc_create_outline", "doc_append_blocks", "doc_add_table", "doc_add_visual", "doc_patch_block"],
+  slides: ["set_theme", "get_outline_summary", "inspect_layout", "request_media_slot", "slide_create_outline", "slide_create", "slide_patch_zone", "slide_split", "slide_add_visual"]
 };
 var DOMAIN_LABELS = {
   workspace: "Workspace (people, branding, invoicing)",
   docs: "Documents (letters, payslips, certificates, bulk)",
   sheets: "Spreadsheets (formula-first grids, CSV/XLSX import and export)",
-  pdf_files: "PDF files (extract, OCR, merge)",
-  image_studio: "Image Studio (crop, resize, compress, background removal)",
+  pdf_files: "PDF files (extract, OCR, merge, split, rotate, compress)",
+  image_studio: "Image Studio (crop, resize, convert, batch ZIP, compress, background removal)",
   image_gen: "Local image generation (experimental)",
-  web: "Web search and page reading"
+  text_tools: "Text tools (clean, format, keywords, readability stats)",
+  web: "Web search and page reading",
+  docgen: "Documents (structured generation with deterministic pagination)",
+  slides: "Presentations (structured slides with deterministic layout)"
 };
 var DOMAIN_PATTERNS = [
   { domain: "workspace", re: /\b(invoice|invoicing|bill|receipt|gst|vat|quotation|proforma|customer|client|vendor|people|person|employee|team|staff|brand|branding|letterhead|logo|company profile|gstin)\b/i, weight: 2 },
   { domain: "docs", re: /\b(payslip|salary slip|joining letter|offer letter|relieving|experience letter|termination|nda|agreement|contract|letter|certificate|bonafide|marksheet|document|form|bulk|rows|template)\b/i, weight: 2 },
   { domain: "sheets", re: /\b(spreadsheet|spreadsheets|sheet|sheets|excel|xlsx|csv|workbook|expense tracker|invoice ledger|monthly budget|payroll sheet|inventory tracker|attendance sheet|sales pipeline|project tracker|formula|formulas|sum|totals?|gst totals|column|columns|append rows?|add rows?)\b/i, weight: 3 },
-  { domain: "pdf_files", re: /\b(pdf|pdfs|merge|combine|extract text|ocr|scan(?:ned)?|pages?)\b/i, weight: 2 },
-  { domain: "image_studio", re: /\b(image|photo|picture|background|bg removal|remove bg|crop|resize|compress|upscale|stitch|erase|metadata|exif|passport photo)\b/i, weight: 2 },
+  { domain: "pdf_files", re: /\b(pdf|pdfs|merge|combine|split|rotate|extract\s+(?:text|pages)|ocr|scan(?:ned)?|pages?)\b/i, weight: 2 },
+  { domain: "image_studio", re: /\b(image|images|photo|photos|picture|webp|thumbnail|zip|batch|convert|background|bg removal|remove bg|crop|resize|compress|upscale|stitch|erase|metadata|exif|passport photo)\b/i, weight: 2 },
   { domain: "image_gen", re: /\b(generate (?:an? )?(?:image|picture|photo|illustration|artwork)|create (?:an? )?(?:image|picture|illustration|artwork)|draw (?:me|an? )|imagine)\b/i, weight: 3 },
-  { domain: "web", re: /\b(search (?:the )?(?:web|internet|online)|look up online|latest news|current price|website|webpage|read (?:this )?(?:url|page|link)|https?:\/\/|browse|google)\b/i, weight: 2 }
+  { domain: "text_tools", re: /\b(keywords?|word\s*count|readability|dedupe|deduplicate|sort\s+lines|slugify|clean\s+(?:spacing|text)|format\s+bullets)\b/i, weight: 2 },
+  { domain: "web", re: /\b(search (?:the )?(?:web|internet|online)|look up online|latest news|current price|website|webpage|read (?:this )?(?:url|page|link)|https?:\/\/|browse|google)\b/i, weight: 2 },
+  { domain: "slides", re: /\b(presentation|slide\s*deck|slides?|deck|pitch\s*deck|keynote|powerpoint|pptx)\b/i, weight: 4 },
+  { domain: "docgen", re: /\b(create|make|generate|write|draft|prepare|build|compose)\b[^.\n]{0,70}\b(document|report|memo|proposal|white\s*paper|whitepaper|manual|guide|article|brief|handbook|policy|specification)\b/i, weight: 4 }
 ];
 function routeDomains(text, attachments = [], privacyMode = "local-first") {
   const source = String(text || "");
@@ -23958,6 +26367,8 @@ function routeDomains(text, attachments = [], privacyMode = "local-first") {
   }
   if (privacyMode === "air-gapped") delete scores.web;
   const ranked = Object.entries(scores).filter(([domain2, score]) => score > 0 && domain2 in DOMAIN_TOOLS).sort((a, b) => b[1] - a[1]);
+  if ((scores.slides || 0) >= 4) return { domains: ["slides"], scores };
+  if ((scores.docgen || 0) >= 4) return { domains: ["docgen"], scores };
   const domains = [];
   ranked.forEach(([domain2], idx) => {
     if (idx < 2) domains.push(domain2);
@@ -23981,7 +26392,7 @@ function toolsForDomains(domains, privacyMode, available) {
       if (available.has(name) && !names.includes(name)) names.push(name);
     });
   });
-  return names.slice(0, 6);
+  return names.slice(0, 9);
 }
 
 // harness/src/tools/schemas.ts
@@ -24031,13 +26442,34 @@ var pdfScanExtractSchema = external_exports.object({
 var pdfMergeSchema = external_exports.object({
   attachmentIds: external_exports.array(external_exports.string().trim().min(1).max(80)).min(2).max(40)
 }).strict();
+var pdfSplitSchema = external_exports.object({
+  attachmentId: external_exports.string().trim().min(1).max(80),
+  groups: external_exports.string().trim().min(1).max(200).optional(),
+  everyNPages: external_exports.number().int().min(1).max(500).optional()
+}).strict();
+var pdfExtractPagesSchema = external_exports.object({
+  attachmentId: external_exports.string().trim().min(1).max(80),
+  pages: external_exports.string().trim().min(1).max(200)
+}).strict();
+var pdfRotateSchema = external_exports.object({
+  attachmentId: external_exports.string().trim().min(1).max(80),
+  degrees: external_exports.union([external_exports.literal(90), external_exports.literal(180), external_exports.literal(270), external_exports.literal(-90)]),
+  pages: external_exports.string().trim().min(1).max(200).optional()
+}).strict();
+var pdfCompressSchema = external_exports.object({
+  attachmentId: external_exports.string().trim().min(1).max(80),
+  mode: external_exports.enum(["lossless", "raster"]).optional(),
+  quality: external_exports.number().min(0.2).max(1).optional(),
+  dpi: external_exports.number().int().min(72).max(300).optional()
+}).strict();
 var imageStudioProcessSchema = external_exports.object({
-  op: external_exports.enum(["crop", "resize", "stitch", "compress", "strip_metadata", "remove_bg", "erase_object", "upscale"]),
+  op: external_exports.enum(["crop", "resize", "stitch", "compress", "convert", "thumbnail", "strip_metadata", "remove_bg", "erase_object", "upscale"]),
   attachmentId: external_exports.string().trim().min(1).max(80).optional(),
   attachmentIds: external_exports.array(external_exports.string().trim().min(1).max(80)).max(12).optional(),
   width: external_exports.number().int().min(8).max(12e3).optional(),
   height: external_exports.number().int().min(8).max(12e3).optional(),
   aspect: external_exports.string().trim().regex(/^\d{1,2}:\d{1,2}$/).optional(),
+  format: external_exports.enum(["png", "jpeg", "jpg", "webp"]).optional(),
   quality: external_exports.number().min(0.1).max(1).optional(),
   maxKB: external_exports.number().int().min(4).max(5e4).optional(),
   region: external_exports.object({
@@ -24047,6 +26479,25 @@ var imageStudioProcessSchema = external_exports.object({
     h: external_exports.number().positive().max(1)
   }).strict().optional(),
   direction: external_exports.enum(["horizontal", "vertical"]).optional()
+}).strict();
+var imageBatchSchema = external_exports.object({
+  attachmentIds: external_exports.array(external_exports.string().trim().min(1).max(80)).max(50).optional(),
+  format: external_exports.enum(["png", "jpeg", "jpg", "webp"]).optional(),
+  width: external_exports.number().int().min(8).max(12e3).optional(),
+  height: external_exports.number().int().min(8).max(12e3).optional(),
+  quality: external_exports.number().min(0.1).max(1).optional(),
+  maxKB: external_exports.number().int().min(4).max(5e4).optional(),
+  createZip: external_exports.boolean().optional(),
+  zipName: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var fileCreateZipSchema = external_exports.object({
+  attachmentIds: external_exports.array(external_exports.string().trim().min(1).max(80)).min(1).max(100).optional(),
+  filename: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var textTransformSchema = external_exports.object({
+  op: external_exports.enum(["clean", "summarize_stats", "extract_keywords", "format_bullets", "slugify", "dedupe_lines", "sort_lines", "fix_spacing"]),
+  text: external_exports.string().min(1).max(1e5),
+  maxKeywords: external_exports.number().int().min(1).max(30).optional()
 }).strict();
 var imageGenCreateSchema = external_exports.object({
   prompt: external_exports.string().trim().min(3).max(600),
@@ -24066,6 +26517,14 @@ var toolsDiscoverSchema = external_exports.object({
 }).strict();
 
 // harness/src/tools/registry.ts
+var DEFAULT_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    ok: { type: "boolean" },
+    summary: { type: "string" },
+    data: { type: "object" }
+  }
+};
 var ToolRegistry = class {
   tools = /* @__PURE__ */ new Map();
   constructor(tools = []) {
@@ -24083,6 +26542,64 @@ var ToolRegistry = class {
   }
   list() {
     return Array.from(this.tools.values());
+  }
+  metadataOf(tool) {
+    const isExternal = tool.permission === "external_network";
+    const requiresConfirmation = tool.requiresConfirmation !== void 0 ? tool.requiresConfirmation : tool.permission === "destructive" || tool.experimental || isExternal ? "conditional" : false;
+    return {
+      id: tool.id || tool.name,
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.parameters,
+      outputSchema: tool.outputSchema || DEFAULT_OUTPUT_SCHEMA,
+      requiredPermissions: tool.permission,
+      executionLocation: tool.executionLocation || (isExternal ? "hosted" : "browser"),
+      validationRequirements: tool.validationSummary || "Strict Zod schema validation (unknown fields rejected)",
+      requiresConfirmation
+    };
+  }
+  listCatalog(privacyMode = "local-first") {
+    return this.list().filter((t) => !isExternalToolHidden(t, privacyMode)).map((t) => this.metadataOf(t));
+  }
+  /** Validate and execute an allowlisted ToolRequest without eval or dynamic code execution. */
+  async executeRequest(req, ctx) {
+    if (!req || typeof req.tool !== "string" || !req.tool.trim()) {
+      return { status: "error", error: "Tool name is required." };
+    }
+    const tool = this.tools.get(req.tool.trim());
+    if (!tool) {
+      return { status: "error", error: `Unknown tool "${req.tool}".` };
+    }
+    if (isExternalToolHidden(tool, ctx.privacyMode)) {
+      return { status: "error", error: `Tool "${tool.name}" is blocked in ${ctx.privacyMode} mode.` };
+    }
+    const gate = checkPermission(tool.permission, ctx.privacyMode, { confirmed: ctx.confirmed });
+    if (!gate.allowed) {
+      return {
+        status: gate.needsConfirm ? "warning" : "error",
+        error: gate.reason || gate.needsConfirm?.message || "Permission required.",
+        ...gate.needsConfirm ? { data: { needsConfirmation: gate.needsConfirm } } : {}
+      };
+    }
+    const validation = validateToolArgs(tool.zod, req.arguments ?? {}, tool.normalizeArgs);
+    if (!validation.ok) {
+      return { status: "error", error: `Invalid arguments for ${tool.name}: ${validation.error}` };
+    }
+    try {
+      const res = await tool.execute(validation.args, ctx);
+      if (res.needsConfirmation || res.needsInput) {
+        return {
+          status: "warning",
+          data: { summary: res.summary, needsConfirmation: res.needsConfirmation, needsInput: res.needsInput, ...res.data && typeof res.data === "object" ? res.data : {} }
+        };
+      }
+      if (!res.ok) {
+        return { status: "error", error: res.error || res.summary, data: res.data };
+      }
+      return { status: "success", data: { summary: res.summary, ...res.artifacts ? { artifacts: res.artifacts } : {}, ...res.data !== void 0 ? { result: res.data } : {} } };
+    } catch (err) {
+      return { status: "error", error: String(err?.message || err || "Tool execution failed.") };
+    }
   }
   availableNames(privacyMode) {
     const names = /* @__PURE__ */ new Set();
@@ -24135,10 +26652,11 @@ var ToolRegistry = class {
       name: "tools.discover",
       description: "Find more local tools by keyword when the tools listed for this request are not enough. Returns matching tool names, descriptions and JSON schemas.",
       permission: "read",
-      domains: ["workspace", "docs", "sheets", "pdf_files", "image_studio", "image_gen", "web"],
+      executionLocation: "browser",
+      domains: ["workspace", "docs", "sheets", "pdf_files", "image_studio", "image_gen", "text_tools", "web"],
       parameters: {
         type: "object",
-        properties: { query: { type: "string", description: 'What you want to do, for example "merge pdf", "remove background", "bulk letters"' } },
+        properties: { query: { type: "string", description: 'What you want to do, for example "merge pdf", "split pdf", "batch convert images to webp", "remove background", "extract keywords"' } },
         required: ["query"],
         additionalProperties: false
       },
@@ -25021,6 +27539,498 @@ var CORE_TOOLS = [
   }
 ];
 
+// harness/src/tools/pdf-tools.ts
+async function readPdfAttachment(attachmentId, ctx) {
+  const engine = getPdfEngine();
+  if (!engine) return { ok: false, res: { ok: false, summary: "The PDF engine is not loaded.", error: "pdf_unavailable" } };
+  const att = ctx.runtime.findAttachment(attachmentId);
+  if (!att) return { ok: false, res: { ok: false, summary: `Attachment ${attachmentId} was not found. Attach the PDF again.`, error: "attachment_not_found" } };
+  if (att.manifest.kind !== "pdf") return { ok: false, res: { ok: false, summary: `${att.manifest.name} is not a PDF.`, error: "not_pdf" } };
+  if (!att.file) return { ok: false, res: { ok: false, summary: `The bytes for ${att.manifest.name} are not available. Attach the file again.`, error: "missing_bytes" } };
+  const bytes = new Uint8Array(await att.file.arrayBuffer());
+  return { ok: true, att, bytes, engine };
+}
+async function pdfSplit(args, ctx) {
+  const loaded2 = await readPdfAttachment(args.attachmentId, ctx);
+  if (!loaded2.ok) return loaded2.res;
+  const { att, bytes, engine } = loaded2;
+  if (typeof engine.splitGroups !== "function") return { ok: false, summary: "PDF splitting is unavailable.", error: "pdf_split_unavailable" };
+  const doc = await engine.loadLibDoc(bytes);
+  const count = doc.getPageCount();
+  let groups;
+  if (args.groups && typeof engine.parseGroups === "function") {
+    groups = engine.parseGroups(args.groups, count);
+  } else {
+    const step = Math.max(1, args.everyNPages || 1);
+    groups = [];
+    for (let i = 0; i < count; i += step) {
+      groups.push(Array.from({ length: Math.min(step, count - i) }, (_, k) => i + k));
+    }
+  }
+  const parts = await engine.splitGroups(bytes, groups);
+  const base = safeFileName(att.manifest.name.replace(/\.pdf$/i, "") || "document");
+  if (parts.length === 1) {
+    const outBytes = parts[0] instanceof Uint8Array ? parts[0] : new Uint8Array(parts[0]);
+    const artifact2 = {
+      id: `art_pdf_split_${Date.now().toString(36)}`,
+      kind: "pdf",
+      title: `Split PDF: ${att.manifest.name}`,
+      subtitle: `${groups[0]?.length || count} page(s)`,
+      openRoute: "#/pdftools",
+      downloadName: `${base}-part-1.pdf`,
+      mime: "application/pdf",
+      dataUrl: bytesToDataUrl(outBytes, "application/pdf")
+    };
+    return { ok: true, summary: `Split ${att.manifest.name} into 1 PDF part.`, data: { parts: 1, totalPages: count }, artifacts: [artifact2] };
+  }
+  const zipEntries = parts.map((p, idx) => ({
+    name: `${base}-part-${String(idx + 1).padStart(2, "0")}.pdf`,
+    data: p instanceof Uint8Array ? p : new Uint8Array(p)
+  }));
+  const zip = zipStore(zipEntries);
+  const artifact = {
+    id: `art_pdf_split_zip_${Date.now().toString(36)}`,
+    kind: "zip",
+    title: `Split PDF (${parts.length} parts)`,
+    subtitle: `${att.manifest.name} \xB7 ZIP`,
+    openRoute: "#/pdftools",
+    downloadName: `${base}-split-${parts.length}-parts.zip`,
+    mime: "application/zip",
+    dataUrl: bytesToDataUrl(zip, "application/zip")
+  };
+  ctx.onStep?.({ label: `Split ${att.manifest.name} into ${parts.length} PDFs`, status: "done" });
+  return {
+    ok: true,
+    summary: `Split ${att.manifest.name} (${count} pages) into ${parts.length} PDF files and packed them into a ZIP.`,
+    data: { parts: parts.length, totalPages: count },
+    artifacts: [artifact]
+  };
+}
+async function pdfExtractPages(args, ctx) {
+  const loaded2 = await readPdfAttachment(args.attachmentId, ctx);
+  if (!loaded2.ok) return loaded2.res;
+  const { att, bytes, engine } = loaded2;
+  if (typeof engine.extract !== "function" || typeof engine.parsePages !== "function") {
+    return { ok: false, summary: "PDF page extraction is unavailable.", error: "pdf_extract_unavailable" };
+  }
+  const doc = await engine.loadLibDoc(bytes);
+  const count = doc.getPageCount();
+  const pages = engine.parsePages(args.pages, count);
+  const out = await engine.extract(bytes, pages);
+  const outBytes = out instanceof Uint8Array ? out : new Uint8Array(out);
+  const base = safeFileName(att.manifest.name.replace(/\.pdf$/i, "") || "document");
+  const artifact = {
+    id: `art_pdf_extract_${Date.now().toString(36)}`,
+    kind: "pdf",
+    title: `Extracted pages: ${att.manifest.name}`,
+    subtitle: `${pages.length} of ${count} page(s)`,
+    openRoute: "#/pdftools",
+    downloadName: `${base}-extracted.pdf`,
+    mime: "application/pdf",
+    dataUrl: bytesToDataUrl(outBytes, "application/pdf")
+  };
+  ctx.onStep?.({ label: `Extracted ${pages.length} page(s)`, status: "done" });
+  return {
+    ok: true,
+    summary: `Extracted ${pages.length} page(s) (${args.pages}) from ${att.manifest.name} into "${artifact.downloadName}".`,
+    data: { extractedPages: pages.map((p) => p + 1), bytes: outBytes.length },
+    artifacts: [artifact]
+  };
+}
+async function pdfRotate(args, ctx) {
+  const loaded2 = await readPdfAttachment(args.attachmentId, ctx);
+  if (!loaded2.ok) return loaded2.res;
+  const { att, bytes, engine } = loaded2;
+  if (typeof engine.rotate !== "function") return { ok: false, summary: "PDF rotation is unavailable.", error: "pdf_rotate_unavailable" };
+  const doc = await engine.loadLibDoc(bytes);
+  const count = doc.getPageCount();
+  const pages = args.pages && typeof engine.parsePages === "function" ? engine.parsePages(args.pages, count) : null;
+  const out = await engine.rotate(bytes, pages, args.degrees);
+  const outBytes = out instanceof Uint8Array ? out : new Uint8Array(out);
+  const base = safeFileName(att.manifest.name.replace(/\.pdf$/i, "") || "document");
+  const artifact = {
+    id: `art_pdf_rot_${Date.now().toString(36)}`,
+    kind: "pdf",
+    title: `Rotated PDF (${args.degrees}\xB0): ${att.manifest.name}`,
+    subtitle: `${pages ? `${pages.length} page(s)` : `All ${count} page(s)`}`,
+    openRoute: "#/pdftools",
+    downloadName: `${base}-rotated.pdf`,
+    mime: "application/pdf",
+    dataUrl: bytesToDataUrl(outBytes, "application/pdf")
+  };
+  ctx.onStep?.({ label: `Rotated ${att.manifest.name} by ${args.degrees}\xB0`, status: "done" });
+  return {
+    ok: true,
+    summary: `Rotated ${pages ? `${pages.length} page(s)` : "all pages"} of ${att.manifest.name} by ${args.degrees}\xB0 locally.`,
+    data: { degrees: args.degrees, bytes: outBytes.length },
+    artifacts: [artifact]
+  };
+}
+async function pdfCompress(args, ctx) {
+  const loaded2 = await readPdfAttachment(args.attachmentId, ctx);
+  if (!loaded2.ok) return loaded2.res;
+  const { att, bytes, engine } = loaded2;
+  if (typeof engine.compress !== "function") return { ok: false, summary: "PDF compression is unavailable.", error: "pdf_compress_unavailable" };
+  const out = await engine.compress(bytes, {
+    mode: args.mode === "raster" ? "raster" : "lossless",
+    quality: args.quality ?? 0.72,
+    dpi: args.dpi ?? 150
+  });
+  const outBytes = out instanceof Uint8Array ? out : new Uint8Array(out);
+  const base = safeFileName(att.manifest.name.replace(/\.pdf$/i, "") || "document");
+  const beforeKB = Math.max(1, Math.round(bytes.length / 1024));
+  const afterKB = Math.max(1, Math.round(outBytes.length / 1024));
+  const artifact = {
+    id: `art_pdf_cmp_${Date.now().toString(36)}`,
+    kind: "pdf",
+    title: `Compressed PDF: ${att.manifest.name}`,
+    subtitle: `${beforeKB} KB \u2192 ${afterKB} KB`,
+    openRoute: "#/pdftools",
+    downloadName: `${base}-compressed.pdf`,
+    mime: "application/pdf",
+    dataUrl: bytesToDataUrl(outBytes, "application/pdf")
+  };
+  ctx.onStep?.({ label: `Compressed ${att.manifest.name} (${beforeKB} KB \u2192 ${afterKB} KB)`, status: "done" });
+  return {
+    ok: true,
+    summary: `Compressed ${att.manifest.name} from ${beforeKB} KB to ${afterKB} KB locally.`,
+    data: { beforeBytes: bytes.length, afterBytes: outBytes.length },
+    artifacts: [artifact]
+  };
+}
+var PDF_EXTRA_TOOLS = [
+  {
+    name: "pdf.split",
+    description: 'Split an attached PDF locally into multiple PDFs by page groups (for example "1-3, 4-6") or every N pages, returning a PDF or ZIP artifact.',
+    permission: "write_local",
+    executionLocation: "browser",
+    domains: ["pdf_files"],
+    composite: true,
+    aliases: ["split pdf", "divide pdf"],
+    pipeline: ["read PDF", "split page groups", "pack ZIP artifact"],
+    parameters: {
+      type: "object",
+      properties: {
+        attachmentId: { type: "string", description: "Id or filename of the attached PDF" },
+        groups: { type: "string", description: 'Comma-separated page ranges, e.g. "1-3, 4-6"' },
+        everyNPages: { type: "integer", minimum: 1, maximum: 500, description: "Split every N pages (default 1 page per file)" }
+      },
+      required: ["attachmentId"],
+      additionalProperties: false
+    },
+    zod: pdfSplitSchema,
+    execute: (args, ctx) => pdfSplit(args, ctx)
+  },
+  {
+    name: "pdf.extract_pages",
+    description: 'Extract specific pages (for example "1, 3-5") from an attached PDF into a new PDF artifact locally.',
+    permission: "write_local",
+    executionLocation: "browser",
+    domains: ["pdf_files"],
+    composite: true,
+    aliases: ["extract pdf pages"],
+    pipeline: ["read PDF", "copy selected pages", "create PDF artifact"],
+    parameters: {
+      type: "object",
+      properties: {
+        attachmentId: { type: "string", description: "Id or filename of the attached PDF" },
+        pages: { type: "string", description: 'Pages to extract, e.g. "1, 3-5"' }
+      },
+      required: ["attachmentId", "pages"],
+      additionalProperties: false
+    },
+    zod: pdfExtractPagesSchema,
+    execute: (args, ctx) => pdfExtractPages(args, ctx)
+  },
+  {
+    name: "pdf.rotate",
+    description: "Rotate pages of an attached PDF locally by 90, 180, 270, or -90 degrees.",
+    permission: "write_local",
+    executionLocation: "browser",
+    domains: ["pdf_files"],
+    composite: true,
+    aliases: ["rotate pdf"],
+    pipeline: ["read PDF", "rotate pages", "create PDF artifact"],
+    parameters: {
+      type: "object",
+      properties: {
+        attachmentId: { type: "string", description: "Id or filename of the attached PDF" },
+        degrees: { type: "integer", enum: [90, 180, 270, -90], description: "Rotation angle in degrees" },
+        pages: { type: "string", description: 'Optional pages to rotate, e.g. "1-2"' }
+      },
+      required: ["attachmentId", "degrees"],
+      additionalProperties: false
+    },
+    zod: pdfRotateSchema,
+    execute: (args, ctx) => pdfRotate(args, ctx)
+  },
+  {
+    name: "pdf.compress",
+    description: "Compress an attached PDF locally in the browser (lossless structure pack or rasterized compression).",
+    permission: "write_local",
+    executionLocation: "browser",
+    domains: ["pdf_files"],
+    composite: true,
+    aliases: ["compress pdf", "shrink pdf"],
+    pipeline: ["read PDF", "compress locally", "create PDF artifact"],
+    parameters: {
+      type: "object",
+      properties: {
+        attachmentId: { type: "string", description: "Id or filename of the attached PDF" },
+        mode: { type: "string", enum: ["lossless", "raster"], description: "lossless (default) or raster for heavy image compression" },
+        quality: { type: "number", minimum: 0.2, maximum: 1 },
+        dpi: { type: "integer", minimum: 72, maximum: 300 }
+      },
+      required: ["attachmentId"],
+      additionalProperties: false
+    },
+    zod: pdfCompressSchema,
+    execute: (args, ctx) => pdfCompress(args, ctx)
+  }
+];
+
+// harness/src/tools/file-tools.ts
+async function fileCreateZip(args, ctx) {
+  const all = ctx.attachments.filter((a) => Boolean(a.file));
+  let selected;
+  if (args.attachmentIds && args.attachmentIds.length) {
+    selected = args.attachmentIds.map((id) => all.find((a) => a.manifest.id === id || a.manifest.name === id)).filter((a) => Boolean(a));
+  } else {
+    selected = all;
+  }
+  if (!selected.length) {
+    return { ok: false, summary: "Attach one or more files first to create a ZIP archive.", error: "no_files" };
+  }
+  const entries = [];
+  const usedNames = /* @__PURE__ */ new Set();
+  for (const att of selected) {
+    let name = att.manifest.name || `file-${entries.length + 1}`;
+    if (usedNames.has(name)) {
+      const dot = name.lastIndexOf(".");
+      const stem = dot > 0 ? name.slice(0, dot) : name;
+      const ext = dot > 0 ? name.slice(dot) : "";
+      name = `${stem}-${entries.length + 1}${ext}`;
+    }
+    usedNames.add(name);
+    entries.push({ name, data: new Uint8Array(await att.file.arrayBuffer()) });
+  }
+  const zip = zipStore(entries);
+  const baseName = safeFileName((args.filename || "quiktools-files").replace(/\.zip$/i, "")) || "quiktools-files";
+  const artifact = {
+    id: `art_zip_${Date.now().toString(36)}`,
+    kind: "zip",
+    title: `${baseName}.zip (${entries.length} file${entries.length === 1 ? "" : "s"})`,
+    subtitle: `${Math.max(1, Math.round(zip.length / 1024))} KB \xB7 ZIP`,
+    downloadName: `${baseName}.zip`,
+    mime: "application/zip",
+    dataUrl: bytesToDataUrl(zip, "application/zip")
+  };
+  ctx.onStep?.({ label: `Packed ${entries.length} file(s) into ZIP`, status: "done" });
+  return {
+    ok: true,
+    summary: `Packed ${entries.length} file(s) locally into "${artifact.downloadName}" (${Math.max(1, Math.round(zip.length / 1024))} KB).`,
+    data: { fileCount: entries.length, bytes: zip.length, downloadName: artifact.downloadName },
+    artifacts: [artifact]
+  };
+}
+var FILE_TOOLS = [
+  {
+    name: "file.create_zip",
+    description: "Create a downloadable ZIP archive locally in the browser from attached files.",
+    permission: "write_local",
+    executionLocation: "browser",
+    domains: ["pdf_files", "image_studio", "docs"],
+    composite: true,
+    aliases: ["create zip", "zip files", "archive files"],
+    pipeline: ["read attached files", "build ZIP in browser", "return ZIP artifact"],
+    parameters: {
+      type: "object",
+      properties: {
+        attachmentIds: { type: "array", items: { type: "string" }, description: "Optional attachment ids or filenames (defaults to all attached files)" },
+        filename: { type: "string", description: "Output ZIP filename without path" }
+      },
+      additionalProperties: false
+    },
+    zod: fileCreateZipSchema,
+    execute: (args, ctx) => fileCreateZip(args, ctx)
+  }
+];
+
+// harness/src/tools/text-tools.ts
+var STOP_WORDS = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "are",
+  "but",
+  "not",
+  "you",
+  "all",
+  "can",
+  "had",
+  "her",
+  "was",
+  "one",
+  "our",
+  "out",
+  "with",
+  "that",
+  "this",
+  "from",
+  "they",
+  "have",
+  "been",
+  "were",
+  "said",
+  "each",
+  "which",
+  "their",
+  "time",
+  "will",
+  "about",
+  "many",
+  "then",
+  "them",
+  "these",
+  "some",
+  "would",
+  "make",
+  "like",
+  "into",
+  "more",
+  "very",
+  "when",
+  "what",
+  "your",
+  "just",
+  "know",
+  "take",
+  "into",
+  "year",
+  "good",
+  "could",
+  "than",
+  "other",
+  "only",
+  "also",
+  "such",
+  "there",
+  "where",
+  "while",
+  "should",
+  "after",
+  "before",
+  "because",
+  "between",
+  "through"
+]);
+function analyzeTextStats(text) {
+  const s = String(text || "").trim();
+  const words = s ? s.split(/\s+/).filter(Boolean).length : 0;
+  const sentences = s ? (s.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || []).filter((x) => x.trim().length > 0).length : 0;
+  const paragraphs = s ? s.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0;
+  return {
+    words,
+    sentences,
+    paragraphs,
+    characters: s.length,
+    readingMinutes: Math.max(1, Math.ceil(words / 200))
+  };
+}
+function extractKeywords(text, maxKeywords = 10) {
+  const counts = /* @__PURE__ */ new Map();
+  const words = String(text || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+  for (const w of words) {
+    if (STOP_WORDS.has(w)) continue;
+    counts.set(w, (counts.get(w) || 0) + 1);
+  }
+  return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, maxKeywords).map(([word]) => word);
+}
+async function textTransform(args, ctx) {
+  const raw = String(args.text || "");
+  let resultText = raw;
+  let data = {};
+  switch (args.op) {
+    case "clean":
+    case "fix_spacing": {
+      resultText = raw.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").replace(/\s+([,.;:!?])/g, "$1").trim();
+      data = { op: args.op, text: resultText };
+      break;
+    }
+    case "summarize_stats": {
+      const stats = analyzeTextStats(raw);
+      const keywords = extractKeywords(raw, args.maxKeywords || 8);
+      data = { ...stats, keywords };
+      resultText = `${stats.words} words, ${stats.sentences} sentences, ${stats.paragraphs} paragraph(s) (~${stats.readingMinutes} min read). Top keywords: ${keywords.join(", ") || "none"}.`;
+      break;
+    }
+    case "extract_keywords": {
+      const keywords = extractKeywords(raw, args.maxKeywords || 10);
+      data = { keywords };
+      resultText = keywords.join(", ");
+      break;
+    }
+    case "format_bullets": {
+      const lines = raw.split(/\r?\n|(?<=[.!?])\s+/).map((l) => l.replace(/^\s*(?:[-*•–—]|\d+[.)])\s*/, "").trim()).filter(Boolean);
+      resultText = lines.map((l) => `\u2022 ${l}`).join("\n");
+      data = { count: lines.length, text: resultText };
+      break;
+    }
+    case "slugify": {
+      resultText = raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120);
+      data = { slug: resultText };
+      break;
+    }
+    case "dedupe_lines": {
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const line of raw.split(/\r?\n/)) {
+        const key = line.trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(line.trimEnd());
+      }
+      resultText = out.join("\n");
+      data = { lines: out.length, text: resultText };
+      break;
+    }
+    case "sort_lines": {
+      const out = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
+      resultText = out.join("\n");
+      data = { lines: out.length, text: resultText };
+      break;
+    }
+  }
+  ctx.onStep?.({ label: `Formatted text (${args.op})`, status: "done" });
+  return {
+    ok: true,
+    summary: resultText,
+    data
+  };
+}
+var TEXT_TOOLS = [
+  {
+    name: "text.transform",
+    description: "Run deterministic browser-side text utilities: clean spacing/punctuation, extract keywords, compute word/readability stats, format bullet lists, deduplicate or sort lines, or slugify.",
+    permission: "read",
+    executionLocation: "browser",
+    domains: ["text_tools", "docs"],
+    aliases: ["extract keywords", "clean text", "format bullets", "word count"],
+    parameters: {
+      type: "object",
+      properties: {
+        op: { type: "string", enum: ["clean", "summarize_stats", "extract_keywords", "format_bullets", "slugify", "dedupe_lines", "sort_lines", "fix_spacing"] },
+        text: { type: "string", description: "Text to analyze or format" },
+        maxKeywords: { type: "integer", minimum: 1, maximum: 30 }
+      },
+      required: ["op", "text"],
+      additionalProperties: false
+    },
+    zod: textTransformSchema,
+    execute: (args, ctx) => textTransform(args, ctx)
+  }
+];
+
 // harness/src/test-exports.ts
 init_csv();
 
@@ -25201,6 +28211,8 @@ var OP_LABELS = {
   resize: "Resize",
   stitch: "Stitch",
   compress: "Compress",
+  convert: "Convert format",
+  thumbnail: "Thumbnail",
   strip_metadata: "Strip metadata",
   remove_bg: "Remove background",
   erase_object: "Erase object",
@@ -25217,9 +28229,9 @@ function makeCanvas(width, height) {
   return canvas;
 }
 function ctx2d(canvas) {
-  const g = canvas.getContext("2d", { willReadFrequently: true });
-  if (!g) throw new Error("Canvas is not available in this browser.");
-  return g;
+  const g2 = canvas.getContext("2d", { willReadFrequently: true });
+  if (!g2) throw new Error("Canvas is not available in this browser.");
+  return g2;
 }
 function canvasToBlob(canvas, mime, quality) {
   return new Promise((resolve, reject) => {
@@ -25254,20 +28266,20 @@ async function loadBitmap(blob) {
     }
   }
 }
-function drawFitted(g, source, w, h, dx, dy) {
-  g.imageSmoothingEnabled = true;
-  g.imageSmoothingQuality = "high";
-  g.drawImage(source, dx, dy, w, h);
+function drawFitted(g2, source, w, h, dx, dy) {
+  g2.imageSmoothingEnabled = true;
+  g2.imageSmoothingQuality = "high";
+  g2.drawImage(source, dx, dy, w, h);
 }
 async function eraseRegionFill(canvas, regionNorm) {
-  const g = ctx2d(canvas);
+  const g2 = ctx2d(canvas);
   const W = canvas.width;
   const H = canvas.height;
   const rx = Math.max(0, Math.min(W - 1, Math.round(regionNorm.x * W)));
   const ry = Math.max(0, Math.min(H - 1, Math.round(regionNorm.y * H)));
   const rw = Math.max(1, Math.min(W - rx, Math.round(regionNorm.w * W)));
   const rh = Math.max(1, Math.min(H - ry, Math.round(regionNorm.h * H)));
-  const image = g.getImageData(0, 0, W, H);
+  const image = g2.getImageData(0, 0, W, H);
   const orig = image.data;
   let sr = 0;
   let sg = 0;
@@ -25343,7 +28355,7 @@ async function eraseRegionFill(canvas, regionNorm) {
       orig[p + 3] = 255;
     }
   }
-  g.putImageData(image, 0, 0);
+  g2.putImageData(image, 0, 0);
 }
 async function runClassicalOp(op, sources, args) {
   if (op === "stitch") {
@@ -25359,16 +28371,16 @@ async function runClassicalOp(op, sources, args) {
       const totalW = direction === "horizontal" ? items.reduce((s, it) => s + it.w, 0) + gap * (items.length - 1) : Math.max(...items.map((it) => it.w));
       const totalH = direction === "horizontal" ? Math.max(...items.map((it) => it.h)) : items.reduce((s, it) => s + it.h, 0) + gap * (items.length - 1);
       const canvas = makeCanvas(totalW, totalH);
-      const g = ctx2d(canvas);
-      g.fillStyle = "#ffffff";
-      g.fillRect(0, 0, canvas.width, canvas.height);
+      const g2 = ctx2d(canvas);
+      g2.fillStyle = "#ffffff";
+      g2.fillRect(0, 0, canvas.width, canvas.height);
       let cursor = 0;
       for (const it of items) {
         if (direction === "horizontal") {
-          drawFitted(g, it.source, it.w, it.h, cursor, Math.round((totalH - it.h) / 2));
+          drawFitted(g2, it.source, it.w, it.h, cursor, Math.round((totalH - it.h) / 2));
           cursor += it.w + gap;
         } else {
-          drawFitted(g, it.source, it.w, it.h, Math.round((totalW - it.w) / 2), cursor);
+          drawFitted(g2, it.source, it.w, it.h, Math.round((totalW - it.w) / 2), cursor);
           cursor += it.h + gap;
         }
       }
@@ -25399,8 +28411,8 @@ async function runClassicalOp(op, sources, args) {
         rect = { x: Math.round(W * 0.1), y: Math.round(H * 0.1), w: Math.max(1, Math.round(W * 0.8)), h: Math.max(1, Math.round(H * 0.8)) };
       }
       const canvas = makeCanvas(rect.w, rect.h);
-      const g = ctx2d(canvas);
-      g.drawImage(source, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+      const g2 = ctx2d(canvas);
+      g2.drawImage(source, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
       const blob = await canvasToBlob(canvas, "image/png");
       return { blob, width: canvas.width, height: canvas.height, mime: "image/png", note: args.aspect ? `aspect ${args.aspect}` : "pixels cropped" };
     }
@@ -25419,18 +28431,18 @@ async function runClassicalOp(op, sources, args) {
         outH = fit.height;
       }
       const canvas = makeCanvas(outW, outH);
-      const g = ctx2d(canvas);
-      drawFitted(g, source, outW, outH, 0, 0);
+      const g2 = ctx2d(canvas);
+      drawFitted(g2, source, outW, outH, 0, 0);
       const blob = await canvasToBlob(canvas, "image/png");
       return { blob, width: outW, height: outH, mime: "image/png", note: `${W}\xD7${H} \u2192 ${outW}\xD7${outH}` };
     }
     if (op === "compress") {
       const mime = "image/jpeg";
       const canvas = makeCanvas(W, H);
-      const g = ctx2d(canvas);
-      g.fillStyle = "#ffffff";
-      g.fillRect(0, 0, W, H);
-      drawFitted(g, source, W, H, 0, 0);
+      const g2 = ctx2d(canvas);
+      g2.fillStyle = "#ffffff";
+      g2.fillRect(0, 0, W, H);
+      drawFitted(g2, source, W, H, 0, 0);
       const targetBytes = args.maxKB ? args.maxKB * 1024 : 0;
       let quality = Math.max(0.1, Math.min(1, args.quality ?? 0.85));
       let blob = await canvasToBlob(canvas, mime, quality);
@@ -25491,18 +28503,49 @@ async function runClassicalOp(op, sources, args) {
         note: `${Math.max(1, Math.round(blob.size / 1024))} KB \xB7 quality ${Math.round(quality * 100)}%`
       };
     }
+    if (op === "convert" || op === "thumbnail") {
+      const fmt2 = (args.format || (op === "thumbnail" ? "webp" : "webp")).toLowerCase();
+      const mime = fmt2 === "jpg" || fmt2 === "jpeg" ? "image/jpeg" : fmt2 === "png" ? "image/png" : "image/webp";
+      let outW = W;
+      let outH = H;
+      if (op === "thumbnail" && !args.width && !args.height) {
+        const fit = fitDimensions(W, H, 320, 320, true);
+        outW = fit.width;
+        outH = fit.height;
+      } else if (args.width || args.height) {
+        const fit = fitDimensions(W, H, args.width || void 0, args.height || void 0, true);
+        outW = fit.width;
+        outH = fit.height;
+      }
+      const canvas = makeCanvas(outW, outH);
+      const g2 = ctx2d(canvas);
+      if (mime === "image/jpeg") {
+        g2.fillStyle = "#ffffff";
+        g2.fillRect(0, 0, outW, outH);
+      }
+      drawFitted(g2, source, outW, outH, 0, 0);
+      const quality = Math.max(0.1, Math.min(1, args.quality ?? 0.88));
+      const blob = await canvasToBlob(canvas, mime, mime === "image/png" ? void 0 : quality);
+      return {
+        blob,
+        width: outW,
+        height: outH,
+        mime,
+        note: `${fmt2.toUpperCase()} \xB7 ${outW}\xD7${outH}`
+      };
+    }
     if (op === "strip_metadata") {
       const canvas = makeCanvas(W, H);
-      const g = ctx2d(canvas);
-      drawFitted(g, source, W, H, 0, 0);
+      const g2 = ctx2d(canvas);
+      drawFitted(g2, source, W, H, 0, 0);
       const blob = await canvasToBlob(canvas, "image/png");
       return { blob, width: W, height: H, mime: "image/png", note: "EXIF, GPS and XMP removed" };
     }
     if (op === "erase_object") {
       const region = args.region || { x: 0.36, y: 0.32, w: 0.28, h: 0.3 };
       const canvas = makeCanvas(W, H);
-      const g = ctx2d(canvas);
-      g.drawImage(source, 0, 0);
+      const g2 = ctx2d(canvas);
+      g2.drawImage(source, 0, 0);
       await eraseRegionFill(canvas, region);
       const blob = await canvasToBlob(canvas, "image/png");
       return { blob, width: W, height: H, mime: "image/png", note: "local patch fill (classic, no AI)" };
@@ -25515,14 +28558,14 @@ async function runClassicalOp(op, sources, args) {
 async function runVisionOp(op, sourceBlob, ctx) {
   const task = VISION_TASKS[op];
   const scheduler = ctx.runtime.scheduler;
-  const cached3 = await scheduler.isCached(task.modelId);
-  if (ctx.privacyMode === "air-gapped" && !cached3) {
+  const cached4 = await scheduler.isCached(task.modelId);
+  if (ctx.privacyMode === "air-gapped" && !cached4) {
     throw new Error(`The vision model ${task.modelId} is not cached in this browser. Air-gapped mode blocks model downloads. Open Image Studio with another privacy mode once to cache it, or switch to Local-first.`);
   }
   const bytes = new Uint8Array(await sourceBlob.arrayBuffer());
   const imageDataUrl = `data:${sourceBlob.type || "image/png"};base64,${bytesToBase64(bytes)}`;
   ctx.onStep?.({
-    label: cached3 ? `${OP_LABELS[op]}: waking the local vision model` : `${OP_LABELS[op]}: downloading the vision model (${task.sizeMB} MB, once)`,
+    label: cached4 ? `${OP_LABELS[op]}: waking the local vision model` : `${OP_LABELS[op]}: downloading the vision model (${task.sizeMB} MB, once)`,
     status: "running"
   });
   await scheduler.prepareVisionSlot();
@@ -25599,8 +28642,8 @@ async function imageStudioProcess(args, ctx) {
   }
   const vision = VISION_TASKS[op];
   if (vision) {
-    const cached3 = await ctx.runtime.scheduler.isCached(vision.modelId);
-    if (!cached3 && ctx.privacyMode !== "air-gapped" && !ctx.confirmed) {
+    const cached4 = await ctx.runtime.scheduler.isCached(vision.modelId);
+    if (!cached4 && ctx.privacyMode !== "air-gapped" && !ctx.confirmed) {
       return {
         ok: false,
         summary: "Waiting for model download confirmation.",
@@ -25667,22 +28710,119 @@ async function imageStudioProcess(args, ctx) {
     return { ok: false, summary: `${label} failed: ${message}`, error: message };
   }
 }
+async function imageStudioBatch(args, ctx) {
+  const images = ctx.attachments.filter((a) => a.manifest.kind === "image" && a.file);
+  const selected = args.attachmentIds && args.attachmentIds.length ? args.attachmentIds.map((id) => images.find((a) => a.manifest.id === id || a.manifest.name === id)).filter((a) => Boolean(a)) : images;
+  if (!selected.length) {
+    return { ok: false, summary: "No images are attached. Attach one or more images first.", error: "no_images" };
+  }
+  const fmt2 = (args.format || "webp").toLowerCase();
+  const mime = fmt2 === "jpg" || fmt2 === "jpeg" ? "image/jpeg" : fmt2 === "png" ? "image/png" : "image/webp";
+  const ext = fmt2 === "jpg" || fmt2 === "jpeg" ? "jpg" : fmt2 === "png" ? "png" : "webp";
+  const quality = Math.max(0.1, Math.min(1, args.quality ?? 0.86));
+  const createZip = args.createZip !== false && (selected.length > 1 || Boolean(args.createZip));
+  const zipEntries = [];
+  const artifacts = [];
+  const used = /* @__PURE__ */ new Set();
+  for (const att of selected) {
+    const bmp = await loadBitmap(att.file);
+    try {
+      const W = bmp.width;
+      const H = bmp.height;
+      let outW = W;
+      let outH = H;
+      if (args.width || args.height) {
+        const fit = fitDimensions(W, H, args.width || void 0, args.height || void 0, true);
+        outW = fit.width;
+        outH = fit.height;
+      }
+      const canvas = makeCanvas(outW, outH);
+      const g2 = ctx2d(canvas);
+      if (mime === "image/jpeg") {
+        g2.fillStyle = "#ffffff";
+        g2.fillRect(0, 0, outW, outH);
+      }
+      drawFitted(g2, bmp.source, outW, outH, 0, 0);
+      let blob = await canvasToBlob(canvas, mime, mime === "image/png" ? void 0 : quality);
+      if (args.maxKB && blob.size > args.maxKB * 1024 && mime !== "image/png") {
+        let lo = 0.25;
+        let hi = quality;
+        for (let i = 0; i < 5; i++) {
+          const mid = (lo + hi) / 2;
+          const attempt = await canvasToBlob(canvas, mime, mid);
+          if (attempt.size <= args.maxKB * 1024) {
+            blob = attempt;
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+      }
+      const stem = safeFileName((att.manifest.name || "image").replace(/\.[^.]+$/, "") || "image");
+      let outName = `${stem}.${ext}`;
+      if (used.has(outName)) outName = `${stem}-${zipEntries.length + 1}.${ext}`;
+      used.add(outName);
+      zipEntries.push({ name: outName, data: new Uint8Array(await blob.arrayBuffer()) });
+      if (!createZip && artifacts.length < 6) {
+        artifacts.push({
+          id: newId("art_img"),
+          kind: "image",
+          title: outName,
+          subtitle: `${outW}\xD7${outH} \xB7 ${Math.max(1, Math.round(blob.size / 1024))} KB`,
+          downloadName: outName,
+          mime,
+          dataUrl: blob.size <= 35e5 ? await blobToDataUrl(blob) : void 0
+        });
+      }
+    } finally {
+      bmp.close();
+    }
+  }
+  ctx.onStep?.({ label: `Processed ${zipEntries.length} image(s) to ${ext.toUpperCase()}`, status: "done" });
+  if (createZip) {
+    const zip = zipStore(zipEntries);
+    const zipFile = safeFileName((args.zipName || `images-${ext}-${zipEntries.length}`).replace(/\.zip$/i, "")) + ".zip";
+    artifacts.push({
+      id: newId("art_img_zip"),
+      kind: "zip",
+      title: `Batch images (${zipEntries.length} ${ext.toUpperCase()})`,
+      subtitle: `${Math.max(1, Math.round(zip.length / 1024))} KB \xB7 ZIP`,
+      downloadName: zipFile,
+      mime: "application/zip",
+      dataUrl: bytesToDataUrl(zip, "application/zip")
+    });
+    return {
+      ok: true,
+      summary: `Converted and processed ${zipEntries.length} image(s) to ${ext.toUpperCase()}${args.width || args.height ? ` (${args.width || "auto"}\xD7${args.height || "auto"})` : ""} locally and packed them into "${zipFile}".`,
+      data: { count: zipEntries.length, format: ext, zipBytes: zip.length, downloadName: zipFile },
+      artifacts
+    };
+  }
+  return {
+    ok: true,
+    summary: `Processed ${zipEntries.length} image(s) to ${ext.toUpperCase()} locally.`,
+    data: { count: zipEntries.length, format: ext },
+    artifacts
+  };
+}
 var IMAGE_TOOLS = [
   {
     name: "image_studio.process",
-    description: 'Edit an attached image locally without changing the original. Ops: crop (aspect "16:9" or region), resize (width/height), stitch (two or more images, horizontal/vertical), compress (quality or maxKB), strip_metadata (remove EXIF/GPS), erase_object (region to fill), remove_bg (local AI background removal), upscale (local 2x AI upscale). Returns an image artifact for preview and download.',
+    description: 'Edit an attached image locally without changing the original. Ops: crop (aspect "16:9" or region), resize (width/height), convert (format webp/jpeg/png with optional width/height), thumbnail (320px WebP or custom size), stitch (two or more images, horizontal/vertical), compress (quality or maxKB), strip_metadata (remove EXIF/GPS), erase_object (region to fill), remove_bg (local AI background removal), upscale (local 2x AI upscale). Returns an image artifact for preview and download.',
     permission: "write_local",
+    executionLocation: "browser",
     domains: ["image_studio"],
     parameters: {
       type: "object",
       properties: {
-        op: { type: "string", enum: ["crop", "resize", "stitch", "compress", "strip_metadata", "remove_bg", "erase_object", "upscale"] },
+        op: { type: "string", enum: ["crop", "resize", "stitch", "compress", "convert", "thumbnail", "strip_metadata", "remove_bg", "erase_object", "upscale"] },
         attachmentId: { type: "string" },
         attachmentIds: { type: "array", items: { type: "string" } },
         width: { type: "integer" },
         height: { type: "integer" },
         aspect: { type: "string", description: "Width:height ratio, for example 16:9 or 1:1" },
-        quality: { type: "number", description: "JPEG quality 0.1-1" },
+        format: { type: "string", enum: ["png", "jpeg", "jpg", "webp"], description: "Output image format for convert/thumbnail" },
+        quality: { type: "number", description: "Quality 0.1-1" },
         maxKB: { type: "integer", description: "Target maximum file size in KB" },
         region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } }, required: ["x", "y", "w", "h"] },
         direction: { type: "string", enum: ["horizontal", "vertical"] }
@@ -25692,9 +28832,35 @@ var IMAGE_TOOLS = [
     },
     zod: imageStudioProcessSchema,
     composite: true,
-    aliases: ["remove background", "crop image", "resize image", "compress image", "upscale image", "stitch images", "erase object", "strip exif"],
+    aliases: ["remove background", "crop image", "resize image", "compress image", "convert image", "webp", "thumbnail", "upscale image", "stitch images", "erase object", "strip exif"],
     pipeline: ["Check attached image", "Process on this device", "Create preview + download card"],
     execute: (args, ctx) => imageStudioProcess(args, ctx)
+  },
+  {
+    name: "image_studio.batch",
+    description: "Batch process multiple attached images locally in the browser: resize, convert format (webp/jpeg/png), compress, and pack into a downloadable ZIP.",
+    permission: "write_local",
+    executionLocation: "browser",
+    domains: ["image_studio"],
+    composite: true,
+    aliases: ["batch images", "convert images to webp", "resize images zip"],
+    pipeline: ["Process each image in browser", "Optional ZIP packaging", "Return artifact"],
+    parameters: {
+      type: "object",
+      properties: {
+        attachmentIds: { type: "array", items: { type: "string" }, description: "Optional image attachment ids/names (defaults to all attached images)" },
+        format: { type: "string", enum: ["png", "jpeg", "jpg", "webp"], description: "Target image format (default webp)" },
+        width: { type: "integer", description: "Target max width in pixels" },
+        height: { type: "integer", description: "Target max height in pixels" },
+        quality: { type: "number", description: "Quality 0.1-1" },
+        maxKB: { type: "integer", description: "Optional max KB per image" },
+        createZip: { type: "boolean", description: "Pack outputs into a ZIP file (default true for multiple images)" },
+        zipName: { type: "string", description: "Optional ZIP filename" }
+      },
+      additionalProperties: false
+    },
+    zod: imageBatchSchema,
+    execute: (args, ctx) => imageStudioBatch(args, ctx)
   }
 ];
 
@@ -25879,6 +29045,8 @@ var WEB_TOOLS = [
     name: "web.search",
     description: "Search the public web and return the top 5 results with title, URL and snippet. Needs the internet. In Local-first mode the user confirms first; Air-gapped blocks it. Use web.read_url to read a result in detail. Cite sources as [1], [2] in the answer.",
     permission: "external_network",
+    executionLocation: "hosted",
+    requiresConfirmation: "conditional",
     domains: ["web"],
     parameters: {
       type: "object",
@@ -25898,6 +29066,8 @@ var WEB_TOOLS = [
     name: "web.read_url",
     description: "Read one public web page (http/https, port 80/443 only). Returns the page title and the main text as Markdown. Private, local and metadata addresses are blocked. Use after web.search to check a source in detail.",
     permission: "external_network",
+    executionLocation: "hosted",
+    requiresConfirmation: "conditional",
     domains: ["web"],
     parameters: {
       type: "object",
@@ -26045,7 +29215,10 @@ function slotPillText(snaps) {
   const titleParts = list.map((s) => `${s.slot}: ${s.state}${s.loadedModelId ? ` (${s.loadedModelId})` : ""}`);
   const title = `${titleParts.join(" \xB7 ")}. Click for Models & Storage.`;
   if (target.state === "running") return { text: target.slot === "imggen" ? "Generating image" : target.slot === "vision" ? "Running vision" : "Running", state: "running", title };
-  if (target.state === "loading") return { text: `Loading${target.percent ? ` ${Math.round(target.percent)}%` : ""}`, state: "loading", title };
+  if (target.state === "loading") {
+    const label = target.loadState === "DOWNLOADING" ? `Downloading${target.percent ? ` ${Math.round(target.percent)}%` : ""}` : target.loadState === "CHECKING_CACHE" ? "Checking storage" : target.loadState === "VERIFYING" ? "Verifying" : target.loadState === "INITIALIZING_GPU" ? "Initializing GPU" : target.loadState === "LOADING_FROM_CACHE" || target.loadState === "CACHE_HIT" ? `Loading cached${target.percent ? ` ${Math.round(target.percent)}%` : ""}` : `Loading${target.percent ? ` ${Math.round(target.percent)}%` : ""}`;
+    return { text: label, state: "loading", title };
+  }
   if (target.state === "recovering") return { text: "Recovering", state: "recovering", title };
   if (target.state === "failed") return { text: "Error", state: "failed", title };
   if (target.state === "ready") return { text: "Ready", state: "ready", title };
@@ -26057,27 +29230,55 @@ function storageBarPercent(usage, quota) {
   if (!quota || quota <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round(usage / quota * 100)));
 }
-function modelRowState(manifest, cachedBytes, snaps) {
+function modelRowState(manifest, cachedBytes, snaps, partialModels) {
   const bytes = Number(cachedBytes[manifest.id] || 0);
+  const partial2 = Boolean(partialModels && partialModels[manifest.id] && bytes > 0);
   const hit = (snaps || []).find((s) => s.loadedModelId === manifest.id);
-  const slotForTask = { chat: "chat", vision_bg: "vision", vision_inpaint: "vision", vision_upscale: "vision", image_gen: "imggen" };
+  const isLoading = Boolean(hit && hit.state === "loading");
+  const slotForTask = { chat: "chat", vision_bg: "vision", vision_inpaint: "vision", vision_upscale: "vision", image_gen: "imggen", voice_asr: "voice" };
   const fallbackSlot = (snaps || []).find((s) => s.slot === slotForTask[manifest.task] && s.desiredModelId === manifest.id);
-  const loadedSlot = hit ? hit.slot : fallbackSlot && fallbackSlot.state === "ready" ? fallbackSlot.slot : null;
+  const loadedSlot = hit && !isLoading ? hit.slot : fallbackSlot && fallbackSlot.state === "ready" ? fallbackSlot.slot : null;
   const TASK_LABEL = {
     chat: "Chat",
     vision_bg: "Background removal",
     vision_inpaint: "Object erase",
     vision_upscale: "Upscale",
     image_gen: "Image generation",
+    voice_asr: "Voice",
     embedding: "Embeddings"
   };
   return {
-    cached: bytes > 0,
+    cached: bytes > 0 && !partial2,
+    partial: partial2,
     cachedBytes: bytes,
     loadedSlot,
     loaded: Boolean(loadedSlot),
+    loading: isLoading,
     taskLabel: TASK_LABEL[manifest.task] || manifest.task
   };
+}
+var MODEL_CATEGORIES = [
+  { key: "lite", title: MODEL_CATEGORY_INFO.lite.title, subtitle: MODEL_CATEGORY_INFO.lite.subtitle, match: (m) => m.task === "chat" && (m.category || "lite") === "lite" },
+  { key: "standard", title: MODEL_CATEGORY_INFO.standard.title, subtitle: MODEL_CATEGORY_INFO.standard.subtitle, match: (m) => m.task === "chat" && m.category === "standard" },
+  { key: "advanced", title: MODEL_CATEGORY_INFO.advanced.title, subtitle: MODEL_CATEGORY_INFO.advanced.subtitle, match: (m) => m.task === "chat" && m.category === "advanced" },
+  { key: "voice", title: "Voice models", subtitle: "Speech recognition and translation", match: (m) => m.task === "voice_asr" },
+  { key: "vision", title: "Vision models", subtitle: "Background removal, erase and upscale", match: (m) => ["vision_bg", "vision_inpaint", "vision_upscale"].includes(m.task) },
+  { key: "image", title: "Image generation models", subtitle: "Create images on your device", match: (m) => m.task === "image_gen" },
+  { key: "embedding", title: "Embedding models", subtitle: "Local search and memory", match: (m) => m.task === "embedding" }
+];
+function groupModelsByCategory(manifests) {
+  const list = Array.isArray(manifests) ? manifests : [];
+  const groups = [];
+  const used = /* @__PURE__ */ new Set();
+  for (const cat of MODEL_CATEGORIES) {
+    const models = list.filter((m) => cat.match(m));
+    if (!models.length) continue;
+    models.forEach((m) => used.add(m.id));
+    groups.push({ key: cat.key, title: cat.title, subtitle: cat.subtitle, models });
+  }
+  const rest = list.filter((m) => !used.has(m.id));
+  if (rest.length) groups.push({ key: "other", title: "Other models", subtitle: "Additional local models", models: rest });
+  return groups;
 }
 function mountRuntimePill(scheduler, onOpen) {
   if (typeof document === "undefined") return;
@@ -26172,42 +29373,63 @@ function mountGuestBadge(isLoggedIn, onAuthChange) {
     window.setTimeout(() => window.clearInterval(iv), 15e3);
   }
 }
-var TASK_ORDER = { chat: 0, vision_bg: 1, vision_inpaint: 2, vision_upscale: 3, image_gen: 4, embedding: 5 };
-function openStorageModal(deps) {
-  if (typeof document === "undefined") return;
-  const existing = document.getElementById("qtStorageBackdrop");
-  if (existing) existing.remove();
-  const backdrop = document.createElement("div");
-  backdrop.className = "qt-modal-backdrop";
-  backdrop.id = "qtStorageBackdrop";
-  backdrop.innerHTML = `
-    <div class="qt-modal qt-storage-modal" role="dialog" aria-modal="true" aria-labelledby="qtStorageTitle">
-      <div class="qt-storage-head">
-        <h3 id="qtStorageTitle">Models &amp; Storage</h3>
-        <button type="button" class="qt-storage-close" data-qt-storage-close aria-label="Close">\u2715</button>
+var SLOT_LABELS = { chat: "Chat model", vision: "Vision model", imggen: "Image generation", voice: "Voice model" };
+var activeCleanup = null;
+var activeHost = null;
+function unmountStorageSidebar() {
+  if (activeCleanup) {
+    const fn = activeCleanup;
+    activeCleanup = null;
+    try {
+      fn();
+    } catch {
+    }
+  }
+  if (activeHost && activeHost.querySelector(".qt-storage-panel")) {
+    try {
+      activeHost.replaceChildren();
+    } catch {
+    }
+  }
+  if (typeof document !== "undefined") {
+    document.body.classList.remove("models-sidebar-open");
+  }
+  activeHost = null;
+}
+function mountStorageSidebar(host, deps) {
+  if (!host || typeof document === "undefined") return;
+  if (activeCleanup) {
+    const fn = activeCleanup;
+    activeCleanup = null;
+    try {
+      fn();
+    } catch {
+    }
+  }
+  activeHost = host;
+  const panel2 = document.createElement("div");
+  panel2.className = "rd-panel qt-storage-panel";
+  panel2.innerHTML = `
+    <div class="rd-head">
+      <div class="rd-title"><h2>Models &amp; Storage</h2></div>
+      <div class="rd-head-actions">
+        <button type="button" class="btn mini ghost" data-qt-storage-refresh>Refresh</button>
+        <button type="button" class="icon-btn" data-qt-storage-close aria-label="Close models and storage" title="Close">\u2715</button>
       </div>
-      <div data-qt-storage-body>
-        <p class="qt-storage-note">Loading storage details\u2026</p>
-      </div>
+    </div>
+    <div class="rd-list qt-storage-body" data-qt-storage-body>
+      <p class="qt-storage-note">Loading storage details\u2026</p>
     </div>`;
+  host.replaceChildren(panel2);
+  const body = panel2.querySelector("[data-qt-storage-body]");
   let closed = false;
-  let unsub = null;
   let refreshTimer = 0;
   let busy = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    if (refreshTimer) window.clearTimeout(refreshTimer);
-    document.removeEventListener("keydown", onKey, true);
-    if (unsub) unsub();
-    backdrop.remove();
-  };
-  const onKey = (ev) => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      close();
-    }
-  };
+  let scan = null;
+  let scanAt = 0;
+  let scanStale = true;
+  let lastStates = "";
+  let renderSeq = 0;
   const toast = (message, kind) => {
     try {
       const fn = window.toast;
@@ -26215,10 +29437,31 @@ function openStorageModal(deps) {
     } catch {
     }
   };
-  async function render() {
-    if (closed) return;
-    const body = backdrop.querySelector("[data-qt-storage-body]");
-    if (!body) return;
+  const closeSidebar = () => {
+    const rs = window.QDRightSidebar;
+    if (rs && typeof rs.setMode === "function" && (!rs.getMode || rs.getMode() === "models")) {
+      rs.setMode("none");
+    } else {
+      unmountStorageSidebar();
+    }
+  };
+  async function refreshScan(force = false) {
+    if (!deps.scanCaches) return null;
+    if (!force && scan && Date.now() - scanAt < 1200) return scan;
+    try {
+      scan = await deps.scanCaches();
+      scanAt = Date.now();
+      scanStale = false;
+    } catch {
+      scan = null;
+    }
+    return scan;
+  }
+  async function render(forceScan = false) {
+    if (closed || !body) return;
+    const seq = ++renderSeq;
+    if (forceScan) scanStale = true;
+    if (scanStale || !scan) await refreshScan(true);
     let usage = 0;
     let quota = 0;
     let free = 0;
@@ -26230,60 +29473,167 @@ function openStorageModal(deps) {
     } catch {
     }
     let metaList = [];
+    let evictedList = [];
+    let updatesMap = /* @__PURE__ */ new Map();
     try {
-      metaList = await deps.listMeta();
+      const reconciled = await reconcileModelCaches(deps.manifests);
+      metaList = reconciled.installed;
+      evictedList = reconciled.evicted;
+      for (const u of reconciled.updatesAvailable) updatesMap.set(u.modelId, u);
     } catch {
-      metaList = [];
+      try {
+        metaList = await deps.listMeta();
+      } catch {
+        metaList = [];
+      }
     }
-    const cachedBytes = {};
-    for (const meta3 of metaList) cachedBytes[meta3.modelId] = Math.max(Number(meta3.bytes) || 0, 1);
-    const snaps = deps.scheduler.snapshot();
+    const deviceCaps = await probeDevice(true).catch(() => null);
+    const browserSupport = deviceCaps ? checkBrowserSupport(deviceCaps) : checkBrowserSupport();
     let persisted = null;
     try {
       if (navigator.storage && typeof navigator.storage.persisted === "function") persisted = await navigator.storage.persisted();
     } catch {
       persisted = null;
     }
-    if (closed) return;
+    if (closed || !body || seq !== renderSeq) return;
+    const cachedBytes = {};
+    const partialModels = {};
+    if (scan && scan.scanned) {
+      for (const m of deps.manifests) {
+        const entry = scan.byModel[m.id];
+        const bytes = Number(entry?.bytes || 0);
+        if (bytes > 0) {
+          cachedBytes[m.id] = bytes;
+          if (entry?.partial) partialModels[m.id] = true;
+        }
+      }
+    } else {
+      for (const meta3 of metaList) cachedBytes[meta3.modelId] = Math.max(Number(meta3.bytes) || 0, 1);
+    }
+    const cachedIds = new Set(Object.keys(cachedBytes).filter((id) => !partialModels[id]));
+    const compatMap = deviceCaps ? assessCatalogue(deps.manifests, deviceCaps, cachedIds) : /* @__PURE__ */ new Map();
+    const metaById = new Map(metaList.map((m) => [m.modelId, m]));
+    const metaModelBytes = metaList.reduce((sum, meta3) => sum + Math.max(Number(meta3.bytes) || 0, 0), 0);
+    const modelBytes = scan && scan.scanned ? scan.totalBytes : metaModelBytes;
+    const otherBytes = Math.max(0, usage - modelBytes);
+    const snaps = deps.scheduler.snapshot();
     const pct = storageBarPercent(usage, quota);
     const persistText = persisted === true ? "Persistent storage is on (the browser will not clear model files on its own)." : persisted === false ? "Persistent storage was not granted; the browser may clear cached models if space runs low." : "";
+    const breakdown = quota > 0 ? `${modelBytes > 0 ? `Models on disk: ${formatBytes(modelBytes)}.` : "No model files on this device."}${otherBytes > 0 ? ` Other site data: ${formatBytes(otherBytes)}.` : ""}` : "";
     const storageHtml = `
       <div class="qt-storage-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
-      <p class="qt-storage-note">${quota > 0 ? `${formatBytes(usage)} used of ${formatBytes(quota)} available (${pct}%) \xB7 ${formatBytes(free)} free.` : "Storage estimate is not available in this browser."} ${escapeHtml(persistText)}</p>`;
-    const slotLabels = { chat: "Chat model", vision: "Vision model", imggen: "Image generation", voice: "Voice model" };
-    const slotRows = snaps.map((s) => {
+      <p class="qt-storage-note">${quota > 0 ? `${formatBytes(usage)} used of ${formatBytes(quota)} available (${pct}%) \xB7 ${formatBytes(free)} free. ${escapeHtml(breakdown)}` : "Storage estimate is not available in this browser."} ${escapeHtml(persistText)}</p>`;
+    const compatBannerHtml = !browserSupport.supported ? `<div class="qt-storage-alert is-bad"><b>Browser AI unavailable</b><p>${escapeHtml(browserSupport.reason)}</p></div>` : "";
+    const evictedBannerHtml = evictedList.length ? `<div class="qt-storage-alert is-warn"><b>Cached model cleared by browser</b><p>${escapeHtml(evictedList.map((e) => e.modelId).join(", "))} was evicted from browser storage. Re-download any compatible model below when ready \u2014 all non-AI tools continue working.</p></div>` : "";
+    const slotForManifest = (m) => {
+      if (m.task === "vision_bg" || m.task === "vision_inpaint" || m.task === "vision_upscale") return "vision";
+      if (m.task === "image_gen") return "imggen";
+      if (m.task === "voice_asr") return "voice";
+      return "chat";
+    };
+    const renderModelRow = (m, slotSnap) => {
+      const st = modelRowState(m, cachedBytes, snaps, partialModels);
+      const compat = compatMap.get(m.id);
+      const meta3 = metaById.get(m.id);
+      const upd = updatesMap.get(m.id);
+      const targetSlot = slotForManifest(m);
+      const slotBusy = slotSnap?.state === "loading" || slotSnap?.state === "running";
+      const isSelected = slotSnap?.desiredModelId === m.id;
+      const canAct = !slotBusy;
+      const compatClass = compat ? compat.verdict === "blocked" ? "is-bad" : compat.verdict === "caution" ? "is-warn" : compat.verdict === "recommended" ? "is-cached" : "" : "";
+      const advItems = [
+        `ID: ${m.id}`,
+        `Runtime: ${m.runtime}${compat ? ` (${compat.effectiveBackend})` : ""}`,
+        m.quantisation ? `Format: ${m.artifactFormat || m.runtime} \xB7 ${m.quantisation}` : "",
+        `Est. memory: ~${m.estimatedRuntimeMemoryMB} MB`,
+        m.defaultContextTokens ? `Context: ${m.defaultContextTokens} tokens` : "",
+        m.license ? `License: ${m.license}` : "",
+        meta3?.verifiedAt ? `Verified: ${new Date(meta3.verifiedAt).toLocaleDateString()}` : ""
+      ].filter(Boolean).join(" \xB7 ");
+      const loadingBadge = st.loading ? `<span class="qt-model-tag is-warn">${slotSnap?.loadState === "DOWNLOADING" ? "Downloading" : "Loading cached"}${slotSnap?.percent ? ` ${Math.round(slotSnap.percent)}%` : ""}</span>` : "";
+      const diskBadge = st.cached ? '<span class="qt-model-tag is-cached">On disk</span>' : st.partial ? '<span class="qt-model-tag is-warn">Partial cache</span>' : "";
+      return `<div class="qt-model-row${st.loaded ? " is-loaded" : ""}${compat && !compat.allowed && !st.cached ? " is-blocked" : ""}">
+        <div class="qt-model-info">
+          <b>${escapeHtml(m.displayName)}${diskBadge}${st.loaded ? '<span class="qt-model-tag is-loaded">In memory</span>' : ""}${loadingBadge}${upd ? '<span class="qt-model-tag is-exp">Update available</span>' : ""}${compat ? `<span class="qt-model-tag ${compatClass}">${escapeHtml(compat.badge)}</span>` : ""}${m.experimental ? '<span class="qt-model-tag is-exp">Experimental</span>' : ""}</b>
+          <small>Download ${formatBytes(m.downloadBytes)}${st.cached ? ` \xB7 cached ${formatBytes(st.cachedBytes)}` : st.partial ? ` \xB7 partial ${formatBytes(st.cachedBytes)} on disk` : ""}${m.intendedUse ? ` \xB7 ${escapeHtml(m.intendedUse)}` : m.note ? ` \xB7 ${escapeHtml(m.note)}` : ""}</small>
+          ${m.recommendedRequirements ? `<small>${escapeHtml(m.recommendedRequirements)}</small>` : ""}
+          ${compat && (compat.verdict === "blocked" || compat.verdict === "caution") ? `<small class="qt-compat-msg ${compatClass}">${escapeHtml(compat.reason)}</small>` : ""}
+          <details class="qt-adv-details">
+            <summary>Advanced model info</summary>
+            <small>${escapeHtml(advItems)}</small>
+          </details>
+        </div>
+        <div class="qt-model-actions">
+          ${canAct && !st.cached && !st.loading && compat?.allowed ? `<button type="button" class="btn mini primary" data-qt-install="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${st.partial ? "Resume / Download" : "Download"}</button>` : ""}
+          ${canAct && st.cached && !st.loaded && !st.loading ? `<button type="button" class="btn mini${isSelected ? "" : " primary"}" data-qt-use="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${isSelected ? "Load" : "Switch &amp; load"}</button>` : ""}
+          ${canAct && upd ? `<button type="button" class="btn mini" data-qt-update="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">Update</button>` : ""}
+          ${st.loaded && st.loadedSlot ? `<button type="button" class="btn mini" data-qt-offload="${st.loadedSlot}">Offload</button>` : ""}
+          ${st.cached || st.partial ? `<button type="button" class="btn mini qt-danger" data-qt-delete="${escapeHtml(m.id)}" data-qt-name="${escapeHtml(m.displayName)}">Delete from disk</button>` : ""}
+        </div>
+      </div>`;
+    };
+    const groups = groupModelsByCategory(deps.manifests);
+    const groupsForSlot = (slotId) => {
+      if (slotId === "chat") return groups.filter((g2) => g2.key === "lite" || g2.key === "standard" || g2.key === "advanced");
+      if (slotId === "vision") return groups.filter((g2) => g2.key === "vision");
+      if (slotId === "imggen") return groups.filter((g2) => g2.key === "image");
+      if (slotId === "voice") return groups.filter((g2) => g2.key === "voice");
+      return [];
+    };
+    const runtimeGroupsHtml = snaps.map((s) => {
+      const isLoading = s.state === "loading" || s.state === "unloading";
       const canOffload = s.state === "ready" || s.state === "running" || s.state === "recovering" || s.state === "failed";
-      return `<div class="qt-model-row${s.loadedModelId ? " is-loaded" : ""}">
-        <div class="qt-model-info">
-          <b>${escapeHtml(slotLabels[s.slot] || s.slot)} <span class="qt-model-tag">${escapeHtml(s.state)}</span></b>
-          <small>${s.loadedModelId ? `Loaded: ${escapeHtml(s.loadedModelId)}${s.device ? ` \xB7 ${escapeHtml(s.device)}` : ""}` : s.desiredModelId ? `Selected: ${escapeHtml(s.desiredModelId)} (not loaded)` : "Nothing selected"}${s.stage ? ` \xB7 ${escapeHtml(s.stage)}` : ""}</small>
+      const loadingText = s.state === "loading" && s.percent ? ` \xB7 ${Math.round(s.percent)}%` : "";
+      const activeLine = s.loadedModelId ? `${s.state === "loading" ? "Loading" : "Loaded"}: ${escapeHtml(s.loadedModelId)}${s.device ? ` \xB7 ${escapeHtml(s.device)}` : ""}` : s.desiredModelId ? `Selected: ${escapeHtml(s.desiredModelId)} (not loaded)` : "Nothing selected";
+      const slotCats = groupsForSlot(s.slot);
+      const slotModelsHtml = slotCats.map((group) => {
+        const rows = group.models.map((m) => renderModelRow(m, s)).join("");
+        if (s.slot === "chat") {
+          return `<div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
+            <div class="qt-model-cat">
+              <b>${escapeHtml(group.title)}</b>
+              <small>${escapeHtml(group.subtitle)}</small>
+            </div>
+            <div class="qt-storage-list">${rows}</div>
+          </div>`;
+        }
+        return `<div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
+          <div class="qt-storage-list">${rows}</div>
+        </div>`;
+      }).join("");
+      return `<section class="qt-runtime-group" data-qt-runtime="${s.slot}">
+        <div class="qt-model-slot${s.loadedModelId && s.state !== "loading" ? " is-loaded" : ""}">
+          <div class="qt-model-info">
+            <b>${escapeHtml(SLOT_LABELS[s.slot] || s.slot)} <span class="qt-model-tag">${escapeHtml(s.state)}</span></b>
+            <small>${activeLine}${loadingText}${s.stage ? ` \xB7 ${escapeHtml(s.stage)}` : ""}</small>
+          </div>
+          <div class="qt-model-actions">
+            ${isLoading && s.state === "loading" ? `<button type="button" class="btn mini" data-qt-cancel="${s.slot}">Cancel</button>` : ""}
+            ${canOffload ? `<button type="button" class="btn mini" data-qt-offload="${s.slot}">Offload</button>` : ""}
+          </div>
         </div>
-        <div class="qt-model-actions">
-          ${canOffload ? `<button type="button" class="btn mini" data-qt-offload="${s.slot}">Offload GPU</button>` : ""}
-        </div>
-      </div>`;
+        <div class="qt-runtime-models">${slotModelsHtml || '<p class="qt-storage-note">No models registered for this runtime.</p>'}</div>
+      </section>`;
     }).join("");
-    const manifests = deps.manifests.slice().sort((a, b) => (TASK_ORDER[a.task] ?? 9) - (TASK_ORDER[b.task] ?? 9));
-    const modelRows = manifests.map((m) => {
-      const st = modelRowState(m, cachedBytes, snaps);
-      return `<div class="qt-model-row${st.loaded ? " is-loaded" : ""}">
-        <div class="qt-model-info">
-          <b>${escapeHtml(m.displayName)}${st.cached ? '<span class="qt-model-tag is-cached">On disk</span>' : ""}${st.loaded ? '<span class="qt-model-tag is-loaded">In memory</span>' : ""}${m.experimental ? '<span class="qt-model-tag is-exp">Experimental</span>' : ""}</b>
-          <small>${escapeHtml(m.id)} \xB7 ${escapeHtml(st.taskLabel)} \xB7 download ${formatBytes(m.downloadBytes)}${st.cached ? ` \xB7 cached ${formatBytes(st.cachedBytes)}` : ""} \xB7 needs ${escapeHtml(m.minDeviceTier)} tier${m.note ? ` \xB7 ${escapeHtml(m.note)}` : ""}</small>
+    const extraGroups = groups.filter((g2) => !["lite", "standard", "advanced", "vision", "image", "voice"].includes(g2.key));
+    const extraHtml = extraGroups.map((group) => `
+      <div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
+        <div class="qt-model-cat">
+          <b>${escapeHtml(group.title)}</b>
+          <small>${escapeHtml(group.subtitle)}</small>
         </div>
-        <div class="qt-model-actions">
-          ${st.cached ? `<button type="button" class="btn mini qt-danger" data-qt-delete="${escapeHtml(m.id)}" data-qt-name="${escapeHtml(m.displayName)}">Delete from disk</button>` : ""}
-        </div>
-      </div>`;
-    }).join("");
+        <div class="qt-storage-list">${group.models.map((m) => renderModelRow(m)).join("")}</div>
+      </div>`).join("");
+    const prevScroll = body.scrollTop;
     body.innerHTML = `
+      ${compatBannerHtml}
+      ${evictedBannerHtml}
       ${storageHtml}
-      <div class="qt-storage-actions"><button type="button" class="btn mini ghost" data-qt-storage-refresh>Refresh</button></div>
-      <div class="qt-section-title">Active runtimes</div>
-      <div class="qt-storage-list">${slotRows || '<p class="qt-storage-note">No runtime slots.</p>'}</div>
-      <div class="qt-section-title">Models on this device</div>
-      <p class="qt-storage-note">Offloading frees GPU memory but keeps cached files on disk. Delete removes the downloaded files from this browser only. Cached models are shared by guests and signed-in users on this device.</p>
-      <div class="qt-storage-list">${modelRows}</div>`;
+      <div class="qt-section-title">Active runtimes &amp; models</div>
+      <div class="qt-runtime-list">${runtimeGroupsHtml || '<p class="qt-storage-note">No runtime slots.</p>'}</div>
+      ${extraHtml}
+      <p class="qt-storage-note qt-storage-tip">Download once into browser storage and reuse across visits. Offloading frees GPU memory while keeping cached files on disk. Non-AI tools always work without downloading a model.</p>`;
+    body.scrollTop = prevScroll;
   }
   const scheduleRender = () => {
     if (closed) return;
@@ -26293,15 +29643,54 @@ function openStorageModal(deps) {
       void render();
     }, 140);
   };
-  backdrop.addEventListener("click", (ev) => {
+  const onClick = (ev) => {
     const target = ev.target;
     if (!target) return;
-    if (target === backdrop || target.closest("[data-qt-storage-close]")) {
-      close();
+    if (target.closest("[data-qt-storage-close]")) {
+      closeSidebar();
       return;
     }
     if (target.closest("[data-qt-storage-refresh]")) {
-      void render();
+      void render(true);
+      return;
+    }
+    const cancelBtn = target.closest("[data-qt-cancel]");
+    if (cancelBtn) {
+      const slot = cancelBtn.dataset.qtCancel || "chat";
+      deps.scheduler.abortLoad(slot);
+      scheduleRender();
+      return;
+    }
+    const installBtn = target.closest("[data-qt-install],[data-qt-use],[data-qt-update]");
+    if (installBtn) {
+      if (busy) return;
+      const modelId = installBtn.dataset.qtInstall || installBtn.dataset.qtUse || installBtn.dataset.qtUpdate || "";
+      const slot = installBtn.dataset.qtSlot || "chat";
+      const isUpdate = Boolean(installBtn.dataset.qtUpdate);
+      if (!modelId) return;
+      busy = true;
+      deps.scheduler.setDesiredModel(slot, modelId);
+      void deps.scheduler.load(slot, { modelId, force: isUpdate }).then(
+        () => {
+          scanStale = true;
+          toast(`${modelId} is ready in your browser.`, "ok");
+          if (slot === "chat") {
+            try {
+              window.dispatchEvent(new CustomEvent("qd:ai-model-selected", { detail: { modelId } }));
+            } catch {
+            }
+          }
+        },
+        (err) => {
+          const msg = String(err?.message || err || "Could not load model.");
+          if (!/cancelled|stopped/i.test(msg)) toast(msg, "bad");
+        }
+      ).finally(() => {
+        busy = false;
+        scanStale = true;
+        scheduleRender();
+      });
+      scheduleRender();
       return;
     }
     const offloadBtn = target.closest("[data-qt-offload]");
@@ -26311,6 +29700,7 @@ function openStorageModal(deps) {
       const slot = offloadBtn.dataset.qtOffload || "chat";
       void deps.scheduler.offload(slot, "user").catch((err) => toast(String(err?.message || err || "Could not offload the model."), "bad")).finally(() => {
         busy = false;
+        scanStale = true;
         scheduleRender();
       });
       return;
@@ -26321,15 +29711,16 @@ function openStorageModal(deps) {
       const name = delBtn.dataset.qtName || id;
       if (!id) return;
       void (async () => {
-        const ok = await confirmDialog({
+        const ok2 = await confirmDialog({
           title: `Delete ${name} from this browser?`,
           message: "This removes the downloaded model files from the disk cache. You will need to download them again to use this model. Chats, documents and workspace files are not touched.",
           confirmLabel: "Delete from disk"
         });
-        if (!ok) return;
+        if (!ok2) return;
         busy = true;
         try {
           await deps.scheduler.deleteModel(id);
+          scanStale = true;
           toast(`${name} was deleted from this browser.`, "ok");
         } catch (err) {
           toast(String(err?.message || err || "The model could not be deleted."), "bad");
@@ -26339,11 +29730,48 @@ function openStorageModal(deps) {
         }
       })();
     }
+  };
+  panel2.addEventListener("click", onClick);
+  lastStates = deps.scheduler.snapshot().map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ""}`).join("|");
+  const unsub = deps.scheduler.subscribe((snaps) => {
+    const key = snaps.map((s) => `${s.slot}:${s.state}:${s.loadedModelId || ""}`).join("|");
+    if (key !== lastStates) {
+      lastStates = key;
+      scanStale = true;
+    }
+    scheduleRender();
   });
-  document.addEventListener("keydown", onKey, true);
-  document.body.appendChild(backdrop);
-  unsub = deps.scheduler.subscribe(() => scheduleRender());
-  void render();
+  activeCleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (refreshTimer) window.clearTimeout(refreshTimer);
+    try {
+      panel2.removeEventListener("click", onClick);
+    } catch {
+    }
+    try {
+      unsub();
+    } catch {
+    }
+  };
+  void render(true);
+}
+function openStorageSidebar(deps) {
+  if (typeof document === "undefined") return;
+  const rs = window.QDRightSidebar;
+  if (rs && typeof rs.setMode === "function") {
+    const current = typeof rs.getMode === "function" ? rs.getMode() : "";
+    rs.setMode(current === "models" ? "none" : "models");
+    return;
+  }
+  const host = document.getElementById("docsSidebar");
+  if (!host) return;
+  host.setAttribute("aria-hidden", "false");
+  document.body.classList.add("docs-sidebar-open", "models-sidebar-open");
+  mountStorageSidebar(host, deps);
+}
+function openStorageModal(deps) {
+  openStorageSidebar(deps);
 }
 function markPrivacyPill(el, mode) {
   el.dataset.privacy = mode;
@@ -26407,8 +29835,8 @@ function mountPrivacyPill(controller) {
 var IMAGEGEN_MODEL_ID = "Xenova/sd-turbo";
 async function imageGenCreate(args, ctx) {
   const scheduler = ctx.runtime.scheduler;
-  const cached3 = await scheduler.isCached(IMAGEGEN_MODEL_ID);
-  if (ctx.privacyMode === "air-gapped" && !cached3) {
+  const cached4 = await scheduler.isCached(IMAGEGEN_MODEL_ID);
+  if (ctx.privacyMode === "air-gapped" && !cached4) {
     return {
       ok: false,
       summary: `The image model (${IMAGEGEN_MODEL_ID}) is not cached in this browser. Air-gapped mode blocks the one-time model download. Use Local-first once to download it, then Air-gapped works offline.`,
@@ -26416,7 +29844,7 @@ async function imageGenCreate(args, ctx) {
     };
   }
   if (!ctx.confirmed) {
-    const sizeText = cached3 ? "The model is already cached on this device." : "The model (SD Turbo, about 2.1 GB) downloads once into this browser cache.";
+    const sizeText = cached4 ? "The model is already cached on this device." : "The model (SD Turbo, about 2.1 GB) downloads once into this browser cache.";
     return {
       ok: false,
       summary: "Waiting for experimental image generation confirmation.",
@@ -26433,7 +29861,7 @@ async function imageGenCreate(args, ctx) {
   const steps = args.steps || 2;
   ctx.onStep?.({ label: "Freeing the GPU for image generation", status: "running" });
   await scheduler.prepareExclusiveSlot("imggen");
-  ctx.onStep?.({ label: cached3 ? "Waking the cached image model" : "Downloading the image model once", status: "running" });
+  ctx.onStep?.({ label: cached4 ? "Waking the cached image model" : "Downloading the image model once", status: "running" });
   ctx.onStep?.({ label: `Generating ${width}\xD7${height} on WebGPU (${steps} step${steps === 1 ? "" : "s"})`, status: "running" });
   try {
     const res = await scheduler.runTask("imggen", {
@@ -26516,6 +29944,213 @@ var IMAGEGEN_TOOLS = [
   }
 ];
 
+// harness/src/models/storage-health.ts
+var ONBOARDING_KEY = "qt_storage_onboarding_v1";
+var VALID_ONBOARDING = ["NOT_SHOWN", "SHOWN", "DISMISSED", "COMPLETED", "STORAGE_WARNING"];
+var memOnboardingState = "NOT_SHOWN";
+var shownNotices = /* @__PURE__ */ new Set();
+function detectIsChrome() {
+  try {
+    const ua = typeof navigator !== "undefined" ? String(navigator.userAgent || "") : "";
+    return /Chrome|CriOS/i.test(ua) && !/Edg|OPR|Firefox|FxiOS/i.test(ua);
+  } catch {
+    return false;
+  }
+}
+function getOnboardingState() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const val = localStorage.getItem(ONBOARDING_KEY);
+      if (val && VALID_ONBOARDING.includes(val)) return val;
+    }
+  } catch {
+  }
+  return memOnboardingState;
+}
+function setOnboardingState(next) {
+  memOnboardingState = next;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(ONBOARDING_KEY, next);
+    }
+  } catch {
+  }
+  return next;
+}
+function markChatNoticeShown(key) {
+  shownNotices.add(key);
+}
+function hasChatNoticeBeenShown(key) {
+  return shownNotices.has(key);
+}
+function resetOnboardingForTest() {
+  memOnboardingState = "NOT_SHOWN";
+  shownNotices.clear();
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(ONBOARDING_KEY);
+  } catch {
+  }
+}
+function toModelState(opts) {
+  if (opts.error) return "ERROR";
+  if (opts.ready) return "READY";
+  const ls = opts.loadState;
+  if (ls === "CHECKING_CACHE") return "CHECKING_STORAGE";
+  if (ls === "DOWNLOADING") return "DOWNLOADING";
+  if (ls === "VERIFYING") return "VERIFYING";
+  if (ls === "CACHE_HIT") return "CACHE_VERIFIED";
+  if (ls === "LOADING_FROM_CACHE") return "LOADING_FROM_CACHE";
+  if (ls === "INITIALIZING_GPU") return "INITIALIZING_GPU";
+  if (opts.cached) return opts.persisted === false ? "CACHE_VERIFIED" : "CACHE_VERIFIED";
+  if (opts.previouslyInstalled && !opts.cached) return "CACHE_MISS";
+  if (opts.storageAvailable === false) return "STORAGE_WARNING";
+  return "NOT_DOWNLOADED";
+}
+async function checkStorageHealth(modelId, opts = {}) {
+  const manifest = getManifest(modelId) || MODEL_MANIFESTS.find((m) => m.task === "chat") || null;
+  const targetId = manifest ? manifest.id : modelId;
+  const caps = await probeDevice(true);
+  const storageEst = await refreshStorage().catch(() => ({
+    quota: caps.storageQuota,
+    usage: caps.storageUsage,
+    free: caps.storageFree
+  }));
+  const storageApiAvailable = typeof caches !== "undefined" || typeof indexedDB !== "undefined";
+  const origin = checkOriginContext();
+  const isChrome = detectIsChrome();
+  let persisted = null;
+  try {
+    if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.persisted === "function") {
+      persisted = await navigator.storage.persisted();
+    }
+  } catch {
+    persisted = null;
+  }
+  const meta3 = await getMeta(targetId).catch(() => null);
+  const previouslyInstalled = Boolean(meta3);
+  let cacheBackend = typeof caches !== "undefined" ? "cache" : typeof indexedDB !== "undefined" ? "indexeddb" : "none";
+  let cacheHit = false;
+  let cacheStatus = "missing";
+  let artifactIds = [];
+  let verifiedArtifactCount = 0;
+  if (typeof caches !== "undefined") {
+    const verification = await verifyModelCache(targetId, manifest?.integrity, {
+      expectedDownloadBytes: manifest?.downloadBytes
+    }).catch(() => null);
+    const inv = await scanModelCaches(manifest ? [manifest] : [{ id: targetId }]).catch(() => null);
+    const invEntry = inv?.byModel[targetId];
+    artifactIds = verification?.artifactUrls || invEntry?.artifactUrls || [];
+    verifiedArtifactCount = verification?.files || invEntry?.files || 0;
+    if (verification?.cacheBackend) cacheBackend = verification.cacheBackend;
+    if (verification?.ok && verification.complete !== false) {
+      cacheHit = true;
+      cacheStatus = "complete";
+    } else if (verification?.exists && verification.complete === false || invEntry?.partial) {
+      cacheHit = false;
+      cacheStatus = "partial";
+    } else {
+      cacheHit = false;
+      cacheStatus = "missing";
+    }
+  } else if (typeof indexedDB !== "undefined") {
+    try {
+      const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
+      const hasWebLlmIdb = dbs.some((db) => /webllm/i.test(String(db.name || "")));
+      if (hasWebLlmIdb || meta3) {
+        cacheHit = true;
+        cacheStatus = meta3 ? "complete" : "unverified";
+        verifiedArtifactCount = meta3 ? 1 : 0;
+      }
+    } catch {
+      cacheStatus = "unverified";
+    }
+  } else {
+    cacheBackend = "none";
+    cacheStatus = "unverified";
+  }
+  let quotaOk = true;
+  let quotaMsg = "";
+  if (!cacheHit && manifest) {
+    const quota = await checkQuotaFor(manifest);
+    quotaOk = quota.ok;
+    quotaMsg = quota.message || "";
+  }
+  let recoveryAction = "none";
+  let warningMessage = "";
+  if (!storageApiAvailable) {
+    recoveryAction = "unsupported_storage";
+    warningMessage = "Browser storage for caching AI weights (Cache API / IndexedDB) is unavailable here. Non-AI tools continue working.";
+  } else if (!quotaOk) {
+    recoveryAction = "free_storage";
+    warningMessage = quotaMsg || "Available browser storage is too low for this model.";
+  } else if (previouslyInstalled && cacheStatus === "missing") {
+    recoveryAction = "download_full";
+    warningMessage = "Your previously downloaded AI model could not be found in browser storage. Check your browser site-data retention settings or download again.";
+  } else if (cacheStatus === "partial") {
+    recoveryAction = "repair_partial";
+    warningMessage = "Only partial model files were found in browser storage. Resume or re-download to complete setup.";
+  } else if (persisted === false && cacheHit) {
+    warningMessage = "Persistent storage was not granted; cached models use best-effort browser storage and may be evicted if disk space runs low.";
+  }
+  const onboardingState = getOnboardingState();
+  const shouldShowOnboarding = onboardingState === "NOT_SHOWN" && !cacheHit && !opts.isReady;
+  const modelState = toModelState({
+    ready: opts.isReady,
+    loadState: opts.activeLoadState,
+    cached: cacheHit,
+    partial: cacheStatus === "partial",
+    previouslyInstalled,
+    storageAvailable: storageApiAvailable,
+    persisted,
+    error: opts.lastError
+  });
+  const expectedArtifactCount = Math.max(verifiedArtifactCount, meta3 ? 1 : 0);
+  return {
+    storageApiAvailable,
+    persisted,
+    quota: storageEst.quota,
+    usage: storageEst.usage,
+    free: storageEst.free,
+    cacheBackend,
+    modelId: targetId,
+    modelVersion: manifest?.version || meta3?.version || "1.0",
+    manifestVersion: manifest?.version || "1.0",
+    runtimeVersion: manifest?.minRuntimeVersion || manifest?.runtime || "transformers",
+    artifactIds,
+    expectedArtifactCount,
+    verifiedArtifactCount,
+    cacheHit,
+    cacheStatus,
+    lastVerifiedAt: meta3?.verifiedAt || null,
+    previouslyInstalled,
+    origin,
+    modelState,
+    recoveryAction,
+    warningMessage,
+    isChrome,
+    onboardingState,
+    shouldShowOnboarding
+  };
+}
+async function requestPersistenceOnDownload(modelId) {
+  const manifest = getManifest(modelId);
+  const health = await checkStorageHealth(modelId);
+  if (health.cacheHit) {
+    return { persisted: Boolean(health.persisted), alreadyCached: true, quotaOk: true };
+  }
+  if (manifest) {
+    const quota = await checkQuotaFor(manifest);
+    if (!quota.ok) {
+      return { persisted: Boolean(health.persisted), alreadyCached: false, quotaOk: false, quotaMessage: quota.message };
+    }
+  }
+  const persisted = health.persisted === true ? true : await ensurePersisted();
+  if (!persisted && getOnboardingState() === "COMPLETED") {
+    setOnboardingState("STORAGE_WARNING");
+  }
+  return { persisted, alreadyCached: false, quotaOk: true };
+}
+
 // harness/src/artifacts/undo.ts
 var UNDO_LIMIT = 10;
 var UndoStack = class {
@@ -26524,8 +30159,8 @@ var UndoStack = class {
   }
   limit;
   items = [];
-  push(snapshot2) {
-    this.items.push(snapshot2);
+  push(snapshot3) {
+    this.items.push(snapshot3);
     while (this.items.length > this.limit) this.items.shift();
   }
   pop() {
@@ -26551,7 +30186,179 @@ var UndoStack = class {
 
 // harness/src/artifacts/document-engine.ts
 init_zod();
-var fieldTypeSchema = external_exports.enum(["text", "textarea", "number", "currency", "date", "select", "table", "signature", "image"]);
+
+// harness/src/composition/types.ts
+init_zod();
+var DOCUMENT_FAMILIES = [
+  "flow_document",
+  "academic_record",
+  "certificate",
+  "identity_card",
+  "structured_financial",
+  "custom_canvas"
+];
+var HEADER_VARIANTS = [
+  "split",
+  "centered",
+  "minimal",
+  "accent_banner",
+  "editorial",
+  "compact",
+  "none"
+];
+var FOOTER_VARIANTS = [
+  "minimal_page",
+  "page_title",
+  "org_contact",
+  "full_band",
+  "confidentiality",
+  "reference",
+  "none"
+];
+var COMPOSITION_THEME_IDS = [
+  "corporate_slate",
+  "editorial_serif",
+  "modern_tech",
+  "clean_minimal",
+  "warm_professional",
+  "bold_contemporary",
+  // Direct base theme aliases in DOCUMENT_THEMES
+  "classic",
+  "modern",
+  "ink",
+  "forest",
+  "plum",
+  "teal"
+];
+var UNSAFE_MARKUP_RE = /<\s*\/?\s*(?:script|style|iframe|object|embed|svg|link|meta)\b|javascript:|on[a-z]+\s*=/i;
+var safeString = (max = 4e3) => external_exports.string().max(max).refine((v) => !UNSAFE_MARKUP_RE.test(v), "Disallowed HTML or script content");
+var designSpecSchema = external_exports.object({
+  version: external_exports.number().int().min(1).default(1),
+  themeId: external_exports.string().min(1).max(60).default("clean_minimal"),
+  headerVariant: external_exports.enum(HEADER_VARIANTS).optional(),
+  footerVariant: external_exports.enum(FOOTER_VARIANTS).optional(),
+  headerFirstPageDifferent: external_exports.boolean().optional(),
+  footerFirstPageDifferent: external_exports.boolean().optional(),
+  layoutVariant: external_exports.string().max(60).optional(),
+  orientation: external_exports.enum(["portrait", "landscape"]).optional(),
+  cardSide: external_exports.enum(["front", "back", "both"]).optional(),
+  density: external_exports.enum(["compact", "comfortable", "spacious"]).optional(),
+  showHeaderSeparator: external_exports.boolean().optional(),
+  showFooterSeparator: external_exports.boolean().optional(),
+  locks: external_exports.object({
+    theme: external_exports.boolean().optional(),
+    header: external_exports.boolean().optional(),
+    footer: external_exports.boolean().optional(),
+    layout: external_exports.boolean().optional()
+  }).strict().optional()
+}).strict();
+var CONTENT_BLOCK_TYPES = [
+  // Text blocks
+  "heading",
+  "subheading",
+  "paragraph",
+  "bullet_list",
+  "numbered_list",
+  "quote",
+  "label_value",
+  "caption",
+  // Information blocks
+  "info_card",
+  "two_column_details",
+  "address_block",
+  "contact_block",
+  "metadata_row",
+  "callout",
+  "warning_notice",
+  // Data blocks
+  "table",
+  "kpi_grid",
+  "stats_row",
+  "chart",
+  "data_comparison",
+  "financial_summary",
+  // Visual blocks
+  "image",
+  "logo",
+  "divider",
+  "spacer",
+  "signature",
+  "stamp",
+  "qr_code",
+  "reference_panel"
+];
+var contentBlockSchema = external_exports.object({
+  id: external_exports.string().min(1).max(80).regex(/^[a-zA-Z0-9_.-]+$/),
+  type: external_exports.enum(CONTENT_BLOCK_TYPES),
+  variant: external_exports.string().max(40).optional(),
+  spacing: external_exports.enum(["none", "tight", "normal", "relaxed"]).optional(),
+  layout: external_exports.enum(["inline", "full", "split"]).optional(),
+  keepTogether: external_exports.boolean().optional(),
+  pageBreakBefore: external_exports.boolean().optional(),
+  locked: external_exports.boolean().optional(),
+  source: external_exports.enum(["ai", "user"]).default("ai"),
+  styleOverrides: external_exports.object({
+    tone: external_exports.enum(["default", "muted", "accent", "warning"]).optional(),
+    align: external_exports.enum(["left", "center", "right"]).optional(),
+    bordered: external_exports.boolean().optional()
+  }).strict().optional(),
+  data: external_exports.record(external_exports.string(), external_exports.unknown())
+}).strict();
+var academicSubjectRowSchema = external_exports.object({
+  code: safeString(40).optional(),
+  subject: safeString(160),
+  maxMarks: external_exports.number().min(0).max(1e4).optional(),
+  internalMarks: external_exports.number().min(0).max(1e4).optional(),
+  externalMarks: external_exports.number().min(0).max(1e4).optional(),
+  obtainedMarks: external_exports.number().min(0).max(1e4).optional(),
+  credits: external_exports.number().min(0).max(100).optional(),
+  grade: safeString(20).optional(),
+  gradePoints: external_exports.number().min(0).max(100).optional()
+}).strict();
+var gradingRulesSchema = external_exports.object({
+  passMinPct: external_exports.number().min(0).max(100),
+  thresholds: external_exports.array(external_exports.object({
+    minPct: external_exports.number().min(0).max(100),
+    grade: safeString(16),
+    points: external_exports.number().min(0).max(100).optional()
+  }).strict()).min(1).max(20)
+}).strict();
+var academicRecordSchema = external_exports.object({
+  institution: safeString(200).optional(),
+  examTitle: safeString(200).optional(),
+  studentName: safeString(160).optional(),
+  studentId: safeString(80).optional(),
+  academicYear: safeString(60).optional(),
+  programme: safeString(160).optional(),
+  semester: safeString(60).optional(),
+  issueDate: safeString(40).optional(),
+  verificationCode: safeString(200).optional(),
+  subjects: external_exports.array(academicSubjectRowSchema).max(120),
+  gradingRules: gradingRulesSchema.optional(),
+  userEnteredResult: safeString(80).optional(),
+  userEnteredGrade: safeString(24).optional()
+}).strict();
+var identityCardSchema = external_exports.object({
+  organisation: safeString(160).optional(),
+  personName: safeString(160).optional(),
+  designation: safeString(120).optional(),
+  idNumber: safeString(80).optional(),
+  department: safeString(120).optional(),
+  validFrom: safeString(40).optional(),
+  validUntil: safeString(40).optional(),
+  contact: safeString(160).optional(),
+  address: safeString(300).optional(),
+  emergencyContact: safeString(160).optional(),
+  photoUrl: external_exports.string().max(5e5).optional(),
+  verificationCode: safeString(200).optional(),
+  dimensionsMm: external_exports.object({
+    width: external_exports.number().min(30).max(300),
+    height: external_exports.number().min(30).max(300)
+  }).strict().optional()
+}).strict();
+
+// harness/src/artifacts/document-engine.ts
+var fieldTypeSchema = external_exports.enum(["text", "textarea", "number", "currency", "date", "select", "checkbox", "table", "signature", "image"]);
 var blueprintFieldSchema = external_exports.object({
   key: external_exports.string().trim().min(1).max(80),
   label: external_exports.string().trim().min(1).max(160),
@@ -26559,7 +30366,18 @@ var blueprintFieldSchema = external_exports.object({
   type: fieldTypeSchema,
   required: external_exports.boolean().optional(),
   canonicalKey: external_exports.string().trim().min(1).max(80).optional(),
-  options: external_exports.array(external_exports.string().max(200)).max(120).optional(),
+  placeholder: external_exports.string().max(200).optional(),
+  helpText: external_exports.string().max(300).optional(),
+  group: external_exports.string().max(80).optional(),
+  visibleWhen: external_exports.object({
+    fieldId: external_exports.string().trim().min(1).max(80),
+    equals: external_exports.union([external_exports.string(), external_exports.number(), external_exports.boolean(), external_exports.null()])
+  }).strict().optional(),
+  validation: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+  options: external_exports.array(external_exports.union([
+    external_exports.string().max(200),
+    external_exports.object({ label: external_exports.string().max(200), value: external_exports.string().max(200) }).strict()
+  ])).max(120).optional(),
   columns: external_exports.array(external_exports.object({
     key: external_exports.string().trim().min(1).max(60),
     label: external_exports.string().trim().min(1).max(120),
@@ -26583,7 +30401,16 @@ var documentBlueprintSchema = external_exports.object({
   values: external_exports.record(external_exports.string(), external_exports.union([primitiveValue, tableValue])),
   sections: external_exports.array(blueprintSectionSchema).max(120),
   userTouchedFields: external_exports.array(external_exports.string().trim().min(1).max(100)).max(500),
-  version: external_exports.number().int().min(0).max(1e6)
+  version: external_exports.number().int().min(0).max(1e6),
+  mode: external_exports.enum(["dynamic", "template"]).optional(),
+  purpose: external_exports.string().max(400).optional(),
+  recipient: external_exports.string().max(200).optional(),
+  hideBrandHeader: external_exports.boolean().optional(),
+  documentFamily: external_exports.enum(DOCUMENT_FAMILIES).optional(),
+  design: designSpecSchema.optional(),
+  blocks: external_exports.array(contentBlockSchema).max(120).optional(),
+  academicRecord: academicRecordSchema.optional(),
+  identityCard: identityCardSchema.optional()
 }).strict();
 var patchValue = external_exports.union([external_exports.string().max(8e3), external_exports.number(), external_exports.boolean(), external_exports.null()]);
 var documentPatchSchema = external_exports.object({
@@ -27349,7 +31176,7 @@ function formatValueForHtml(value) {
   return escapeHtml(text).replace(/\r?\n/g, "<br/>");
 }
 function replaceTokensWithChips(template, bp, opts = {}) {
-  return String(template || "").replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_all, keyRaw) => {
+  const resolveOne = (keyRaw) => {
     const key = keyRaw.trim();
     const field = bp.fields.find((f) => f.key === key);
     const value = field ? bp.values[field.key] : bp.values[key];
@@ -27360,35 +31187,68 @@ function replaceTokensWithChips(template, bp, opts = {}) {
       if (Array.isArray(value)) return formatValueForHtml(value);
       return escapeHtml(value);
     }
-    if (opts.missingChips === false) return "";
+    if (opts.missingChips === false) {
+      const label2 = field ? field.label : humanize(key);
+      return `[${escapeHtml(label2)}]`;
+    }
     const label = field ? field.label : humanize(key);
     return `<button type="button" class="ds-missing-chip" data-ds-missing="${escapeHtml(key)}" title="Add ${escapeHtml(label)}">[+ ${escapeHtml(label)}]</button>`;
-  });
+  };
+  return String(template || "").replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_all, keyRaw) => resolveOne(keyRaw)).replace(/\{([a-zA-Z][\w.-]{1,40})\}/g, (_all, keyRaw) => resolveOne(keyRaw));
+}
+function detectUnresolvedTemplateTokens(input2) {
+  const tokens = /* @__PURE__ */ new Set();
+  const scan = (s) => {
+    const txt = String(s || "");
+    for (const re of [/\{\{\s*([\w.-]+)\s*\}\}/g, /\$\{\s*([\w.-]+)\s*\}/g, /\{([a-zA-Z][\w.-]{1,40})\}/g]) {
+      let m;
+      while (m = re.exec(txt)) {
+        if (m[1]) tokens.add(m[1]);
+      }
+    }
+  };
+  if (typeof input2 === "string") {
+    scan(input2);
+  } else if (input2 && typeof input2 === "object") {
+    Object.values(input2.values || {}).forEach((v) => {
+      if (typeof v === "string") scan(v);
+    });
+    (input2.sections || []).forEach((s) => scan(s.bodyTemplate || ""));
+  }
+  return Array.from(tokens);
 }
 function renderCustomDocHtml(bp, opts = {}) {
   const brand = opts.brand || {};
+  const isDynamic = bp.mode === "dynamic" || Boolean(bp.hideBrandHeader);
   const accent = String(brand.accent || "#14315c");
-  const logo = typeof brand.logo === "string" && /^data:image\//.test(brand.logo) ? `<img class="cd-logo" src="${escapeHtml(brand.logo)}" alt="" />` : "";
+  const logo = !isDynamic && typeof brand.logo === "string" && /^data:image\//.test(brand.logo) ? `<img class="cd-logo" src="${escapeHtml(brand.logo)}" alt="" />` : "";
   const signatureImg = typeof brand.signature === "string" && /^data:image\//.test(brand.signature) ? `<img class="cd-sign-img" src="${escapeHtml(brand.signature)}" alt="" />` : "";
   const values = bp.values;
   const dateVal = values.date ? String(values.date) : "";
   const refVal = values.refNo ? String(values.refNo) : "";
   const placeVal = values.place ? String(values.place) : "";
+  const senderDisplay = isDynamic ? String(values.sender_name || values.applicant_name || values.complainant_name || values.student_name || values.referee_name || values["issuer.name"] || "") : String(brand.name || values["issuer.name"] || "");
+  const senderAddr = isDynamic ? String(values.sender_address || values.sender_contact || values["issuer.address"] || "") : String(brand.address || "");
+  const showCompanyTax = !isDynamic && Boolean(brand.gstin);
   const sectionHtml = bp.sections.map((s) => {
     const body = replaceTokensWithChips(s.bodyTemplate, bp, opts);
     if (!body.trim()) return "";
     return `<section class="cd-section">${s.heading ? `<h3>${escapeHtml(s.heading)}</h3>` : ""}<div class="cd-section-body">${body}</div></section>`;
   }).join("");
+  const signName = String(
+    values.signatory || values.sender_name || values.applicant_name || values.complainant_name || values.student_name || values.referee_name || (!isDynamic ? brand.signatoryName : "") || ""
+  );
+  const signRole = isDynamic ? String(values.referee_title || values.sender_role || "") : String(values["issuer.signatoryRole"] || brand.signatoryRole || "");
   return `<article class="slip doc-letter cd-slip" style="--ax-accent:${escapeHtml(accent)}" data-custom-doc="${escapeHtml(bp.id)}">
     <header class="cd-head">
-      <div class="cd-brand">${logo}<div><b>${escapeHtml(brand.name || values["issuer.name"] || "")}</b>${brand.address ? `<small>${escapeHtml(brand.address)}</small>` : ""}${brand.gstin ? `<small>GSTIN: ${escapeHtml(brand.gstin)}</small>` : ""}</div></div>
+      <div class="cd-brand">${logo}<div><b>${escapeHtml(senderDisplay)}</b>${senderAddr ? `<small>${escapeHtml(senderAddr)}</small>` : ""}${showCompanyTax ? `<small>GSTIN: ${escapeHtml(brand.gstin)}</small>` : ""}</div></div>
       <div class="cd-meta">${refVal ? `<span><b>Ref.</b> ${escapeHtml(refVal)}</span>` : ""}${dateVal ? `<span><b>Date</b> ${escapeHtml(dateVal)}</span>` : ""}${placeVal ? `<span><b>Place</b> ${escapeHtml(placeVal)}</span>` : ""}</div>
     </header>
     <h1 class="cd-title">${escapeHtml(bp.title)}</h1>
     ${sectionHtml}
     <footer class="cd-foot">
-      <div class="cd-sign">${signatureImg}<b>${escapeHtml(values.signatory || brand.signatoryName || "")}</b><small>${escapeHtml(values["issuer.signatoryRole"] || brand.signatoryRole || "")}</small></div>
-      <div class="cd-foot-note">${[brand.phone, brand.email, brand.website].filter(Boolean).map((x) => escapeHtml(x)).join(" \xB7 ")}</div>
+      <div class="cd-sign">${signatureImg}<b>${escapeHtml(signName)}</b>${signRole ? `<small>${escapeHtml(signRole)}</small>` : ""}</div>
+      <div class="cd-foot-note">${isDynamic ? "" : [brand.phone, brand.email, brand.website].filter(Boolean).map((x) => escapeHtml(x)).join(" \xB7 ")}</div>
     </footer>
   </article>`;
 }
@@ -27515,18 +31375,16 @@ function mascotStateFromRuntime(status, ready = false, opts = {}) {
   if (status === "ready" && ready) return "idle";
   return status === "ready" ? "idle" : currentState === "waiting_for_user" ? "waiting_for_user" : "idle";
 }
-function ensureCopyBubble() {
-  if (typeof document === "undefined" || !document.body) return null;
-  let el = document.getElementById("qtMascotCopy");
+function ensureRailCopy(rail) {
+  let el = rail.querySelector("[data-mascot-copy]");
   if (el) return el;
-  el = document.createElement("div");
-  el.id = "qtMascotCopy";
-  el.className = "qt-mascot-copy";
+  el = document.createElement("p");
+  el.className = "rail-pet-status";
+  el.dataset.mascotCopy = "";
   el.setAttribute("role", "status");
   el.setAttribute("aria-live", "polite");
   el.hidden = true;
-  el.innerHTML = '<span class="qt-mascot-copy-pet pet" data-pet aria-hidden="true"><span class="pet-body">' + MINI_SVG + '</span></span><span class="qt-mascot-copy-text"></span>';
-  document.body.appendChild(el);
+  rail.appendChild(el);
   return el;
 }
 function applyToDom(state, copy) {
@@ -27535,22 +31393,29 @@ function applyToDom(state, copy) {
   document.querySelectorAll(".pet").forEach((pet) => {
     pet.dataset.mascotState = state;
   });
-  const bubble = ensureCopyBubble();
-  if (bubble) {
-    const textEl = bubble.querySelector(".qt-mascot-copy-text");
-    if (textEl) textEl.textContent = copy;
-    bubble.hidden = !copy;
-    bubble.dataset.state = state;
-    const pet = bubble.querySelector(".pet");
-    if (pet) pet.dataset.mascotState = state;
+  const oldPopup = document.getElementById("qtMascotCopy");
+  if (oldPopup) oldPopup.remove();
+  const rail = document.getElementById("railPet");
+  if (rail) {
+    const copyEl = ensureRailCopy(rail);
+    copyEl.textContent = copy;
+    copyEl.hidden = !copy;
+    copyEl.dataset.state = state;
+    rail.classList.toggle("has-status", Boolean(copy));
   }
+  document.querySelectorAll("[data-mascot-copy]").forEach((el) => {
+    if (el.closest("#railPet")) return;
+    el.textContent = copy;
+    el.hidden = !copy;
+    el.dataset.state = state;
+  });
   const isWaiting = state === "waiting_for_user";
-  const activeKind = document.body && document.body.dataset.studioKind || "doc";
+  const activeKind2 = document.body && document.body.dataset.studioKind || "doc";
   document.querySelectorAll("[data-ds-wait-foot]").forEach((foot) => {
     foot.hidden = !isWaiting;
     const kind = foot.dataset.dsWaitFoot || "doc";
     const copyEl = foot.querySelector("[data-ds-wait-copy]");
-    if (copyEl) copyEl.textContent = waitingCopyFor("waiting_for_user", isWaiting ? kind || activeKind : kind);
+    if (copyEl) copyEl.textContent = waitingCopyFor("waiting_for_user", isWaiting ? kind || activeKind2 : kind);
   });
 }
 function setMascotState(state, opts = {}) {
@@ -27983,9 +31848,9 @@ async function buildXlsx(bp) {
           } else {
             cell.value = raw == null ? "" : String(raw);
           }
-          const fmt = numberFormatFor(col);
-          if (fmt && (typeof raw === "number" || typeof raw === "string" && raw.startsWith("=") || col.type === "date")) {
-            cell.numFmt = fmt;
+          const fmt2 = numberFormatFor(col);
+          if (fmt2 && (typeof raw === "number" || typeof raw === "string" && raw.startsWith("=") || col.type === "date")) {
+            cell.numFmt = fmt2;
           }
           const rules = sheet.conditionalRules || [];
           if (rules.length) {
@@ -28668,6 +32533,14 @@ var SHEET_RULES = `SPREADSHEET RULES (formula-first):
 - Change sheets with atomic sheet.apply_patch ops only; never regenerate the whole table.
 - Use sheet.query for filters, group-by and aggregates, and sheet.audit_formulas to check broken formulas. Tool results are exact; repeat their numbers.
 - Never overwrite cells the user edited. If a patch reports protected cells, tell the user and wait for them to agree before retrying with force:true.`;
+var DOCGEN_RULES = `DOCUMENT AND SLIDE RULES (semantic tools only):
+- Decide WHAT to create. The engine decides layout, pagination, fonts, chart geometry and export.
+- Never write CSS, HTML, SVG, coordinates, pixel sizes or font sizes in tool arguments.
+- For a document: call doc_create_outline first, then doc_append_blocks in small batches (1-3 blocks). Use doc_add_table and doc_add_visual for tables, charts, diagrams and image slots. Patch with doc_patch_block only.
+- For a presentation: call slide_create_outline with an archetype layoutId per slide, then slide_create or fill semantic zones. Use slide_patch_zone to repair only the failing zone. Use slide_split when content is too long. Keep speaker notes separate.
+- After content is in place, call inspect_layout. On overflow, repair only the failing block or zone. If the same unit fails twice, split it or tell the user what to shorten.
+- Never change locked blocks or zones. If a tool reports LOCKED or MANUAL_OVERRIDE, tell the user instead of retrying.
+- Reply with receipts: created ids, revision and any warning.`;
 
 // harness/src/ui/sheet-sidebar.ts
 init_spreadsheet_model();
@@ -29063,6 +32936,7418 @@ function sheetPillText(bp) {
   return `Spreadsheet ready in sidebar: ${bp.title} \xB7 ${bp.sheets.length} sheet${bp.sheets.length === 1 ? "" : "s"}.`;
 }
 
+// harness/src/docgen/core/ir.ts
+init_zod();
+var IR_SCHEMA_VERSION = 1;
+var mediaAssetSchema = external_exports.object({
+  id: external_exports.string().min(1).max(120),
+  name: external_exports.string().min(1).max(200),
+  mime: external_exports.string().min(1).max(120),
+  width: external_exports.number().positive().max(1e5),
+  height: external_exports.number().positive().max(1e5),
+  aspectRatio: external_exports.number().positive().max(100),
+  dataUrl: external_exports.string().max(6e6).optional(),
+  alt: external_exports.string().max(400).optional()
+}).strict();
+var chartSpecSchema = external_exports.object({
+  type: external_exports.enum(["bar", "line", "pie", "donut", "area"]),
+  labels: external_exports.array(external_exports.string().max(120)).min(1).max(40),
+  series: external_exports.array(external_exports.object({
+    name: external_exports.string().max(120),
+    values: external_exports.array(external_exports.number().finite()).max(40)
+  }).strict()).min(1).max(8),
+  units: external_exports.string().max(30).optional(),
+  source: external_exports.string().max(240).optional(),
+  highlightIndex: external_exports.number().int().min(0).max(39).optional()
+}).strict();
+var diagramSpecSchema = external_exports.object({
+  type: external_exports.enum(["process", "funnel", "cycle", "hierarchy", "quadrant", "timeline", "hub_spoke"]),
+  nodes: external_exports.array(external_exports.object({
+    id: external_exports.string().max(60).optional(),
+    label: external_exports.string().min(1).max(160),
+    detail: external_exports.string().max(400).optional()
+  }).strict()).min(1).max(24),
+  title: external_exports.string().max(160).optional()
+}).strict();
+var tableSpecSchema = external_exports.object({
+  headers: external_exports.array(external_exports.string().max(160)).min(1).max(20),
+  rows: external_exports.array(external_exports.array(external_exports.string().max(4e3)).max(20)).max(500),
+  caption: external_exports.string().max(240).optional(),
+  source: external_exports.string().max(240).optional()
+}).strict();
+var mediaSlotSchema = external_exports.object({
+  assetId: external_exports.string().max(120).optional(),
+  aspectRatio: external_exports.number().positive().max(20),
+  fit: external_exports.enum(["cover", "contain"]),
+  query: external_exports.string().max(240).optional(),
+  caption: external_exports.string().max(300).optional(),
+  loading: external_exports.boolean().optional()
+}).strict();
+var documentBlockSchema = external_exports.object({
+  id: external_exports.string().min(1).max(120),
+  sectionId: external_exports.string().min(1).max(120),
+  type: external_exports.enum(["heading", "paragraph", "bullets", "numbers", "quote", "divider", "callout", "table", "image", "chart", "diagram"]),
+  text: external_exports.string().max(2e5).optional(),
+  level: external_exports.union([external_exports.literal(1), external_exports.literal(2), external_exports.literal(3)]).optional(),
+  items: external_exports.array(external_exports.string().max(4e3)).max(300).optional(),
+  tone: external_exports.enum(["info", "warn", "success"]).optional(),
+  table: tableSpecSchema.optional(),
+  media: mediaSlotSchema.optional(),
+  chart: chartSpecSchema.optional(),
+  diagram: diagramSpecSchema.optional(),
+  locked: external_exports.boolean().optional(),
+  lockedFields: external_exports.array(external_exports.string().max(40)).max(40).optional(),
+  manualOverride: external_exports.boolean().optional()
+}).strict();
+var documentSectionSchema = external_exports.object({
+  id: external_exports.string().min(1).max(120),
+  heading: external_exports.string().max(300),
+  blockOrder: external_exports.array(external_exports.string().max(120)).max(2e3),
+  locked: external_exports.boolean().optional()
+}).strict();
+var pageSetupSchema = external_exports.object({
+  preset: external_exports.enum(["A4", "Letter", "Legal"]),
+  orientation: external_exports.enum(["portrait", "landscape"]),
+  margins: external_exports.object({
+    top: external_exports.number().min(0).max(144),
+    right: external_exports.number().min(0).max(144),
+    bottom: external_exports.number().min(0).max(144),
+    left: external_exports.number().min(0).max(144)
+  }).strict(),
+  columns: external_exports.union([external_exports.literal(1), external_exports.literal(2)])
+}).strict();
+var documentIRSchema = external_exports.object({
+  schemaVersion: external_exports.number().int().min(1),
+  documentId: external_exports.string().min(1).max(120),
+  revision: external_exports.number().int().min(0),
+  metadata: external_exports.object({ title: external_exports.string().max(300), createdAt: external_exports.string(), updatedAt: external_exports.string() }).strict(),
+  pageSetup: pageSetupSchema,
+  themeId: external_exports.string().min(1).max(60),
+  density: external_exports.enum(["compact", "comfortable", "spacious"]),
+  tocEnabled: external_exports.boolean(),
+  headerText: external_exports.string().max(300),
+  footerText: external_exports.string().max(300),
+  sectionOrder: external_exports.array(external_exports.string().max(120)).max(200),
+  sectionsById: external_exports.record(external_exports.string(), documentSectionSchema),
+  blocksById: external_exports.record(external_exports.string(), documentBlockSchema),
+  assetsById: external_exports.record(external_exports.string(), mediaAssetSchema)
+}).strict();
+var slideZoneSchema = external_exports.object({
+  contentType: external_exports.string().min(1).max(60),
+  content: external_exports.unknown(),
+  locked: external_exports.boolean().optional(),
+  manualOverride: external_exports.boolean().optional(),
+  geometry: external_exports.object({
+    x: external_exports.number().min(0).max(1280),
+    y: external_exports.number().min(0).max(720),
+    w: external_exports.number().positive().max(1280),
+    h: external_exports.number().positive().max(720)
+  }).strict().optional()
+}).strict();
+var slideSchema = external_exports.object({
+  id: external_exports.string().min(1).max(120),
+  layoutId: external_exports.string().min(1).max(80),
+  zones: external_exports.record(external_exports.string(), slideZoneSchema),
+  speakerNotes: external_exports.string().max(2e4),
+  locked: external_exports.boolean().optional()
+}).strict();
+var deckIRSchema = external_exports.object({
+  schemaVersion: external_exports.number().int().min(1),
+  deckId: external_exports.string().min(1).max(120),
+  revision: external_exports.number().int().min(0),
+  metadata: external_exports.object({ title: external_exports.string().max(300), createdAt: external_exports.string(), updatedAt: external_exports.string() }).strict(),
+  slideSize: external_exports.enum(["16:9", "4:3"]),
+  themeId: external_exports.string().min(1).max(60),
+  density: external_exports.enum(["compact", "comfortable", "spacious"]),
+  slideOrder: external_exports.array(external_exports.string().max(120)).max(500),
+  slidesById: external_exports.record(external_exports.string(), slideSchema),
+  assetsById: external_exports.record(external_exports.string(), mediaAssetSchema)
+}).strict();
+function validateDocumentIR(input2) {
+  const parsed = documentIRSchema.safeParse(input2);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  return { ok: true, ir: parsed.data };
+}
+function validateDeckIR(input2) {
+  const parsed = deckIRSchema.safeParse(input2);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  return { ok: true, ir: parsed.data };
+}
+var DEFAULT_PAGE_MARGINS = { top: 56, right: 56, bottom: 56, left: 56 };
+function pageSizePt(preset, orientation) {
+  const sizes = {
+    A4: [595.28, 841.89],
+    Letter: [612, 792],
+    Legal: [612, 1008]
+  };
+  const [w, h] = sizes[preset] || sizes.A4;
+  return orientation === "landscape" ? { width: h, height: w } : { width: w, height: h };
+}
+function nowIso2() {
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function createDocumentIR(input2) {
+  const now = nowIso2();
+  return {
+    schemaVersion: IR_SCHEMA_VERSION,
+    documentId: input2.documentId,
+    revision: 0,
+    metadata: { title: input2.title || input2.metadata?.title || "Untitled document", createdAt: now, updatedAt: now },
+    pageSetup: input2.pageSetup || { preset: "A4", orientation: "portrait", margins: { ...DEFAULT_PAGE_MARGINS }, columns: 1 },
+    themeId: input2.themeId || "classic",
+    density: input2.density || "comfortable",
+    tocEnabled: Boolean(input2.tocEnabled),
+    headerText: input2.headerText || "",
+    footerText: input2.footerText ?? "Page {page} of {pages}",
+    sectionOrder: input2.sectionOrder || [],
+    sectionsById: input2.sectionsById || {},
+    blocksById: input2.blocksById || {},
+    assetsById: input2.assetsById || {}
+  };
+}
+function createDeckIR(input2) {
+  const now = nowIso2();
+  return {
+    schemaVersion: IR_SCHEMA_VERSION,
+    deckId: input2.deckId,
+    revision: 0,
+    metadata: { title: input2.title || input2.metadata?.title || "Untitled presentation", createdAt: now, updatedAt: now },
+    slideSize: input2.slideSize || "16:9",
+    themeId: input2.themeId || "classic",
+    density: input2.density || "comfortable",
+    slideOrder: input2.slideOrder || [],
+    slidesById: input2.slidesById || {},
+    assetsById: input2.assetsById || {}
+  };
+}
+
+// harness/src/docgen/core/ids.ts
+function createIdAllocator(scope, existing = []) {
+  const cleanScope = String(scope || "doc").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 40) || "doc";
+  const used = /* @__PURE__ */ new Set();
+  for (const id of existing) used.add(String(id));
+  const counters = /* @__PURE__ */ new Map();
+  return {
+    scope: cleanScope,
+    next(kind) {
+      const cleanKind = String(kind || "node").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 24) || "node";
+      let n = counters.get(cleanKind) || 0;
+      let id = "";
+      do {
+        n += 1;
+        id = `${cleanScope}_${cleanKind}_${n.toString(36)}`;
+      } while (used.has(id));
+      counters.set(cleanKind, n);
+      used.add(id);
+      return id;
+    },
+    reserve(id) {
+      if (!id || used.has(id)) return false;
+      used.add(id);
+      return true;
+    },
+    has(id) {
+      return used.has(id);
+    },
+    used() {
+      return Array.from(used);
+    }
+  };
+}
+
+// harness/src/docgen/core/history.ts
+var EngineHistory = class {
+  constructor(limit = 50, snapshotEvery = 20) {
+    this.limit = limit;
+    this.snapshotEvery = snapshotEvery;
+  }
+  limit;
+  snapshotEvery;
+  undoStack = [];
+  redoStack = [];
+  log = [];
+  snapshots = [];
+  record(commandId, operation, revision, previous, current) {
+    this.undoStack.push({ label: operation, commandId, state: clone2(previous) });
+    if (this.undoStack.length > this.limit) this.undoStack.shift();
+    this.redoStack = [];
+    this.log.push({ commandId, operation, revision });
+    if (this.log.length > 500) this.log.shift();
+    if (this.log.length % this.snapshotEvery === 0) {
+      this.snapshots.push({ atCommand: this.log.length, state: clone2(current) });
+      if (this.snapshots.length > 10) this.snapshots.shift();
+    }
+  }
+  canUndo() {
+    return this.undoStack.length > 0;
+  }
+  canRedo() {
+    return this.redoStack.length > 0;
+  }
+  undoDepth() {
+    return this.undoStack.length;
+  }
+  redoDepth() {
+    return this.redoStack.length;
+  }
+  commandLog() {
+    return this.log.slice();
+  }
+  periodicSnapshots() {
+    return this.snapshots.slice();
+  }
+  popUndo(current) {
+    const entry = this.undoStack.pop();
+    if (!entry) return null;
+    this.redoStack.push({ label: entry.label, commandId: entry.commandId, state: clone2(current) });
+    return entry;
+  }
+  popRedo(current) {
+    const entry = this.redoStack.pop();
+    if (!entry) return null;
+    this.undoStack.push({ label: entry.label, commandId: entry.commandId, state: clone2(current) });
+    return entry;
+  }
+  clear() {
+    this.undoStack = [];
+    this.redoStack = [];
+    this.log = [];
+    this.snapshots = [];
+  }
+};
+function clone2(value) {
+  if (typeof structuredClone === "function") {
+    try {
+      return structuredClone(value);
+    } catch {
+    }
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
+// harness/src/docgen/design/theme.ts
+var FONT_SANS = '"Inter", "Segoe UI", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Gujarati", "Noto Sans CJK SC", Arial, sans-serif';
+var FONT_SERIF = 'Georgia, "Noto Serif", "Noto Serif Devanagari", "Noto Serif Gujarati", "Noto Serif CJK SC", "Times New Roman", serif';
+var DOCUMENT_THEMES = {
+  classic: {
+    id: "classic",
+    label: "Classic",
+    background: "#ffffff",
+    surface: "#f7f6f2",
+    border: "#d9d5ca",
+    text: "#1c1b18",
+    muted: "#5c584f",
+    accent: "#14315c",
+    accentText: "#ffffff",
+    chart: ["#14315c", "#2f6fb0", "#6ea8dc", "#c98a2c", "#7a8c99", "#3f7d5c"],
+    fontHeading: FONT_SERIF,
+    fontBody: FONT_SANS,
+    coverBackground: "#14315c",
+    coverText: "#ffffff"
+  },
+  modern: {
+    id: "modern",
+    label: "Modern",
+    background: "#ffffff",
+    surface: "#f4f7fb",
+    border: "#d7e0ec",
+    text: "#141a22",
+    muted: "#5a6675",
+    accent: "#2563eb",
+    accentText: "#ffffff",
+    chart: ["#2563eb", "#0ea5e9", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6"],
+    fontHeading: FONT_SANS,
+    fontBody: FONT_SANS,
+    coverBackground: "#0f172a",
+    coverText: "#ffffff"
+  },
+  ink: {
+    id: "ink",
+    label: "Ink",
+    background: "#ffffff",
+    surface: "#f5f5f5",
+    border: "#d4d4d4",
+    text: "#111111",
+    muted: "#555555",
+    accent: "#111111",
+    accentText: "#ffffff",
+    chart: ["#111111", "#444444", "#777777", "#999999", "#bbbbbb", "#dddddd"],
+    fontHeading: FONT_SERIF,
+    fontBody: FONT_SERIF,
+    coverBackground: "#111111",
+    coverText: "#ffffff"
+  },
+  forest: {
+    id: "forest",
+    label: "Forest",
+    background: "#ffffff",
+    surface: "#f2f7f2",
+    border: "#cfdfcf",
+    text: "#152016",
+    muted: "#50624f",
+    accent: "#1f6b3a",
+    accentText: "#ffffff",
+    chart: ["#1f6b3a", "#3f8f5a", "#7ab88c", "#c9a227", "#5a7d8a", "#8a5a3a"],
+    fontHeading: FONT_SANS,
+    fontBody: FONT_SANS,
+    coverBackground: "#123d22",
+    coverText: "#ffffff"
+  },
+  plum: {
+    id: "plum",
+    label: "Plum",
+    background: "#ffffff",
+    surface: "#f8f4f8",
+    border: "#e2d4e2",
+    text: "#1e1520",
+    muted: "#5f5062",
+    accent: "#6b2f6b",
+    accentText: "#ffffff",
+    chart: ["#6b2f6b", "#9a5a9a", "#c48fc4", "#c98a2c", "#4a6b8a", "#3f7d5c"],
+    fontHeading: FONT_SERIF,
+    fontBody: FONT_SANS,
+    coverBackground: "#3c173c",
+    coverText: "#ffffff"
+  },
+  teal: {
+    id: "teal",
+    label: "Teal",
+    background: "#ffffff",
+    surface: "#f1f8f8",
+    border: "#cde1e1",
+    text: "#112022",
+    muted: "#4d6264",
+    accent: "#0d6e6e",
+    accentText: "#ffffff",
+    chart: ["#0d6e6e", "#2b9292", "#6bb8b8", "#c98a2c", "#4a5a8a", "#7a5a3a"],
+    fontHeading: FONT_SANS,
+    fontBody: FONT_SANS,
+    coverBackground: "#083d3d",
+    coverText: "#ffffff"
+  }
+};
+var THEME_IDS = Object.keys(DOCUMENT_THEMES);
+function getDocumentTheme(id) {
+  return DOCUMENT_THEMES[id] || DOCUMENT_THEMES.classic;
+}
+function relativeLuminance(hex4) {
+  const rgb2 = parseHexColor(hex4);
+  if (!rgb2) return 0;
+  const lin = rgb2.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+function contrastRatio(a, b) {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function parseHexColor(hex4) {
+  let s = String(hex4 || "").trim();
+  if (!s.startsWith("#")) return null;
+  s = s.slice(1);
+  if (s.length === 3) s = s.split("").map((c) => c + c).join("");
+  if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+}
+function validateThemeContrast(theme) {
+  const checks = [
+    { pair: "text/background", fg: theme.text, bg: theme.background, required: 4.5 },
+    { pair: "muted/background", fg: theme.muted, bg: theme.background, required: 4.5 },
+    { pair: "text/surface", fg: theme.text, bg: theme.surface, required: 4.5 },
+    { pair: "accentText/accent", fg: theme.accentText, bg: theme.accent, required: 4.5 },
+    { pair: "coverText/coverBackground", fg: theme.coverText, bg: theme.coverBackground, required: 4.5 },
+    { pair: "accent/background", fg: theme.accent, bg: theme.background, required: 3 }
+  ];
+  const issues = [];
+  checks.forEach((c) => {
+    const ratio = contrastRatio(c.fg, c.bg);
+    if (ratio + 1e-9 < c.required) issues.push({ pair: c.pair, ratio: Math.round(ratio * 100) / 100, required: c.required, foreground: c.fg, background: c.bg });
+  });
+  return { ok: issues.length === 0, issues };
+}
+function typographyScale(density = "comfortable") {
+  const base = density === "compact" ? 0.92 : density === "spacious" ? 1.08 : 1;
+  const space = density === "compact" ? 8 : density === "spacious" ? 14 : 10;
+  return {
+    title: 26 * base,
+    h1: 20 * base,
+    h2: 16 * base,
+    h3: 13 * base,
+    body: 10.5 * base,
+    small: 8.5,
+    lineHeight: 1.42,
+    space
+  };
+}
+function slideTypography(density = "comfortable") {
+  const delta = density === "compact" ? -2 : density === "spacious" ? 2 : 0;
+  return {
+    titleTarget: 34 + delta,
+    titleMin: 24,
+    bodyTarget: 22 + delta,
+    bodyMin: 18,
+    captionTarget: 13,
+    captionMin: 12,
+    lineHeight: 1.28
+  };
+}
+var MULTILINGUAL_FONTS = {
+  sans: FONT_SANS,
+  serif: FONT_SERIF,
+  gujarati: '"Noto Sans Gujarati", "Shruti", "Gujarati Sangam MN", "Noto Sans", sans-serif',
+  devanagari: '"Noto Sans Devanagari", "Mangal", "Devanagari Sangam MN", "Noto Sans", sans-serif',
+  cjk: '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans", "Noto Sans", sans-serif'
+};
+function pickFontFamily(locale, kind, theme) {
+  if (locale === "gujarati") return `${MULTILINGUAL_FONTS.gujarati}, ${kind === "heading" ? theme.fontHeading : theme.fontBody}`;
+  if (locale === "devanagari") return `${MULTILINGUAL_FONTS.devanagari}, ${kind === "heading" ? theme.fontHeading : theme.fontBody}`;
+  if (locale === "cjk") return `${MULTILINGUAL_FONTS.cjk}, ${kind === "heading" ? theme.fontHeading : theme.fontBody}`;
+  return kind === "heading" ? theme.fontHeading : theme.fontBody;
+}
+function detectScript(text) {
+  const s = String(text || "");
+  if (/[\u0A80-\u0AFF]/.test(s)) return "gujarati";
+  if (/[\u0900-\u097F]/.test(s)) return "devanagari";
+  if (/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(s)) return "cjk";
+  return "latin";
+}
+
+// harness/src/docgen/core/commands.ts
+var OP = {
+  ADD_SECTION: "OP_ADD_SECTION",
+  ADD_BLOCK: "OP_ADD_BLOCK",
+  PATCH_BLOCK: "OP_PATCH_BLOCK",
+  DELETE_BLOCK: "OP_DELETE_BLOCK",
+  MOVE_BLOCK: "OP_MOVE_BLOCK",
+  SET_THEME: "OP_SET_THEME",
+  SET_DENSITY: "OP_SET_DENSITY",
+  SET_PAGE_SETUP: "OP_SET_PAGE_SETUP",
+  LOCK_BLOCK: "OP_LOCK_BLOCK",
+  SET_BLOCK_OVERRIDE: "OP_SET_BLOCK_OVERRIDE",
+  RESET_BLOCK_OVERRIDE: "OP_RESET_BLOCK_OVERRIDE",
+  SET_META: "OP_SET_META",
+  ADD_ASSET: "OP_ADD_ASSET",
+  ADD_SLIDE: "OP_ADD_SLIDE",
+  PATCH_ZONE: "OP_PATCH_ZONE",
+  DELETE_SLIDE: "OP_DELETE_SLIDE",
+  REORDER_SLIDES: "OP_REORDER_SLIDES",
+  SPLIT_SLIDE: "OP_SPLIT_SLIDE",
+  SET_SLIDE_NOTES: "OP_SET_SLIDE_NOTES",
+  SET_SLIDE_LAYOUT: "OP_SET_SLIDE_LAYOUT",
+  LOCK_ZONE: "OP_LOCK_ZONE",
+  SET_ZONE_OVERRIDE: "OP_SET_ZONE_OVERRIDE",
+  RESET_SLIDE_OVERRIDE: "OP_RESET_SLIDE_OVERRIDE"
+};
+var BLOCK_TYPES = ["heading", "paragraph", "bullets", "numbers", "quote", "divider", "callout", "table", "image", "chart", "diagram"];
+var PATCHABLE_BLOCK_FIELDS = ["text", "level", "items", "tone", "table", "media", "chart", "diagram"];
+var DENSITIES = ["compact", "comfortable", "spacious"];
+var PAGE_PRESETS = ["A4", "Letter", "Legal"];
+function rejected(revision, command, code, hint, targetId) {
+  return {
+    state: null,
+    receipt: {
+      status: "REJECTED",
+      revision,
+      commandId: command.commandId,
+      operation: command.operation,
+      createdIds: [],
+      updatedIds: [],
+      issues: [{ code, targetId: targetId || command.targetId, hint }],
+      error: hint
+    }
+  };
+}
+function ok(revision, command, extra = {}) {
+  return {
+    status: extra.issues && extra.issues.length ? "WARNING" : "SUCCESS",
+    revision,
+    commandId: command.commandId,
+    operation: command.operation,
+    createdIds: extra.createdIds || [],
+    updatedIds: extra.updatedIds || [],
+    issues: extra.issues || []
+  };
+}
+function rejectUnknown(payload, allowed) {
+  for (const key of Object.keys(payload)) {
+    if (!allowed.includes(key)) return `Unknown field "${key}". Allowed fields: ${allowed.join(", ")}.`;
+  }
+  return null;
+}
+function isDeliveredState(state, id) {
+  return state.kind === "document" ? state.ir.documentId === id : state.ir.deckId === id;
+}
+function allocateIds(state) {
+  if (state.kind === "document") {
+    return createIdAllocator(state.ir.documentId, [
+      ...Object.keys(state.ir.blocksById),
+      ...Object.keys(state.ir.sectionsById),
+      ...Object.keys(state.ir.assetsById)
+    ]);
+  }
+  return createIdAllocator(state.ir.deckId, [
+    ...Object.keys(state.ir.slidesById),
+    ...Object.keys(state.ir.assetsById)
+  ]);
+}
+function blockAllowedFields(type) {
+  switch (type) {
+    case "heading":
+      return ["text", "level"];
+    case "paragraph":
+      return ["text"];
+    case "bullets":
+    case "numbers":
+      return ["items"];
+    case "quote":
+      return ["text"];
+    case "divider":
+      return [];
+    case "callout":
+      return ["text", "tone"];
+    case "table":
+      return ["table"];
+    case "image":
+      return ["media"];
+    case "chart":
+      return ["chart"];
+    case "diagram":
+      return ["diagram"];
+  }
+}
+function validateBlockContent(type, content) {
+  const unknown2 = rejectUnknown(content, blockAllowedFields(type));
+  if (unknown2) return unknown2;
+  if (type === "heading") {
+    if (typeof content.text !== "string" || !content.text.trim()) return 'A heading needs non-empty "text".';
+    if (content.level !== void 0 && ![1, 2, 3].includes(content.level)) return '"level" must be 1, 2 or 3.';
+  }
+  if ((type === "paragraph" || type === "quote") && typeof content.text !== "string") return `"${type}" needs "text".`;
+  if (type === "callout") {
+    if (typeof content.text !== "string" || !content.text.trim()) return 'A callout needs non-empty "text".';
+    if (content.tone !== void 0 && !["info", "warn", "success"].includes(String(content.tone))) return '"tone" must be info, warn or success.';
+  }
+  if (type === "bullets" || type === "numbers") {
+    if (!Array.isArray(content.items) || !content.items.length || content.items.some((x) => typeof x !== "string")) return `"${type}" needs a non-empty "items" array of strings.`;
+  }
+  if (type === "table") {
+    const t = tableSpecSchema.safeParse(content.table);
+    if (!t.success) return `Invalid table: ${t.error.issues[0]?.message || "bad table"}.`;
+    if (t.data.rows.some((r) => r.length !== t.data.headers.length)) return 'Every table row must have the same number of cells as "headers".';
+  }
+  if (type === "image") {
+    const m = mediaSlotSchema.safeParse(content.media);
+    if (!m.success) return `Invalid media slot: ${m.error.issues[0]?.message || "bad media"}. Use aspectRatio and fit (cover/contain).`;
+  }
+  if (type === "chart") {
+    const c = chartSpecSchema.safeParse(content.chart);
+    if (!c.success) return `Invalid chart: ${c.error.issues[0]?.message || "bad chart"}.`;
+    for (const s of c.data.series) {
+      if (s.values.length !== c.data.labels.length) return `Chart series "${s.name}" has ${s.values.length} values for ${c.data.labels.length} labels. They must match.`;
+    }
+    if (c.data.type === "pie" || c.data.type === "donut") {
+      if (c.data.series.length > 1) return "Pie and donut charts accept one series.";
+      if (c.data.series[0].values.some((v) => v < 0)) return "Pie and donut values must be zero or positive.";
+    }
+  }
+  if (type === "diagram") {
+    const d = diagramSpecSchema.safeParse(content.diagram);
+    if (!d.success) return `Invalid diagram: ${d.error.issues[0]?.message || "bad diagram"}.`;
+  }
+  return null;
+}
+function findBlockLocation(ir, blockId) {
+  for (const sid of ir.sectionOrder) {
+    const sec = ir.sectionsById[sid];
+    if (!sec) continue;
+    const index = sec.blockOrder.indexOf(blockId);
+    if (index >= 0) return { sectionId: sid, index };
+  }
+  return null;
+}
+function uniqueBlockId(allocator, preferred) {
+  if (preferred && allocator.reserve(preferred)) return preferred;
+  return allocator.next("blk");
+}
+function addBlockInternal(ir, allocator, payload) {
+  const type = String(payload.type || "");
+  if (!BLOCK_TYPES.includes(type)) return { error: `Unknown block type "${payload.type}". Allowed: ${BLOCK_TYPES.join(", ")}.` };
+  const allowed = ["sectionId", "type", "afterId", "index", "id", ...blockAllowedFields(type)];
+  const unknown2 = rejectUnknown(payload, allowed);
+  if (unknown2) return { error: unknown2 };
+  const content = {};
+  for (const key of blockAllowedFields(type)) {
+    if (payload[key] !== void 0) content[key] = payload[key];
+  }
+  const check2 = validateBlockContent(type, content);
+  if (check2) return { error: check2 };
+  let sectionId = typeof payload.sectionId === "string" ? payload.sectionId : "";
+  const sectionsById = { ...ir.sectionsById };
+  const sectionOrder = ir.sectionOrder.slice();
+  if (sectionId) {
+    if (!sectionsById[sectionId]) return { error: `Unknown section "${sectionId}".` };
+  } else if (sectionOrder.length) {
+    sectionId = sectionOrder[0];
+  } else {
+    sectionId = allocator.next("sec");
+    sectionsById[sectionId] = { id: sectionId, heading: "Document", blockOrder: [] };
+    sectionOrder.push(sectionId);
+  }
+  const id = uniqueBlockId(allocator, typeof payload.id === "string" ? payload.id : void 0);
+  const block = { ...content, id, sectionId, type };
+  const checked = documentBlockSchema.safeParse(block);
+  if (!checked.success) return { error: checked.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  const sec = { ...sectionsById[sectionId], blockOrder: sectionsById[sectionId].blockOrder.slice() };
+  if (payload.afterId && typeof payload.afterId === "string") {
+    const loc = findBlockLocation({ ...ir, sectionsById }, payload.afterId);
+    if (loc) {
+      const targetSec = { ...sectionsById[loc.sectionId], blockOrder: sectionsById[loc.sectionId].blockOrder.slice() };
+      targetSec.blockOrder.splice(loc.index + 1, 0, id);
+      sectionsById[loc.sectionId] = targetSec;
+      sec.blockOrder = sec.blockOrder.filter((x) => x !== id);
+    } else {
+      sec.blockOrder.push(id);
+    }
+  } else if (typeof payload.index === "number" && Number.isInteger(payload.index)) {
+    const idx = Math.max(0, Math.min(sec.blockOrder.length, payload.index));
+    sec.blockOrder.splice(idx, 0, id);
+  } else {
+    sec.blockOrder.push(id);
+  }
+  sectionsById[sectionId] = sec;
+  return {
+    ir: { ...ir, sectionOrder, sectionsById, blocksById: { ...ir.blocksById, [id]: checked.data } },
+    block: checked.data
+  };
+}
+function applyDocumentCommand(ir, command, allocator) {
+  const payload = command.payload || {};
+  const next = { ...ir, sectionsById: { ...ir.sectionsById }, blocksById: { ...ir.blocksById }, assetsById: { ...ir.assetsById } };
+  switch (command.operation) {
+    case OP.ADD_SECTION: {
+      const unknown2 = rejectUnknown(payload, ["heading", "id", "position"]);
+      if (unknown2) return { error: unknown2 };
+      const heading = String(payload.heading || "").trim();
+      if (!heading) return { error: 'A section needs a non-empty "heading".' };
+      const id = typeof payload.id === "string" && allocator.reserve(payload.id) ? payload.id : allocator.next("sec");
+      next.sectionsById[id] = { id, heading: heading.slice(0, 300), blockOrder: [] };
+      const pos = typeof payload.position === "number" ? Math.max(0, Math.min(next.sectionOrder.length, Math.floor(payload.position))) : next.sectionOrder.length;
+      next.sectionOrder.splice(pos, 0, id);
+      return { ir: next, createdIds: [id] };
+    }
+    case OP.ADD_BLOCK: {
+      const res = addBlockInternal(next, allocator, payload);
+      if ("error" in res) return { error: res.error };
+      return { ir: res.ir, createdIds: [res.block.id], updatedIds: res.block.sectionId !== (ir.sectionOrder[0] || "") ? [res.block.sectionId] : [] };
+    }
+    case OP.PATCH_BLOCK: {
+      const id = command.targetId || "";
+      const block = next.blocksById[id];
+      if (!block) return { error: `Block "${id}" was not found.`, code: "NOT_FOUND" };
+      const patch = payload;
+      const unknown2 = rejectUnknown(patch, [...PATCHABLE_BLOCK_FIELDS]);
+      if (unknown2) return { error: unknown2 };
+      if (Object.keys(patch).length === 0) return { error: "Provide at least one block field to patch." };
+      if (block.locked && !command.force) {
+        return { error: `Block "${id}" is locked. Ask the user to unlock it.`, code: "LOCKED", targetId: id };
+      }
+      if (command.source !== "user" && !command.force) {
+        const lockedFields = block.lockedFields || [];
+        for (const key of Object.keys(patch)) {
+          if (lockedFields.includes(key)) return { error: `Field "${key}" on block "${id}" is locked by the user.`, code: "LOCKED_FIELD", targetId: id };
+        }
+        if (block.manualOverride) return { error: `Block "${id}" has a manual user override. Ask to reset it before AI edits.`, code: "MANUAL_OVERRIDE", targetId: id };
+      }
+      const content = {};
+      for (const key of PATCHABLE_BLOCK_FIELDS) {
+        if (patch[key] !== void 0) content[key] = patch[key];
+      }
+      const check2 = validateBlockContent(block.type, { ...pickContent(block), ...content });
+      if (check2) return { error: check2 };
+      const merged = documentBlockSchema.safeParse({ ...block, ...content });
+      if (!merged.success) return { error: merged.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+      next.blocksById[id] = merged.data;
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.DELETE_BLOCK: {
+      const id = command.targetId || "";
+      const block = next.blocksById[id];
+      if (!block) return { error: `Block "${id}" was not found.`, code: "NOT_FOUND" };
+      if (block.locked && !command.force) return { error: `Block "${id}" is locked and cannot be deleted.`, code: "LOCKED", targetId: id };
+      const loc = findBlockLocation(next, id);
+      if (loc) {
+        const sec = next.sectionsById[loc.sectionId];
+        next.sectionsById[loc.sectionId] = { ...sec, blockOrder: sec.blockOrder.filter((x) => x !== id) };
+      }
+      delete next.blocksById[id];
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.MOVE_BLOCK: {
+      const id = command.targetId || "";
+      if (!next.blocksById[id]) return { error: `Block "${id}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["sectionId", "index"]);
+      if (unknown2) return { error: unknown2 };
+      const loc = findBlockLocation(next, id);
+      if (!loc) return { error: "Could not locate the block." };
+      const destSection = typeof payload.sectionId === "string" ? payload.sectionId : loc.sectionId;
+      if (!next.sectionsById[destSection]) return { error: `Unknown section "${destSection}".` };
+      if (loc.sectionId === destSection) {
+        const sec = next.sectionsById[loc.sectionId];
+        const order = sec.blockOrder.filter((x) => x !== id);
+        const idx = typeof payload.index === "number" ? Math.max(0, Math.min(order.length, Math.floor(payload.index))) : order.length;
+        order.splice(idx, 0, id);
+        next.sectionsById[loc.sectionId] = { ...sec, blockOrder: order };
+      } else {
+        const from = next.sectionsById[loc.sectionId];
+        next.sectionsById[loc.sectionId] = { ...from, blockOrder: from.blockOrder.filter((x) => x !== id) };
+        const to = next.sectionsById[destSection];
+        const order = to.blockOrder.slice();
+        const idx = typeof payload.index === "number" ? Math.max(0, Math.min(order.length, Math.floor(payload.index))) : order.length;
+        order.splice(idx, 0, id);
+        next.sectionsById[destSection] = { ...to, blockOrder: order };
+        next.blocksById[id] = { ...next.blocksById[id], sectionId: destSection };
+      }
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.SET_THEME: {
+      const unknown2 = rejectUnknown(payload, ["themeId"]);
+      if (unknown2) return { error: unknown2 };
+      const themeId = String(payload.themeId || "");
+      if (!(themeId in DOCUMENT_THEMES)) return { error: `Unknown theme "${themeId}". Allowed: ${Object.keys(DOCUMENT_THEMES).join(", ")}.` };
+      next.themeId = themeId;
+      return { ir: next, issues: [{ code: "THEME_CHANGED", hint: "Re-inspect layout after a theme change." }] };
+    }
+    case OP.SET_DENSITY: {
+      const unknown2 = rejectUnknown(payload, ["density"]);
+      if (unknown2) return { error: unknown2 };
+      if (!DENSITIES.includes(payload.density)) return { error: "Density must be compact, comfortable or spacious." };
+      next.density = payload.density;
+      return { ir: next };
+    }
+    case OP.SET_PAGE_SETUP: {
+      const unknown2 = rejectUnknown(payload, ["preset", "orientation", "margins", "columns"]);
+      if (unknown2) return { error: unknown2 };
+      const ps = { ...next.pageSetup, margins: { ...next.pageSetup.margins } };
+      if (payload.preset !== void 0) {
+        if (!PAGE_PRESETS.includes(payload.preset)) return { error: "Page preset must be A4, Letter or Legal." };
+        ps.preset = payload.preset;
+      }
+      if (payload.orientation !== void 0) {
+        if (payload.orientation !== "portrait" && payload.orientation !== "landscape") return { error: "Orientation must be portrait or landscape." };
+        ps.orientation = payload.orientation;
+      }
+      if (payload.columns !== void 0) {
+        if (payload.columns !== 1 && payload.columns !== 2) return { error: "Columns must be 1 or 2." };
+        ps.columns = payload.columns;
+      }
+      if (payload.margins !== void 0) {
+        if (typeof payload.margins !== "object" || Array.isArray(payload.margins) || payload.margins === null) return { error: "Margins must be an object with top/right/bottom/left in points." };
+        const m = payload.margins;
+        const unknownMargin = rejectUnknown(m, ["top", "right", "bottom", "left"]);
+        if (unknownMargin) return { error: unknownMargin };
+        for (const side of ["top", "right", "bottom", "left"]) {
+          if (m[side] === void 0) continue;
+          const v = Number(m[side]);
+          if (!Number.isFinite(v) || v < 0 || v > 144) return { error: `Margin "${side}" must be between 0 and 144 points.` };
+          ps.margins[side] = v;
+        }
+      }
+      next.pageSetup = ps;
+      return { ir: next, issues: [{ code: "PAGE_SETUP_CHANGED", hint: "Re-inspect layout after page setup changes." }] };
+    }
+    case OP.LOCK_BLOCK: {
+      const id = command.targetId || "";
+      const block = next.blocksById[id];
+      if (!block) return { error: `Block "${id}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["locked", "fields"]);
+      if (unknown2) return { error: unknown2 };
+      const fields = Array.isArray(payload.fields) ? payload.fields.map(String) : void 0;
+      next.blocksById[id] = {
+        ...block,
+        ...payload.locked !== void 0 ? { locked: Boolean(payload.locked) } : {},
+        ...fields ? { lockedFields: fields.filter((f) => PATCHABLE_BLOCK_FIELDS.includes(f)) } : {}
+      };
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.SET_BLOCK_OVERRIDE: {
+      const id = command.targetId || "";
+      const block = next.blocksById[id];
+      if (!block) return { error: `Block "${id}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["manualOverride"]);
+      if (unknown2) return { error: unknown2 };
+      next.blocksById[id] = { ...block, manualOverride: payload.manualOverride === void 0 ? true : Boolean(payload.manualOverride) };
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.RESET_BLOCK_OVERRIDE: {
+      const id = command.targetId || "";
+      const block = next.blocksById[id];
+      if (!block) return { error: `Block "${id}" was not found.`, code: "NOT_FOUND" };
+      if (command.source === "ai" && !command.force) return { error: "Only the user can reset a manual override.", code: "LOCKED", targetId: id };
+      const { lockedFields: _lf, manualOverride: _mo, ...rest } = block;
+      void _lf;
+      void _mo;
+      next.blocksById[id] = rest;
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.SET_META: {
+      const unknown2 = rejectUnknown(payload, ["title", "headerText", "footerText", "tocEnabled"]);
+      if (unknown2) return { error: unknown2 };
+      if (payload.title !== void 0) next.metadata = { ...next.metadata, title: String(payload.title).slice(0, 300) || next.metadata.title };
+      if (payload.headerText !== void 0) next.headerText = String(payload.headerText).slice(0, 300);
+      if (payload.footerText !== void 0) next.footerText = String(payload.footerText).slice(0, 300);
+      if (payload.tocEnabled !== void 0) next.tocEnabled = Boolean(payload.tocEnabled);
+      return { ir: next };
+    }
+    case OP.ADD_ASSET: {
+      const unknown2 = rejectUnknown(payload, ["id", "name", "mime", "width", "height", "dataUrl", "alt"]);
+      if (unknown2) return { error: unknown2 };
+      const id = typeof payload.id === "string" && allocator.reserve(payload.id) ? payload.id : allocator.next("asset");
+      const width = Number(payload.width);
+      const height = Number(payload.height);
+      const asset = mediaAssetSchema.parse({
+        id,
+        name: String(payload.name || "image"),
+        mime: String(payload.mime || "image/png"),
+        width,
+        height,
+        aspectRatio: width / height,
+        ...typeof payload.dataUrl === "string" ? { dataUrl: payload.dataUrl } : {},
+        ...typeof payload.alt === "string" ? { alt: payload.alt } : {}
+      });
+      next.assetsById[id] = asset;
+      return { ir: next, createdIds: [id] };
+    }
+    default:
+      return { error: `Operation "${command.operation}" is not valid for a document.` };
+  }
+}
+function pickContent(block) {
+  const out = {};
+  for (const key of PATCHABLE_BLOCK_FIELDS) {
+    if (block[key] !== void 0) out[key] = block[key];
+  }
+  return out;
+}
+function addSlideInternal(ir, allocator, payload, afterSlideId) {
+  const unknown2 = rejectUnknown(payload, ["layoutId", "zones", "speakerNotes", "position", "id"]);
+  if (unknown2) return { error: unknown2 };
+  const layoutId = String(payload.layoutId || "").trim();
+  if (!layoutId) return { error: 'A slide needs a "layoutId" (archetype).' };
+  const id = typeof payload.id === "string" && allocator.reserve(payload.id) ? payload.id : allocator.next("slide");
+  const zonesIn = payload.zones && typeof payload.zones === "object" && !Array.isArray(payload.zones) ? payload.zones : {};
+  const zones = {};
+  for (const [zoneId, z2] of Object.entries(zonesIn)) {
+    if (!z2 || typeof z2 !== "object" || Array.isArray(z2)) return { error: `Zone "${zoneId}" must be an object with contentType and content.` };
+    const zUnknown = rejectUnknown(z2, ["contentType", "content", "locked", "manualOverride", "geometry"]);
+    if (zUnknown) return { error: zUnknown };
+    zones[zoneId] = {
+      contentType: String(z2.contentType || "text"),
+      content: z2.content,
+      ...z2.locked ? { locked: true } : {},
+      ...z2.manualOverride ? { manualOverride: true } : {},
+      ...z2.geometry ? { geometry: z2.geometry } : {}
+    };
+  }
+  const slide = { id, layoutId: layoutId.slice(0, 80), zones, speakerNotes: String(payload.speakerNotes || "").slice(0, 2e4) };
+  const slidesById = { ...ir.slidesById, [id]: slide };
+  const slideOrder = ir.slideOrder.slice();
+  if (afterSlideId) {
+    const at = slideOrder.indexOf(afterSlideId);
+    if (at >= 0) slideOrder.splice(at + 1, 0, id);
+    else slideOrder.push(id);
+  } else if (typeof payload.position === "number" && Number.isInteger(payload.position)) {
+    slideOrder.splice(Math.max(0, Math.min(slideOrder.length, payload.position)), 0, id);
+  } else {
+    slideOrder.push(id);
+  }
+  return { ir: { ...ir, slideOrder, slidesById }, slide };
+}
+function applyDeckCommand(ir, command, allocator) {
+  const payload = command.payload || {};
+  const next = { ...ir, slidesById: { ...ir.slidesById }, assetsById: { ...ir.assetsById } };
+  switch (command.operation) {
+    case OP.ADD_SLIDE: {
+      const res = addSlideInternal(next, allocator, payload);
+      if ("error" in res) return { error: res.error };
+      return { ir: res.ir, createdIds: [res.slide.id] };
+    }
+    case OP.PATCH_ZONE: {
+      const slide = next.slidesById[command.targetId || ""];
+      if (!slide) return { error: `Slide "${command.targetId}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["zoneId", "content", "contentType"]);
+      if (unknown2) return { error: unknown2 };
+      const zoneId = String(payload.zoneId || "");
+      const zone2 = slide.zones[zoneId];
+      if (!zone2) return { error: `Zone "${zoneId}" does not exist on slide "${slide.id}".`, code: "NOT_FOUND", targetId: slide.id };
+      if (slide.locked || zone2.locked) {
+        if (!command.force) return { error: `Zone "${zoneId}" is locked by the user.`, code: "LOCKED", targetId: slide.id };
+      }
+      if (command.source !== "user" && !command.force && zone2.manualOverride) {
+        return { error: `Zone "${zoneId}" has a manual user override. Ask to reset the slide layout first.`, code: "MANUAL_OVERRIDE", targetId: slide.id };
+      }
+      if (payload.content === void 0) return { error: 'Provide "content" for the zone.' };
+      const updated = {
+        ...slide,
+        zones: { ...slide.zones, [zoneId]: { ...zone2, ...payload.contentType !== void 0 ? { contentType: String(payload.contentType) } : {}, content: payload.content } }
+      };
+      next.slidesById[slide.id] = updated;
+      return { ir: next, updatedIds: [slide.id] };
+    }
+    case OP.DELETE_SLIDE: {
+      const id = command.targetId || "";
+      const slide = next.slidesById[id];
+      if (!slide) return { error: `Slide "${id}" was not found.`, code: "NOT_FOUND" };
+      if (slide.locked && !command.force) return { error: `Slide "${id}" is locked and cannot be deleted.`, code: "LOCKED", targetId: id };
+      delete next.slidesById[id];
+      next.slideOrder = next.slideOrder.filter((x) => x !== id);
+      return { ir: next, updatedIds: [id] };
+    }
+    case OP.REORDER_SLIDES: {
+      const unknown2 = rejectUnknown(payload, ["order"]);
+      if (unknown2) return { error: unknown2 };
+      const order = payload.order;
+      if (!Array.isArray(order) || order.length !== next.slideOrder.length) return { error: 'Provide "order" with every slide id exactly once.' };
+      const set2 = new Set(order.map(String));
+      if (set2.size !== next.slideOrder.length || next.slideOrder.some((id) => !set2.has(id))) return { error: 'Provide "order" with every slide id exactly once.' };
+      next.slideOrder = order.map(String);
+      return { ir: next };
+    }
+    case OP.SPLIT_SLIDE: {
+      const id = command.targetId || "";
+      const slide = next.slidesById[id];
+      if (!slide) return { error: `Slide "${id}" was not found.`, code: "NOT_FOUND" };
+      if (slide.locked && !command.force) return { error: `Slide "${id}" is locked and cannot be split.`, code: "LOCKED", targetId: id };
+      const unknown2 = rejectUnknown(payload, ["layoutId", "zones", "speakerNotes"]);
+      if (unknown2) return { error: unknown2 };
+      const res = addSlideInternal(next, allocator, {
+        layoutId: String(payload.layoutId || slide.layoutId),
+        zones: payload.zones || {},
+        speakerNotes: payload.speakerNotes || ""
+      }, id);
+      if ("error" in res) return { error: res.error };
+      return { ir: res.ir, createdIds: [res.slide.id] };
+    }
+    case OP.SET_SLIDE_NOTES: {
+      const slide = next.slidesById[command.targetId || ""];
+      if (!slide) return { error: `Slide "${command.targetId}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["notes", "speakerNotes"]);
+      if (unknown2) return { error: unknown2 };
+      const notes = payload.notes ?? payload.speakerNotes;
+      if (typeof notes !== "string") return { error: 'Provide "notes" as text.' };
+      next.slidesById[slide.id] = { ...slide, speakerNotes: notes.slice(0, 2e4) };
+      return { ir: next, updatedIds: [slide.id] };
+    }
+    case OP.SET_SLIDE_LAYOUT: {
+      const slide = next.slidesById[command.targetId || ""];
+      if (!slide) return { error: `Slide "${command.targetId}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["layoutId"]);
+      if (unknown2) return { error: unknown2 };
+      const layoutId = String(payload.layoutId || "").trim();
+      if (!layoutId) return { error: 'Provide "layoutId".' };
+      if (slide.locked && !command.force) return { error: `Slide "${slide.id}" is locked.`, code: "LOCKED" };
+      next.slidesById[slide.id] = { ...slide, layoutId };
+      return { ir: next, issues: [{ code: "LAYOUT_CHANGED", targetId: slide.id, hint: "Re-inspect this slide for overflow." }] };
+    }
+    case OP.LOCK_ZONE: {
+      const slide = next.slidesById[command.targetId || ""];
+      if (!slide) return { error: `Slide "${command.targetId}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["zoneId", "locked"]);
+      if (unknown2) return { error: unknown2 };
+      const zoneId = String(payload.zoneId || "");
+      const zone2 = slide.zones[zoneId];
+      if (!zone2) return { error: `Zone "${zoneId}" does not exist on slide "${slide.id}".`, code: "NOT_FOUND" };
+      next.slidesById[slide.id] = { ...slide, zones: { ...slide.zones, [zoneId]: { ...zone2, locked: Boolean(payload.locked) } } };
+      return { ir: next, updatedIds: [slide.id] };
+    }
+    case OP.SET_ZONE_OVERRIDE: {
+      const slide = next.slidesById[command.targetId || ""];
+      if (!slide) return { error: `Slide "${command.targetId}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["zoneId", "geometry"]);
+      if (unknown2) return { error: unknown2 };
+      const zoneId = String(payload.zoneId || "");
+      const zone2 = slide.zones[zoneId];
+      if (!zone2) return { error: `Zone "${zoneId}" does not exist on slide "${slide.id}".`, code: "NOT_FOUND" };
+      const g2 = payload.geometry;
+      if (!g2 || !["x", "y", "w", "h"].every((k) => typeof g2[k] === "number" && Number.isFinite(g2[k]))) return { error: 'Provide "geometry" with numeric x, y, w, h.' };
+      const geometry = { x: Math.max(0, Math.min(1280, g2.x)), y: Math.max(0, Math.min(720, g2.y)), w: Math.max(1, Math.min(1280, g2.w)), h: Math.max(1, Math.min(720, g2.h)) };
+      next.slidesById[slide.id] = { ...slide, zones: { ...slide.zones, [zoneId]: { ...zone2, manualOverride: true, geometry } } };
+      return { ir: next, updatedIds: [slide.id], issues: [{ code: "MANUAL_OVERRIDE", targetId: slide.id, hint: "Zone geometry is user-owned until reset." }] };
+    }
+    case OP.RESET_SLIDE_OVERRIDE: {
+      const slide = next.slidesById[command.targetId || ""];
+      if (!slide) return { error: `Slide "${command.targetId}" was not found.`, code: "NOT_FOUND" };
+      const unknown2 = rejectUnknown(payload, ["zoneId"]);
+      if (unknown2) return { error: unknown2 };
+      if (command.source === "ai" && !command.force) return { error: "Only the user can reset a slide override.", code: "LOCKED" };
+      const zoneId = typeof payload.zoneId === "string" ? payload.zoneId : "";
+      const zones = { ...slide.zones };
+      const strip = (z2) => {
+        const { geometry: _g, manualOverride: _m, ...rest } = z2;
+        void _g;
+        void _m;
+        return rest;
+      };
+      if (zoneId) {
+        if (!zones[zoneId]) return { error: `Zone "${zoneId}" does not exist.`, code: "NOT_FOUND" };
+        zones[zoneId] = strip(zones[zoneId]);
+      } else {
+        for (const zid of Object.keys(zones)) zones[zid] = strip(zones[zid]);
+      }
+      next.slidesById[slide.id] = { ...slide, zones };
+      return { ir: next, updatedIds: [slide.id] };
+    }
+    case OP.SET_THEME: {
+      const unknown2 = rejectUnknown(payload, ["themeId"]);
+      if (unknown2) return { error: unknown2 };
+      const themeId = String(payload.themeId || "");
+      if (!(themeId in DOCUMENT_THEMES)) return { error: `Unknown theme "${themeId}". Allowed: ${Object.keys(DOCUMENT_THEMES).join(", ")}.` };
+      next.themeId = themeId;
+      return { ir: next, issues: [{ code: "THEME_CHANGED", hint: "Re-inspect slides after a theme change." }] };
+    }
+    case OP.SET_DENSITY: {
+      const unknown2 = rejectUnknown(payload, ["density"]);
+      if (unknown2) return { error: unknown2 };
+      if (!DENSITIES.includes(payload.density)) return { error: "Density must be compact, comfortable or spacious." };
+      next.density = payload.density;
+      return { ir: next };
+    }
+    case OP.SET_META: {
+      const unknown2 = rejectUnknown(payload, ["title"]);
+      if (unknown2) return { error: unknown2 };
+      if (payload.title !== void 0) next.metadata = { ...next.metadata, title: String(payload.title).slice(0, 300) || next.metadata.title };
+      return { ir: next };
+    }
+    case OP.ADD_ASSET: {
+      const unknown2 = rejectUnknown(payload, ["id", "name", "mime", "width", "height", "dataUrl", "alt"]);
+      if (unknown2) return { error: unknown2 };
+      const id = typeof payload.id === "string" && allocator.reserve(payload.id) ? payload.id : allocator.next("asset");
+      const width = Number(payload.width);
+      const height = Number(payload.height);
+      const asset = mediaAssetSchema.parse({
+        id,
+        name: String(payload.name || "image"),
+        mime: String(payload.mime || "image/png"),
+        width,
+        height,
+        aspectRatio: width / height,
+        ...typeof payload.dataUrl === "string" ? { dataUrl: payload.dataUrl } : {},
+        ...typeof payload.alt === "string" ? { alt: payload.alt } : {}
+      });
+      next.assetsById[id] = asset;
+      return { ir: next, createdIds: [id] };
+    }
+    default:
+      return { error: `Operation "${command.operation}" is not valid for a deck.` };
+  }
+}
+function reduceCommand(state, command) {
+  if (!isDeliveredState(state, command.documentId)) {
+    return rejected(state.ir.revision, command, "DOCUMENT_MISMATCH", `Command documentId "${command.documentId}" does not match this ${state.kind}.`);
+  }
+  if (!command.commandId || typeof command.commandId !== "string") {
+    return rejected(state.ir.revision, command, "BAD_COMMAND", 'A command needs a string "commandId".');
+  }
+  if (command.expectedRevision !== state.ir.revision) {
+    return rejected(state.ir.revision, command, "STALE_REVISION", `Expected revision ${command.expectedRevision} but the current revision is ${state.ir.revision}. Read the outline again and retry.`);
+  }
+  const allocator = allocateIds(state);
+  const result = state.kind === "document" ? applyDocumentCommand(state.ir, command, allocator) : applyDeckCommand(state.ir, command, allocator);
+  if ("error" in result) {
+    return rejected(state.ir.revision, command, result.code || "INVALID_COMMAND", result.error, result.targetId);
+  }
+  const revision = state.ir.revision + 1;
+  const updated = { ...result.ir, revision, metadata: { ...result.ir.metadata, updatedAt: nowIso2() } };
+  const nextState = state.kind === "document" ? { kind: "document", ir: updated } : { kind: "deck", ir: updated };
+  return { state: nextState, receipt: ok(revision, command, { createdIds: result.createdIds, updatedIds: result.updatedIds, issues: result.issues }) };
+}
+var CommandBus = class {
+  state;
+  history = new EngineHistory();
+  receipts = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Set();
+  constructor(initial) {
+    const cloned = JSON.parse(JSON.stringify(initial));
+    this.state = cloned;
+  }
+  getState() {
+    return JSON.parse(JSON.stringify(this.state));
+  }
+  revision() {
+    return this.state.ir.revision;
+  }
+  canUndo() {
+    return this.history.canUndo();
+  }
+  canRedo() {
+    return this.history.canRedo();
+  }
+  dispatch(command) {
+    const cached4 = this.receipts.get(command.commandId);
+    if (cached4) return { ...cached4, issues: cached4.issues.slice() };
+    const previous = this.state;
+    const res = reduceCommand(previous, command);
+    if (!res.state) {
+      this.receipts.set(command.commandId, res.receipt);
+      return res.receipt;
+    }
+    this.state = res.state;
+    this.history.record(command.commandId, command.operation, res.receipt.revision, previous, res.state);
+    this.receipts.set(command.commandId, res.receipt);
+    this.emit();
+    return res.receipt;
+  }
+  undo() {
+    const entry = this.history.popUndo(this.state);
+    if (!entry) return false;
+    this.state = entry.state;
+    this.emit();
+    return true;
+  }
+  redo() {
+    const entry = this.history.popRedo(this.state);
+    if (!entry) return false;
+    this.state = entry.state;
+    this.emit();
+    return true;
+  }
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+  snapshot() {
+    return {
+      state: this.getState(),
+      canUndo: this.history.canUndo(),
+      canRedo: this.history.canRedo(),
+      undoDepth: this.history.undoDepth(),
+      redoDepth: this.history.redoDepth(),
+      commandLog: this.history.commandLog()
+    };
+  }
+  replace(state) {
+    this.state = JSON.parse(JSON.stringify(state));
+    this.history.clear();
+    this.receipts.clear();
+    this.emit();
+  }
+  emit() {
+    const snap = this.snapshot();
+    this.listeners.forEach((fn) => {
+      try {
+        fn(snap);
+      } catch {
+      }
+    });
+  }
+};
+
+// harness/src/docgen/core/session.ts
+var GUEST_KEY2 = "qt_guest_docgen_v1";
+var USER_KEY_PREFIX2 = "quiktools_user_docgen_v1:";
+var MAX_SAVED = 30;
+var activeKind = null;
+var bus = null;
+var listeners2 = /* @__PURE__ */ new Set();
+var commandSeq = 0;
+function currentDocgenAuth() {
+  try {
+    const w = globalThis.window;
+    const h = w && w.QuikHarness;
+    if (h && typeof h.getAuth === "function") {
+      const a = h.getAuth();
+      return { isLoggedIn: !!(a && a.isLoggedIn), userId: a && a.userId ? String(a.userId) : null };
+    }
+  } catch {
+  }
+  return { isLoggedIn: false, userId: null };
+}
+function persistenceFor2(auth) {
+  return auth.isLoggedIn && auth.userId ? "account" : "guest";
+}
+function storeKey2(auth) {
+  return persistenceFor2(auth) === "account" ? `${USER_KEY_PREFIX2}${auth.userId}` : GUEST_KEY2;
+}
+function readRaw2(auth) {
+  try {
+    if (persistenceFor2(auth) === "account") {
+      if (typeof localStorage === "undefined") return null;
+      return localStorage.getItem(storeKey2(auth));
+    }
+    if (typeof sessionStorage === "undefined") return null;
+    return sessionStorage.getItem(GUEST_KEY2);
+  } catch {
+    return null;
+  }
+}
+function writeRaw2(auth, value) {
+  try {
+    if (persistenceFor2(auth) === "account") {
+      if (typeof localStorage === "undefined") return false;
+      localStorage.setItem(storeKey2(auth), value);
+      return true;
+    }
+    if (typeof sessionStorage === "undefined") return false;
+    sessionStorage.setItem(GUEST_KEY2, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function migrateDocumentIR(input2) {
+  if (!input2 || typeof input2 !== "object" || Array.isArray(input2)) return null;
+  const raw = JSON.parse(JSON.stringify(input2));
+  if (!("documentId" in raw || "id" in raw || "schemaVersion" in raw || "sectionsById" in raw || "sectionOrder" in raw)) return null;
+  const docId = String(raw.documentId || raw.id || "doc_migrated");
+  const sectionsById = {};
+  const rawSections = raw.sectionsById && typeof raw.sectionsById === "object" ? raw.sectionsById : {};
+  const blocksById = {};
+  const rawBlocks = raw.blocksById && typeof raw.blocksById === "object" ? raw.blocksById : {};
+  let firstSectionId = "";
+  Object.entries(rawSections).forEach(([id, sec]) => {
+    const sectionId = String(id);
+    const blockOrder = Array.isArray(sec?.blockOrder) ? sec.blockOrder.map(String) : [];
+    sectionsById[sectionId] = { id: sectionId, heading: String(sec?.heading || "Section"), blockOrder };
+    if (!firstSectionId) firstSectionId = sectionId;
+  });
+  if (!firstSectionId) {
+    firstSectionId = `${docId}_sec_1`;
+    sectionsById[firstSectionId] = { id: firstSectionId, heading: "Document", blockOrder: [] };
+  }
+  Object.entries(rawBlocks).forEach(([id, b]) => {
+    const sectionId = b?.sectionId && sectionsById[b.sectionId] ? b.sectionId : firstSectionId;
+    blocksById[String(id)] = { ...b, id: String(id), sectionId };
+    if (!sectionsById[sectionId].blockOrder.includes(String(id))) sectionsById[sectionId].blockOrder.push(String(id));
+  });
+  const sectionOrder = Array.isArray(raw.sectionOrder) && raw.sectionOrder.length ? raw.sectionOrder.map(String).filter((id) => sectionsById[id]) : Object.keys(sectionsById);
+  Object.keys(sectionsById).forEach((id) => {
+    if (!sectionOrder.includes(id)) sectionOrder.push(id);
+  });
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const candidate = {
+    schemaVersion: Number(raw.schemaVersion || IR_SCHEMA_VERSION),
+    documentId: docId,
+    revision: Number.isFinite(raw.revision) ? Math.max(0, Math.floor(raw.revision)) : 0,
+    metadata: {
+      title: String(raw.metadata?.title || raw.title || "Untitled document").slice(0, 300),
+      createdAt: String(raw.metadata?.createdAt || raw.createdAt || now),
+      updatedAt: String(raw.metadata?.updatedAt || now)
+    },
+    pageSetup: {
+      preset: ["A4", "Letter", "Legal"].includes(raw.pageSetup?.preset) ? raw.pageSetup.preset : "A4",
+      orientation: raw.pageSetup?.orientation === "landscape" ? "landscape" : "portrait",
+      margins: { ...DEFAULT_PAGE_MARGINS, ...raw.pageSetup?.margins || {} },
+      columns: raw.pageSetup?.columns === 2 ? 2 : 1
+    },
+    themeId: String(raw.themeId || "classic"),
+    density: ["compact", "comfortable", "spacious"].includes(raw.density) ? raw.density : "comfortable",
+    tocEnabled: Boolean(raw.tocEnabled),
+    headerText: String(raw.headerText || ""),
+    footerText: raw.footerText === void 0 ? "Page {page} of {pages}" : String(raw.footerText),
+    sectionOrder,
+    sectionsById,
+    blocksById,
+    assetsById: raw.assetsById && typeof raw.assetsById === "object" ? raw.assetsById : {}
+  };
+  const v = validateDocumentIR(candidate);
+  return v.ok && v.ir ? v.ir : null;
+}
+function migrateDeckIR(input2) {
+  if (!input2 || typeof input2 !== "object" || Array.isArray(input2)) return null;
+  const raw = JSON.parse(JSON.stringify(input2));
+  if (!("deckId" in raw || "id" in raw || "schemaVersion" in raw || "slidesById" in raw || "slideOrder" in raw)) return null;
+  const deckId = String(raw.deckId || raw.id || "deck_migrated");
+  const slidesById = {};
+  const rawSlides = raw.slidesById && typeof raw.slidesById === "object" ? raw.slidesById : {};
+  Object.entries(rawSlides).forEach(([id, s]) => {
+    const zones = {};
+    Object.entries(s?.zones || {}).forEach(([zid, z2]) => {
+      zones[zid] = {
+        contentType: String(z2?.contentType || "text"),
+        content: z2?.content,
+        ...z2?.locked ? { locked: true } : {},
+        ...z2?.manualOverride ? { manualOverride: true } : {},
+        ...z2?.geometry ? { geometry: z2.geometry } : {}
+      };
+    });
+    slidesById[String(id)] = {
+      id: String(id),
+      layoutId: String(s?.layoutId || "bullet_spotlight"),
+      zones,
+      speakerNotes: String(s?.speakerNotes || ""),
+      ...s?.locked ? { locked: true } : {}
+    };
+  });
+  const slideOrder = Array.isArray(raw.slideOrder) && raw.slideOrder.length ? raw.slideOrder.map(String).filter((id) => slidesById[id]) : Object.keys(slidesById);
+  Object.keys(slidesById).forEach((id) => {
+    if (!slideOrder.includes(id)) slideOrder.push(id);
+  });
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const candidate = {
+    schemaVersion: Number(raw.schemaVersion || IR_SCHEMA_VERSION),
+    deckId,
+    revision: Number.isFinite(raw.revision) ? Math.max(0, Math.floor(raw.revision)) : 0,
+    metadata: {
+      title: String(raw.metadata?.title || raw.title || "Untitled presentation").slice(0, 300),
+      createdAt: String(raw.metadata?.createdAt || now),
+      updatedAt: String(raw.metadata?.updatedAt || now)
+    },
+    slideSize: raw.slideSize === "4:3" ? "4:3" : "16:9",
+    themeId: String(raw.themeId || "classic"),
+    density: ["compact", "comfortable", "spacious"].includes(raw.density) ? raw.density : "comfortable",
+    slideOrder,
+    slidesById,
+    assetsById: raw.assetsById && typeof raw.assetsById === "object" ? raw.assetsById : {}
+  };
+  const v = validateDeckIR(candidate);
+  return v.ok && v.ir ? v.ir : null;
+}
+function readPackage(auth) {
+  const raw = readRaw2(auth);
+  if (!raw) return { documents: [], decks: [] };
+  try {
+    const parsed = JSON.parse(raw);
+    const documents = [];
+    const decks = [];
+    (Array.isArray(parsed?.documents) ? parsed.documents : []).forEach((d) => {
+      const m = migrateDocumentIR(d);
+      if (m) documents.push(m);
+    });
+    (Array.isArray(parsed?.decks) ? parsed.decks : []).forEach((d) => {
+      const m = migrateDeckIR(d);
+      if (m) decks.push(m);
+    });
+    return { documents: documents.slice(0, MAX_SAVED), decks: decks.slice(0, MAX_SAVED) };
+  } catch {
+    return { documents: [], decks: [] };
+  }
+}
+function writePackage(auth, pkg) {
+  return writeRaw2(auth, JSON.stringify({ documents: pkg.documents.slice(0, MAX_SAVED), decks: pkg.decks.slice(0, MAX_SAVED) }));
+}
+function persistActive2() {
+  if (!bus || !activeKind) return false;
+  const auth = currentDocgenAuth();
+  const pkg = readPackage(auth);
+  const state = bus.getState();
+  if (state.kind === "document") {
+    pkg.documents = [state.ir, ...pkg.documents.filter((d) => d.documentId !== state.ir.documentId)];
+  } else {
+    pkg.decks = [state.ir, ...pkg.decks.filter((d) => d.deckId !== state.ir.deckId)];
+  }
+  return writePackage(auth, pkg);
+}
+function snapshot2() {
+  const state = bus ? bus.getState() : null;
+  return {
+    kind: activeKind,
+    document: state && state.kind === "document" ? state.ir : null,
+    deck: state && state.kind === "deck" ? state.ir : null,
+    revision: state ? state.ir.revision : 0,
+    canUndo: bus ? bus.canUndo() : false,
+    canRedo: bus ? bus.canRedo() : false,
+    persistence: persistenceFor2(currentDocgenAuth())
+  };
+}
+function emit2() {
+  const snap = snapshot2();
+  listeners2.forEach((fn) => {
+    try {
+      fn(snap);
+    } catch {
+    }
+  });
+}
+function nextCommandId(prefix = "cmd") {
+  commandSeq += 1;
+  return `${prefix}_${Date.now().toString(36)}_${commandSeq}_${Math.random().toString(36).slice(2, 6)}`;
+}
+function cloneState(s) {
+  return JSON.parse(JSON.stringify(s));
+}
+function dispatchOn(busInstance, partial2) {
+  const state = busInstance.getState();
+  const docId = state.kind === "document" ? state.ir.documentId : state.ir.deckId;
+  const command = {
+    commandId: partial2.commandId || nextCommandId(),
+    documentId: docId,
+    expectedRevision: partial2.expectedRevision ?? state.ir.revision,
+    operation: partial2.operation,
+    ...partial2.targetId !== void 0 ? { targetId: partial2.targetId } : {},
+    ...partial2.payload !== void 0 ? { payload: partial2.payload } : {},
+    ...partial2.source !== void 0 ? { source: partial2.source } : {},
+    ...partial2.force !== void 0 ? { force: partial2.force } : {}
+  };
+  return busInstance.dispatch(command);
+}
+var docgenSession = {
+  getKind() {
+    return activeKind;
+  },
+  hasActive() {
+    return !!bus;
+  },
+  getSnapshot: snapshot2,
+  getDocument() {
+    const s = bus ? bus.getState() : null;
+    return s && s.kind === "document" ? JSON.parse(JSON.stringify(s.ir)) : null;
+  },
+  getDeck() {
+    const s = bus ? bus.getState() : null;
+    return s && s.kind === "deck" ? JSON.parse(JSON.stringify(s.ir)) : null;
+  },
+  subscribe(fn) {
+    listeners2.add(fn);
+    return () => {
+      listeners2.delete(fn);
+    };
+  },
+  persistenceLabel() {
+    return persistenceFor2(currentDocgenAuth()) === "account" ? "Saved to your account" : "Guest session only \u2014 sign in to keep documents and decks";
+  },
+  openDocument(ir) {
+    const v = validateDocumentIR(ir);
+    if (!v.ok || !v.ir) return null;
+    activeKind = "document";
+    bus = new CommandBus({ kind: "document", ir: v.ir });
+    persistActive2();
+    emit2();
+    return docgenSession.getDocument();
+  },
+  openDeck(ir) {
+    const v = validateDeckIR(ir);
+    if (!v.ok || !v.ir) return null;
+    activeKind = "deck";
+    bus = new CommandBus({ kind: "deck", ir: v.ir });
+    persistActive2();
+    emit2();
+    return docgenSession.getDeck();
+  },
+  newDocument(title = "Untitled document", opts = {}) {
+    const id = opts.documentId || `doc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    return docgenSession.openDocument(createDocumentIR({ ...opts, documentId: id, title }));
+  },
+  newDeck(title = "Untitled presentation", opts = {}) {
+    const id = opts.deckId || `deck_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    return docgenSession.openDeck(createDeckIR({ ...opts, deckId: id, title }));
+  },
+  dispatch(partial2) {
+    if (!bus) return null;
+    const receipt = dispatchOn(bus, partial2);
+    if (receipt.status !== "REJECTED") {
+      persistActive2();
+      emit2();
+    }
+    return receipt;
+  },
+  /** Validates every command on a copy first so a failed batch never partially changes state. */
+  dispatchBatch(list) {
+    if (!bus) {
+      const r = { status: "REJECTED", revision: 0, commandId: "", operation: "", createdIds: [], updatedIds: [], issues: [{ code: "NO_SESSION", hint: "No document or deck is open. Create an outline first." }], error: "No document or deck is open." };
+      return { ok: false, receipts: [], rejected: r };
+    }
+    const state = bus.getState();
+    const docId = state.kind === "document" ? state.ir.documentId : state.ir.deckId;
+    let dry = cloneState(state);
+    const prepared = [];
+    for (const partial2 of list) {
+      const command = {
+        commandId: partial2.commandId || nextCommandId(),
+        documentId: docId,
+        expectedRevision: dry.ir.revision,
+        operation: partial2.operation,
+        ...partial2.targetId !== void 0 ? { targetId: partial2.targetId } : {},
+        ...partial2.payload !== void 0 ? { payload: partial2.payload } : {},
+        ...partial2.source !== void 0 ? { source: partial2.source } : {},
+        ...partial2.force !== void 0 ? { force: partial2.force } : {}
+      };
+      const res = reduceCommand(dry, command);
+      if (!res.state) return { ok: false, receipts: [], rejected: res.receipt };
+      dry = res.state;
+      prepared.push(command);
+    }
+    const receipts = [];
+    for (const command of prepared) {
+      const r = bus.dispatch(command);
+      receipts.push(r);
+      if (r.status === "REJECTED") return { ok: false, receipts, rejected: r };
+    }
+    persistActive2();
+    emit2();
+    return { ok: true, receipts };
+  },
+  undo() {
+    if (!bus || !bus.undo()) return false;
+    persistActive2();
+    emit2();
+    return true;
+  },
+  redo() {
+    if (!bus || !bus.redo()) return false;
+    persistActive2();
+    emit2();
+    return true;
+  },
+  saveNow() {
+    return persistActive2();
+  },
+  close() {
+    if (!bus) return;
+    bus = null;
+    activeKind = null;
+    emit2();
+  },
+  /** Clears the visible view without deleting saved records (used on auth change). */
+  clearView() {
+    bus = null;
+    activeKind = null;
+    emit2();
+  },
+  loadSaved(auth = currentDocgenAuth()) {
+    return readPackage(auth);
+  },
+  deleteSaved(kind, id, auth = currentDocgenAuth()) {
+    const pkg = readPackage(auth);
+    if (kind === "document") pkg.documents = pkg.documents.filter((d) => d.documentId !== id);
+    else pkg.decks = pkg.decks.filter((d) => d.deckId !== id);
+    return writePackage(auth, pkg);
+  },
+  loadLatestSaved() {
+    const pkg = readPackage(currentDocgenAuth());
+    if (pkg.decks.length && (!pkg.documents.length || pkg.decks[0].metadata.updatedAt >= pkg.documents[0].metadata.updatedAt)) {
+      return docgenSession.openDeck(pkg.decks[0]);
+    }
+    if (pkg.documents.length) return docgenSession.openDocument(pkg.documents[0]);
+    return null;
+  }
+};
+
+// harness/src/docgen/engines/document/measure.ts
+function isWide(ch) {
+  return /[\u1100-\u11FF\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/.test(ch);
+}
+function isCombining(ch) {
+  return /[\u0300-\u036f\u0900-\u0903\u093A-\u094F\u0A81-\u0A83\u0ABC-\u0ACD]/.test(ch) && !/[\u0904-\u0939\u0A85-\u0AB9]/.test(ch);
+}
+function estimateTextWidth(text, fontSize, weight = 400) {
+  const s = String(text || "");
+  let units = 0;
+  for (const ch of s) {
+    if (ch === "	") {
+      units += 2;
+      continue;
+    }
+    if (ch === " ") {
+      units += 0.28;
+      continue;
+    }
+    if (isCombining(ch)) {
+      units += 0.05;
+      continue;
+    }
+    if (isWide(ch)) {
+      units += 1;
+      continue;
+    }
+    if (/[ilI.,;:'!|]/.test(ch)) {
+      units += 0.26;
+      continue;
+    }
+    if (/[mwMW@#%&]/.test(ch)) {
+      units += 0.82;
+      continue;
+    }
+    if (/[A-Z]/.test(ch)) {
+      units += 0.64;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      units += 0.54;
+      continue;
+    }
+    if (/[a-z]/.test(ch)) {
+      units += 0.49;
+      continue;
+    }
+    units += 0.55;
+  }
+  const weightFactor = weight >= 700 ? 1.06 : weight >= 600 ? 1.03 : 1;
+  return units * fontSize * weightFactor;
+}
+var ESTIMATE_MEASURER = {
+  kind: "estimate",
+  width(text, fontSize, weight = 400) {
+    return estimateTextWidth(text, fontSize, weight);
+  }
+};
+var cachedCanvas = null;
+var cachedCtx = null;
+function createCanvasMeasurer(fallbackFamily = "sans-serif") {
+  try {
+    const doc = globalThis.document;
+    if (!doc || typeof doc.createElement !== "function") return ESTIMATE_MEASURER;
+    if (!cachedCanvas) cachedCanvas = doc.createElement("canvas");
+    if (!cachedCtx && typeof cachedCanvas.getContext === "function") cachedCtx = cachedCanvas.getContext("2d");
+    if (!cachedCtx) return ESTIMATE_MEASURER;
+  } catch {
+    return ESTIMATE_MEASURER;
+  }
+  const cache2 = /* @__PURE__ */ new Map();
+  return {
+    kind: "canvas",
+    width(text, fontSize, weight = 400, family = fallbackFamily) {
+      const key = `${weight}|${fontSize}|${family}|${text}`;
+      const hit = cache2.get(key);
+      if (hit !== void 0) return hit;
+      try {
+        cachedCtx.font = `${weight} ${fontSize}px ${family}`;
+        const w = Number(cachedCtx.measureText(text).width);
+        const value = Number.isFinite(w) && w > 0 ? w : estimateTextWidth(text, fontSize, weight);
+        if (cache2.size > 2e4) cache2.clear();
+        cache2.set(key, value);
+        return value;
+      } catch {
+        return estimateTextWidth(text, fontSize, weight);
+      }
+    }
+  };
+}
+async function waitForFonts(timeoutMs = 2e3) {
+  try {
+    const fonts = globalThis.document?.fonts;
+    if (!fonts || !fonts.ready) return false;
+    await Promise.race([
+      fonts.ready,
+      new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function wrapText(text, maxWidth, fontSize, measurer = ESTIMATE_MEASURER, weight = 400, family) {
+  const safeWidth = Math.max(1, maxWidth);
+  const raw = String(text ?? "").replace(/\r\n?/g, "\n");
+  const paragraphs = raw.split("\n");
+  const out = [];
+  paragraphs.forEach((para) => {
+    if (para.trim() === "") {
+      out.push({ text: "", width: 0 });
+      return;
+    }
+    const words = para.split(/(\s+)/).filter((w) => w !== "");
+    let line = "";
+    const flush = () => {
+      const trimmed = line.replace(/\s+$/, "");
+      out.push({ text: trimmed, width: measurer.width(trimmed, fontSize, weight, family) });
+      line = "";
+    };
+    const appendWord = (word) => {
+      const candidate = line ? `${line}${word}` : word.trimStart();
+      if (measurer.width(candidate, fontSize, weight, family) <= safeWidth) {
+        line = candidate;
+        return;
+      }
+      if (line.trim()) flush();
+      const trimmedWord = word.trimStart();
+      if (!trimmedWord) return;
+      if (measurer.width(trimmedWord, fontSize, weight, family) <= safeWidth) {
+        line = trimmedWord;
+        return;
+      }
+      let chunk = "";
+      for (const ch of trimmedWord) {
+        if (chunk && measurer.width(chunk + ch, fontSize, weight, family) > safeWidth) {
+          out.push({ text: chunk, width: measurer.width(chunk, fontSize, weight, family) });
+          chunk = ch;
+        } else {
+          chunk += ch;
+        }
+      }
+      line = chunk;
+    };
+    words.forEach((w) => {
+      if (/^\s+$/.test(w)) {
+        if (line && !line.endsWith(" ")) line += " ";
+        return;
+      }
+      appendWord(w);
+    });
+    if (line.trim() || !out.length) flush();
+  });
+  return out.length ? out : [{ text: "", width: 0 }];
+}
+async function imageDimensions(src, timeoutMs = 3e3) {
+  try {
+    const ImageCtor = globalThis.Image;
+    if (!ImageCtor) return null;
+    return await new Promise((resolve) => {
+      const img = new ImageCtor();
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        resolve(val);
+      };
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      img.onload = () => {
+        clearTimeout(timer);
+        finish({ width: img.naturalWidth || img.width || 0, height: img.naturalHeight || img.height || 0 });
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        finish(null);
+      };
+      img.src = src;
+    });
+  } catch {
+    return null;
+  }
+}
+function measurerForBrowser() {
+  return createCanvasMeasurer();
+}
+
+// harness/src/docgen/engines/document/paginator.ts
+var COLUMN_GUTTER = 22;
+function newPage(state, columnCount) {
+  state.pages.push({ pageIndex: state.pages.length, fragments: [], usedHeight: 0, remainingHeight: 0, warnings: [], columnCount });
+  state.usedColumns.push(new Array(columnCount).fill(0));
+}
+function ensurePage(state, columnCount) {
+  if (!state.pages.length) newPage(state, columnCount);
+}
+function syncPageMetrics(state) {
+  state.pages.forEach((page, i) => {
+    const used = state.usedColumns[i] || [0];
+    const maxUsed = Math.max(0, ...used);
+    page.usedHeight = Math.round(maxUsed * 100) / 100;
+  });
+}
+function advanceColumn(state, ctx) {
+  ensurePage(state, ctx.columnCount);
+  if (state.col < ctx.columnCount - 1) {
+    state.col += 1;
+  } else {
+    state.pageIndex += 1;
+    state.col = 0;
+    newPage(state, ctx.columnCount);
+  }
+  state.y = 0;
+}
+function remaining(state, ctx) {
+  return ctx.contentHeight - state.y;
+}
+function fragmentIndexFor(state, blockId) {
+  const n = state.fragmentCounts.get(blockId) || 0;
+  state.fragmentCounts.set(blockId, n + 1);
+  return n;
+}
+function fragmentX(col, ctx) {
+  return ctx.ir.pageSetup.margins.left + col * (ctx.columnWidth + COLUMN_GUTTER);
+}
+function addFragment(state, ctx, frag, height) {
+  ensurePage(state, ctx.columnCount);
+  const page = state.pages[state.pageIndex];
+  const placed = {
+    ...frag,
+    fragmentIndex: fragmentIndexFor(state, frag.blockId),
+    column: state.col,
+    bounds: {
+      x: Math.round(fragmentX(state.col, ctx) * 100) / 100,
+      y: Math.round((ctx.ir.pageSetup.margins.top + state.y) * 100) / 100,
+      width: Math.round(ctx.columnWidth * 100) / 100,
+      height: Math.round(height * 100) / 100
+    }
+  };
+  page.fragments.push(placed);
+  state.y += height;
+  state.usedColumns[state.pageIndex][state.col] = state.y;
+  return placed;
+}
+function addWarning(state, w) {
+  state.warnings.push(w);
+  if (w.pageIndex !== void 0 && state.pages[w.pageIndex]) state.pages[w.pageIndex].warnings.push(w.message);
+}
+function wrapFor(ctx, text, width, fontSize, weight, heading = false) {
+  const family = heading ? ctx.fontHeading : ctx.fontBody;
+  return wrapText(text, width, fontSize, ctx.measurer, weight, family).map((l) => l.text);
+}
+function measureTable(ctx, block) {
+  const table = block.table;
+  const cols = table.headers.length;
+  const fontSize = ctx.bodyFont * 0.94;
+  const lineH = fontSize * ctx.lineHeight;
+  const padX = 4;
+  const padY = 3;
+  const maxNatural = table.headers.map((h, c) => {
+    let m = ctx.measurer.width(h, fontSize, 700, ctx.fontBody);
+    for (const row of table.rows) m = Math.max(m, ctx.measurer.width(String(row[c] ?? ""), fontSize, 400, ctx.fontBody));
+    return Math.max(28, Math.min(ctx.columnWidth * 0.6, m + padX * 2 + 2));
+  });
+  const totalNatural = maxNatural.reduce((a, b) => a + b, 0);
+  let columnWidths = totalNatural > ctx.columnWidth ? maxNatural.map((w) => w / totalNatural * ctx.columnWidth) : maxNatural;
+  if (totalNatural <= ctx.columnWidth) {
+    const extra = ctx.columnWidth - totalNatural;
+    columnWidths = maxNatural.map((w) => w + extra * (w / totalNatural));
+  }
+  const minCol = Math.max(24, ctx.columnWidth * 0.08);
+  columnWidths = columnWidths.map((w) => Math.max(minCol, w));
+  const sum = columnWidths.reduce((a, b) => a + b, 0);
+  columnWidths = columnWidths.map((w) => w / sum * ctx.columnWidth);
+  const wrapCell = (text, c, weight) => {
+    const width = Math.max(8, columnWidths[c] - padX * 2);
+    return wrapText(String(text ?? ""), width, fontSize, ctx.measurer, weight, ctx.fontBody).map((l) => l.text);
+  };
+  const headerLines = table.headers.map((h, c) => wrapCell(h, c, 700));
+  const headerHeight = Math.max(1, ...headerLines.map((l) => l.length)) * lineH + padY * 2;
+  const rowLines = table.rows.map((row) => table.headers.map((_, c) => wrapCell(String(row[c] ?? ""), c, 400)));
+  const rowHeights = rowLines.map((cells) => Math.max(1, ...cells.map((l) => l.length)) * lineH + padY * 2);
+  return { columnWidths, headerLines, headerHeight, rowLines, rowHeights };
+}
+function mediaAspect(block, ir) {
+  const slot = block.media;
+  if (slot) {
+    if (slot.assetId && ir.assetsById[slot.assetId]) {
+      const asset = ir.assetsById[slot.assetId];
+      return asset.aspectRatio || slot.aspectRatio || 16 / 9;
+    }
+    return slot.aspectRatio || 16 / 9;
+  }
+  return 16 / 9;
+}
+function blockCastHeight(ctx, block) {
+  if (block.type === "chart") return Math.min(ctx.columnWidth * 9 / 16, 300);
+  if (block.type === "diagram") return Math.min(ctx.columnWidth * 0.62, 280);
+  return 0;
+}
+function placeHeading(state, ctx, block, nextBlock) {
+  const level = block.level || 1;
+  const fontSize = level === 1 ? ctx.scale.h1 : level === 2 ? ctx.scale.h2 : ctx.scale.h3;
+  const lineH = 1.24;
+  const spaceBefore = level === 1 ? ctx.space * 0.2 : ctx.space * 0.7;
+  const spaceAfter = ctx.space * (level === 1 ? 0.55 : 0.45);
+  const lines = wrapFor(ctx, block.text || "", ctx.columnWidth, fontSize, 700, true);
+  const height = lines.length * fontSize * lineH + spaceAfter;
+  const keepNeed = nextBlock ? Math.min(Math.max(24, headingKeepHeight(ctx, nextBlock)), ctx.contentHeight * 0.45) : 0;
+  const needed = spaceBefore + height + keepNeed;
+  if (state.y > 0 && needed > remaining(state, ctx)) {
+    advanceColumn(state, ctx);
+  }
+  if (state.y === 0 && needed > ctx.contentHeight && keepNeed > 0) {
+    addWarning(state, {
+      code: "KEEP_WITH_NEXT_NOT_POSSIBLE",
+      blockId: block.id,
+      pageIndex: state.pageIndex,
+      message: `Heading "${(block.text || "").slice(0, 60)}" is too tall to keep with the next block on one page.`,
+      severity: "warning"
+    });
+  }
+  const yStart = state.y;
+  if (spaceBefore && state.y > 0) state.y = Math.min(ctx.contentHeight, state.y + spaceBefore);
+  const frag = addFragment(state, ctx, {
+    blockId: block.id,
+    kind: "heading",
+    lines,
+    meta: { level, fontSize, lineHeight: lineH, weight: 700, spaceBefore: yStart > 0 ? spaceBefore : 0, spaceAfter }
+  }, height);
+  void frag;
+  state.tocHeadings.push({ blockId: block.id, title: (block.text || "").trim(), level, pageIndex: state.pageIndex });
+}
+function headingKeepHeight(ctx, block) {
+  switch (block.type) {
+    case "heading":
+      return (block.level === 3 ? ctx.scale.h3 : ctx.scale.h2) * 1.3 + ctx.space;
+    case "paragraph":
+    case "quote":
+      return ctx.bodyFont * ctx.lineHeight * 2 + 4;
+    case "bullets":
+    case "numbers":
+      return ctx.bodyFont * ctx.lineHeight * 2 + 4;
+    case "callout":
+      return ctx.bodyFont * ctx.lineHeight * 2 + 20;
+    case "divider":
+      return 12;
+    case "image":
+      return Math.min(ctx.columnWidth * 0.5, 160);
+    case "chart":
+    case "diagram":
+      return blockCastHeight(ctx, block);
+    case "table": {
+      const m = measureTable(ctx, block);
+      return m.headerHeight + (m.rowHeights[0] || ctx.bodyFont * 2);
+    }
+    default:
+      return 0;
+  }
+}
+function placeParagraphLike(state, ctx, block, opts = {}) {
+  const fontSize = opts.fontSize || ctx.bodyFont;
+  const lineH = opts.lineH || ctx.lineHeight;
+  const indent = opts.indent || 0;
+  const width = Math.max(20, ctx.columnWidth - indent);
+  const lines = wrapFor(ctx, block.text || "", width, fontSize, 400);
+  const lineHeight = fontSize * lineH;
+  const spaceAfter = ctx.space * 0.55;
+  let start = 0;
+  const total = lines.length;
+  while (start < total) {
+    const rem = remaining(state, ctx);
+    let fit = Math.floor(rem / lineHeight + 1e-6);
+    if (fit <= 0) {
+      if (state.y === 0) {
+        fit = 1;
+        addWarning(state, {
+          code: "OVERFLOW_CRITICAL",
+          blockId: block.id,
+          pageIndex: state.pageIndex,
+          message: `A line of block "${block.id}" is taller than the page content area.`,
+          severity: "critical"
+        });
+      } else {
+        advanceColumn(state, ctx);
+        continue;
+      }
+    }
+    let count = Math.min(fit, total - start);
+    const left = total - start - count;
+    if (total - start > 2 && count >= 2 && left === 1) count -= 1;
+    if (count === 1 && total > 2 && state.y > 0) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    if (count <= 0) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    const isLast = start + count >= total;
+    const fragLines = lines.slice(start, start + count);
+    const height = count * lineHeight + (isLast ? spaceAfter : 0);
+    addFragment(state, ctx, {
+      blockId: block.id,
+      kind: opts.kind || block.type,
+      lineStart: start,
+      lineEnd: start + count - 1,
+      lines: fragLines,
+      meta: { fontSize, lineHeight: lineH, indent, weight: 400, spaceAfter, prefix: opts.prefix || "" }
+    }, height);
+    start += count;
+    if (start < total) advanceColumn(state, ctx);
+  }
+}
+function placeList(state, ctx, block, ordered) {
+  const items = block.items || [];
+  const indent = 16;
+  const width = Math.max(20, ctx.columnWidth - indent);
+  const fontSize = ctx.bodyFont;
+  const lineH = ctx.lineHeight;
+  const lineHeight = fontSize * lineH;
+  const spaceAfter = ctx.space * 0.55;
+  const lines = [];
+  items.forEach((item, i) => {
+    const marker = ordered ? `${i + 1}.` : "\u2022";
+    const wrapped = wrapFor(ctx, item, width, fontSize, 400);
+    wrapped.forEach((text, li) => lines.push({ text, itemIndex: i, first: li === 0, marker }));
+  });
+  if (!lines.length) return;
+  let start = 0;
+  while (start < lines.length) {
+    const rem = remaining(state, ctx);
+    let fit = Math.floor(rem / lineHeight + 1e-6);
+    if (fit <= 0) {
+      if (state.y === 0) fit = 1;
+      else {
+        advanceColumn(state, ctx);
+        continue;
+      }
+    }
+    let count = Math.min(fit, lines.length - start);
+    const left = lines.length - start - count;
+    if (lines.length - start > 2 && count >= 2 && left === 1) count -= 1;
+    if (count === 1 && lines.length > 2 && state.y > 0 && !lines[start].first) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    if (count <= 0) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    const slice = lines.slice(start, start + count);
+    const isLast = start + count >= lines.length;
+    const height = count * lineHeight + (isLast ? spaceAfter : 0);
+    addFragment(state, ctx, {
+      blockId: block.id,
+      kind: block.type,
+      lineStart: start,
+      lineEnd: start + count - 1,
+      lines: slice.map((l) => l.text),
+      meta: {
+        fontSize,
+        lineHeight: lineH,
+        indent,
+        ordered,
+        spaceAfter,
+        markers: slice.map((l) => l.first ? l.marker : ""),
+        itemStarts: slice.map((l, idx) => l.first && (idx > 0 || start > 0) ? true : l.first && start === 0 && idx === 0)
+      }
+    }, height);
+    start += count;
+    if (start < lines.length) advanceColumn(state, ctx);
+  }
+}
+function placeQuote(state, ctx, block) {
+  const indent = 14;
+  const fontSize = ctx.bodyFont;
+  const lineHeight = fontSize * ctx.lineHeight;
+  const lines = wrapFor(ctx, block.text || "", Math.max(20, ctx.columnWidth - indent), fontSize, 400);
+  const spaceAfter = ctx.space * 0.55;
+  const wholeHeight = lines.length * lineHeight + spaceAfter + 6;
+  if (wholeHeight <= ctx.contentHeight) {
+    if (state.y > 0 && wholeHeight > remaining(state, ctx)) advanceColumn(state, ctx);
+    addFragment(state, ctx, {
+      blockId: block.id,
+      kind: "quote",
+      lineStart: 0,
+      lineEnd: lines.length - 1,
+      lines,
+      meta: { fontSize, lineHeight: ctx.lineHeight, indent, spaceAfter }
+    }, wholeHeight);
+    return;
+  }
+  let start = 0;
+  while (start < lines.length) {
+    const rem = remaining(state, ctx) - 6;
+    let fit = Math.floor(rem / lineHeight + 1e-6);
+    if (fit <= 0) {
+      if (state.y === 0) fit = 1;
+      else {
+        advanceColumn(state, ctx);
+        continue;
+      }
+    }
+    let count = Math.min(fit, lines.length - start);
+    const left = lines.length - start - count;
+    if (lines.length - start > 2 && count >= 2 && left === 1) count -= 1;
+    if (count === 1 && lines.length > 2 && state.y > 0) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    if (count <= 0) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    const isLast = start + count >= lines.length;
+    const height = count * lineHeight + (isLast ? spaceAfter : 0) + 6;
+    addFragment(state, ctx, {
+      blockId: block.id,
+      kind: "quote",
+      lineStart: start,
+      lineEnd: start + count - 1,
+      lines: lines.slice(start, start + count),
+      meta: { fontSize, lineHeight: ctx.lineHeight, indent, spaceAfter }
+    }, height);
+    start += count;
+    if (start < lines.length) advanceColumn(state, ctx);
+  }
+}
+function placeCallout(state, ctx, block) {
+  const pad = 9;
+  const fontSize = ctx.bodyFont;
+  const lineHeight = fontSize * ctx.lineHeight;
+  const lines = wrapFor(ctx, block.text || "", Math.max(20, ctx.columnWidth - pad * 2 - 6), fontSize, 400);
+  const spaceAfter = ctx.space * 0.55;
+  const height = lines.length * lineHeight + pad * 2 + spaceAfter;
+  if (state.y > 0 && height > remaining(state, ctx)) advanceColumn(state, ctx);
+  if (height > ctx.contentHeight && state.y === 0) {
+    addWarning(state, { code: "OVERFLOW_CRITICAL", blockId: block.id, pageIndex: state.pageIndex, message: `Callout "${block.id}" is taller than the page.`, severity: "critical" });
+  }
+  addFragment(state, ctx, {
+    blockId: block.id,
+    kind: "callout",
+    lines,
+    meta: { fontSize, lineHeight: ctx.lineHeight, tone: block.tone || "info", pad, spaceAfter }
+  }, Math.min(height, Math.max(height, ctx.contentHeight)));
+  if (height > remaining(state, ctx) && state.y > 0) {
+  }
+}
+function placeDivider(state, ctx, block) {
+  const height = 12 + ctx.space * 0.3;
+  if (state.y > 0 && height > remaining(state, ctx)) advanceColumn(state, ctx);
+  addFragment(state, ctx, { blockId: block.id, kind: "divider" }, height);
+}
+function placeTable(state, ctx, block) {
+  const m = measureTable(ctx, block);
+  const spaceAfter = ctx.space * 0.55;
+  const totalRows = block.table.rows.length;
+  let row = 0;
+  let part = 0;
+  if (totalRows === 0) {
+    if (m.headerHeight + spaceAfter > remaining(state, ctx) && state.y > 0) advanceColumn(state, ctx);
+    addFragment(state, ctx, {
+      blockId: block.id,
+      kind: "table",
+      rowStart: 0,
+      rowEnd: 0,
+      meta: { table: block.table, columnWidths: m.columnWidths, headerLines: m.headerLines, headerHeight: m.headerHeight, rowLines: [], rowHeights: [], fontSize: ctx.bodyFont * 0.94, lineHeight: ctx.lineHeight, padY: 3, spaceAfter, repeatHeader: false }
+    }, m.headerHeight + spaceAfter);
+    return;
+  }
+  while (row < totalRows) {
+    let yCheck = state.y;
+    const fresh = state.y === 0;
+    if (!fresh && m.headerHeight + m.rowHeights[row] > remaining(state, ctx)) {
+      advanceColumn(state, ctx);
+      continue;
+    }
+    if (state.y === 0 && m.headerHeight + m.rowHeights[row] > ctx.contentHeight) {
+      addWarning(state, {
+        code: "ROW_TOO_TALL",
+        blockId: block.id,
+        pageIndex: state.pageIndex,
+        message: `Table row ${row + 1} of block "${block.id}" is taller than the page and cannot split between rows.`,
+        severity: "critical"
+      });
+    }
+    yCheck = state.y + m.headerHeight;
+    const startRow = row;
+    let height = m.headerHeight;
+    while (row < totalRows) {
+      const rh = m.rowHeights[row];
+      if (yCheck + rh > ctx.contentHeight + 1e-6 && row > startRow) break;
+      yCheck += rh;
+      height += rh;
+      row += 1;
+    }
+    const isLast = row >= totalRows;
+    addFragment(state, ctx, {
+      blockId: block.id,
+      kind: "table",
+      rowStart: startRow,
+      rowEnd: row,
+      meta: {
+        table: block.table,
+        columnWidths: m.columnWidths,
+        headerLines: m.headerLines,
+        headerHeight: m.headerHeight,
+        rowLines: m.rowLines,
+        rowHeights: m.rowHeights,
+        fontSize: ctx.bodyFont * 0.94,
+        lineHeight: ctx.lineHeight,
+        padY: 3,
+        spaceAfter: isLast ? spaceAfter : 0,
+        repeatHeader: part > 0
+      }
+    }, height + (isLast ? spaceAfter : 0));
+    part += 1;
+    if (!isLast) advanceColumn(state, ctx);
+  }
+}
+function placeAtomicBox(state, ctx, block) {
+  const spaceAfter = ctx.space * 0.55;
+  let height = blockCastHeight(ctx, block);
+  if (block.type === "image") {
+    const aspect2 = Math.max(0.1, mediaAspect(block, ctx.ir));
+    let w = Math.min(ctx.columnWidth, 380);
+    let h = w / aspect2;
+    if (h > ctx.contentHeight) {
+      h = ctx.contentHeight;
+      w = h * aspect2;
+      addWarning(state, { code: "IMAGE_SCALED", blockId: block.id, pageIndex: state.pageIndex, message: `Image slot on "${block.id}" was scaled down to fit the page height.`, severity: "info" });
+    }
+    if (!block.media?.assetId || !ctx.ir.assetsById[block.media.assetId]) {
+      addWarning(state, { code: "MEDIA_PENDING", blockId: block.id, pageIndex: state.pageIndex, message: `Image slot on "${block.id}" keeps a stable ${aspect2.toFixed(2)}:1 placeholder until an asset arrives.`, severity: "info" });
+    }
+    height = h + (block.media?.caption ? ctx.scale.small * 1.5 + 4 : 0);
+  }
+  if (block.type === "chart" || block.type === "diagram") {
+    const caption = (block.type === "chart" ? block.chart?.source : block.diagram?.title) || "";
+    if (caption) height += ctx.scale.small * 1.5 + 4;
+  }
+  const needed = height + spaceAfter;
+  if (state.y > 0 && needed > remaining(state, ctx)) advanceColumn(state, ctx);
+  if (needed > ctx.contentHeight && state.y === 0) {
+    addWarning(state, { code: "OVERFLOW_CRITICAL", blockId: block.id, pageIndex: state.pageIndex, message: `Block "${block.id}" (${block.type}) is taller than the page content area.`, severity: "critical" });
+  }
+  const aspect = block.type === "image" ? mediaAspect(block, ctx.ir) : block.type === "chart" ? 16 / 9 : 1.6;
+  addFragment(state, ctx, {
+    blockId: block.id,
+    kind: block.type,
+    meta: {
+      aspectRatio: aspect,
+      spaceAfter,
+      ...block.type === "image" ? { media: block.media } : {},
+      ...block.type === "chart" ? { chart: block.chart } : {},
+      ...block.type === "diagram" ? { diagram: block.diagram } : {},
+      ...block.type === "image" && block.media?.caption ? { caption: block.media.caption } : {},
+      ...block.type === "chart" && block.chart?.source ? { caption: block.chart.source } : {},
+      ...block.type === "diagram" && block.diagram?.title ? { caption: block.diagram.title } : {}
+    }
+  }, height + spaceAfter);
+}
+function placeToc(state, ctx, entries) {
+  if (!entries.length) return;
+  const fontSize = ctx.bodyFont * 0.95;
+  const lineHeight = fontSize * ctx.lineHeight;
+  const lines = [];
+  entries.forEach((e) => {
+    const indent = e.level === 1 ? 0 : (e.level - 2) * 10;
+    const titleLines = wrapFor(ctx, e.title, Math.max(20, ctx.columnWidth - indent - 24), fontSize, e.level === 1 ? 700 : 400);
+    titleLines.forEach((t, idx) => {
+      const suffix = idx === titleLines.length - 1 ? ` .... ${e.pageIndex + 1}` : "";
+      lines.push(`${" ".repeat(Math.round(indent / 5))}${t}${suffix}`);
+    });
+  });
+  const headingLines = wrapFor(ctx, "Contents", ctx.columnWidth, ctx.scale.h2, 700, true);
+  const headingHeight = headingLines.length * ctx.scale.h2 * 1.24 + ctx.space * 0.5;
+  let start = 0;
+  const spaceAfter = ctx.space * 0.8;
+  while (start < lines.length) {
+    const rem = remaining(state, ctx) - (start === 0 ? headingHeight : 0);
+    let fit = Math.floor(rem / lineHeight + 1e-6);
+    if (fit <= 0) {
+      if (state.y === 0 && start === 0) {
+        addWarning(state, { code: "OVERFLOW_CRITICAL", blockId: "__toc__", pageIndex: state.pageIndex, message: "The table of contents is taller than the page.", severity: "critical" });
+        fit = 1;
+      } else {
+        advanceColumn(state, ctx);
+        continue;
+      }
+    }
+    const count = Math.min(fit, lines.length - start);
+    const isLast = start + count >= lines.length;
+    if (start === 0) {
+      addFragment(state, ctx, { blockId: "__toc__", kind: "toc", lines: headingLines, meta: { heading: true, fontSize: ctx.scale.h2, lineHeight: 1.24, weight: 700 } }, headingHeight + headingLines.length * 0);
+    }
+    addFragment(state, ctx, {
+      blockId: "__toc__",
+      kind: "toc",
+      lineStart: start,
+      lineEnd: start + count - 1,
+      lines: lines.slice(start, start + count),
+      meta: { fontSize, lineHeight: ctx.lineHeight, spaceAfter: isLast ? spaceAfter : 0, entries: entries.map((e) => ({ ...e })) }
+    }, count * lineHeight + (isLast ? spaceAfter : 0));
+    start += count;
+    if (start < lines.length) advanceColumn(state, ctx);
+  }
+}
+function paginateInternal(ir, tocEntries, opts) {
+  const measurer = opts.measurer || ESTIMATE_MEASURER;
+  const theme = getDocumentTheme(ir.themeId);
+  const scale = typographyScale(ir.density);
+  const pageSize = pageSizePt(ir.pageSetup.preset, ir.pageSetup.orientation);
+  const margins = ir.pageSetup.margins;
+  const contentWidth = Math.max(60, pageSize.width - margins.left - margins.right);
+  const contentHeight = Math.max(60, pageSize.height - margins.top - margins.bottom);
+  const columnCount = ir.pageSetup.columns === 2 ? 2 : 1;
+  const columnWidth = columnCount === 2 ? (contentWidth - COLUMN_GUTTER) / 2 : contentWidth;
+  const bodyFont = scale.body;
+  const script = detectScript([
+    ir.metadata.title,
+    ...Object.values(ir.blocksById).map((b) => b.text || (b.items || []).join(" "))
+  ].join(" "));
+  const ctx = {
+    ir,
+    measurer,
+    scale,
+    theme,
+    pageSize,
+    columnWidth,
+    columnCount,
+    contentHeight,
+    fontBody: opts.fontFamilyBody || pickFontFamily(script, "body", theme),
+    fontHeading: opts.fontFamilyHeading || pickFontFamily(script, "heading", theme),
+    bodyFont,
+    lineHeight: scale.lineHeight,
+    space: scale.space
+  };
+  const state = {
+    pages: [],
+    usedColumns: [],
+    pageIndex: 0,
+    col: 0,
+    y: 0,
+    warnings: [],
+    tocHeadings: [],
+    fragmentCounts: /* @__PURE__ */ new Map()
+  };
+  newPage(state, columnCount);
+  if (ir.tocEnabled && tocEntries.length) {
+    placeToc(state, ctx, tocEntries);
+  }
+  const allBlocks = [];
+  for (const sid of ir.sectionOrder) {
+    const sec = ir.sectionsById[sid];
+    if (!sec) continue;
+    for (const bid of sec.blockOrder) {
+      const b = ir.blocksById[bid];
+      if (b) allBlocks.push(b);
+    }
+  }
+  for (let i = 0; i < allBlocks.length; i++) {
+    const block = allBlocks[i];
+    const nextBlock = allBlocks[i + 1];
+    switch (block.type) {
+      case "heading":
+        placeHeading(state, ctx, block, nextBlock);
+        break;
+      case "paragraph":
+        placeParagraphLike(state, ctx, block);
+        break;
+      case "bullets":
+        placeList(state, ctx, block, false);
+        break;
+      case "numbers":
+        placeList(state, ctx, block, true);
+        break;
+      case "quote":
+        placeQuote(state, ctx, block);
+        break;
+      case "callout":
+        placeCallout(state, ctx, block);
+        break;
+      case "divider":
+        placeDivider(state, ctx, block);
+        break;
+      case "table":
+        placeTable(state, ctx, block);
+        break;
+      case "image":
+      case "chart":
+      case "diagram":
+        placeAtomicBox(state, ctx, block);
+        break;
+      default:
+        break;
+    }
+  }
+  if (state.pages.length > 1) {
+    const last = state.pages[state.pages.length - 1];
+    if (!last.fragments.length) {
+      state.pages.pop();
+      state.usedColumns.pop();
+    }
+  }
+  syncPageMetrics(state);
+  state.pages.forEach((p) => {
+    p.remainingHeight = Math.round((contentHeight - p.usedHeight) * 100) / 100;
+  });
+  const overflow = state.warnings.some((w) => w.severity === "critical");
+  return {
+    pages: state.pages,
+    pageSize,
+    contentSize: { width: contentWidth, columnWidth, columnCount, gutter: COLUMN_GUTTER },
+    themeId: ir.themeId,
+    density: ir.density,
+    warnings: state.warnings,
+    toc: state.tocHeadings,
+    overflow,
+    measurer: measurer.kind,
+    blockCount: allBlocks.length
+  };
+}
+function paginateDocument(ir, opts = {}) {
+  if (!ir.tocEnabled) return paginateInternal(ir, [], opts);
+  const maxPasses = Math.max(1, Math.min(5, opts.maxTocPasses || 3));
+  let layout = paginateInternal(ir, [], opts);
+  let entries = layout.toc.map((t) => ({ ...t }));
+  let previousKey = "";
+  for (let pass = 0; pass < maxPasses; pass++) {
+    if (!entries.length) break;
+    layout = paginateInternal(ir, entries, opts);
+    const fresh = layout.toc.map((t) => ({ ...t }));
+    let changed = false;
+    const nextEntries = entries.map((e, idx) => {
+      const f = fresh[idx];
+      if (!f) return e;
+      if (f.pageIndex !== e.pageIndex) changed = true;
+      return { ...e, pageIndex: f.pageIndex };
+    });
+    const key = nextEntries.map((e) => `${e.blockId}:${e.pageIndex}`).join("|");
+    if (!changed || key === previousKey) {
+      entries = nextEntries;
+      layout = paginateInternal(ir, entries, opts);
+      break;
+    }
+    previousKey = key;
+    entries = nextEntries;
+  }
+  return layout;
+}
+function inspectDocumentLayout(layout) {
+  const warnings = layout.warnings.map((w) => ({ code: w.code, page: (w.pageIndex ?? 0) + 1, ...w.blockId ? { blockId: w.blockId } : {}, message: w.message }));
+  return {
+    ok: !layout.overflow,
+    pages: layout.pages.length,
+    overflows: layout.warnings.filter((w) => w.severity === "critical").length,
+    warnings,
+    headingPages: layout.toc.map((t) => ({ blockId: t.blockId, page: t.pageIndex + 1, level: t.level }))
+  };
+}
+
+// harness/src/docgen/visuals/charts.ts
+function validateChartSpec(spec) {
+  const issues = [];
+  if (!spec || typeof spec !== "object") return { ok: false, issues: [{ code: "CHART_MISSING", message: "Chart data is required." }] };
+  if (!["bar", "line", "pie", "donut", "area"].includes(spec.type)) issues.push({ code: "CHART_TYPE", message: `Unsupported chart type "${spec.type}".` });
+  if (!Array.isArray(spec.labels) || !spec.labels.length) issues.push({ code: "CHART_LABELS", message: "Chart needs at least one label." });
+  if (!Array.isArray(spec.series) || !spec.series.length) issues.push({ code: "CHART_SERIES", message: "Chart needs at least one series." });
+  const labels = Array.isArray(spec.labels) ? spec.labels.map((l) => String(l ?? "").trim()) : [];
+  if (labels.some((l) => !l)) issues.push({ code: "CHART_EMPTY_LABEL", message: "Chart labels must not be empty." });
+  const series = Array.isArray(spec.series) ? spec.series : [];
+  for (const s of series) {
+    if (!s || typeof s.name !== "string") {
+      issues.push({ code: "CHART_SERIES_NAME", message: "Each series needs a name." });
+      continue;
+    }
+    if (!Array.isArray(s.values)) {
+      issues.push({ code: "CHART_VALUES", message: `Series "${s.name}" needs numeric values.` });
+      continue;
+    }
+    if (s.values.length !== labels.length) issues.push({ code: "CHART_LENGTH_MISMATCH", message: `Series "${s.name}" has ${s.values.length} values for ${labels.length} labels.` });
+    if (s.values.some((v) => typeof v !== "number" || !Number.isFinite(v))) issues.push({ code: "CHART_BAD_VALUE", message: `Series "${s.name}" contains a non-finite value.` });
+  }
+  if (spec.type === "pie" || spec.type === "donut") {
+    if (series.length > 1) issues.push({ code: "CHART_PIE_SERIES", message: "Pie and donut charts accept one series." });
+    if (series[0] && series[0].values.some((v) => typeof v === "number" && v < 0)) issues.push({ code: "CHART_NEGATIVE_PIE", message: "Pie and donut values must be zero or positive." });
+    const vals = series[0] && Array.isArray(series[0].values) ? series[0].values : [];
+    if (vals.length && vals.every((v) => typeof v === "number" && v === 0)) issues.push({ code: "CHART_EMPTY_DATA", message: "Pie and donut charts need at least one value greater than zero." });
+  }
+  if (spec.type === "bar" && labels.length > 12) issues.push({ code: "CHART_LABEL_DENSITY", message: "Many bar labels may overlap; consider fewer categories or a line chart." });
+  if (issues.some((i) => i.code !== "CHART_LABEL_DENSITY")) return { ok: false, issues };
+  const normalized = {
+    type: spec.type,
+    labels,
+    series: series.map((s) => ({ name: s.name, values: s.values.slice() })),
+    ...spec.units ? { units: spec.units } : {},
+    ...spec.source ? { source: spec.source } : {},
+    ...spec.highlightIndex !== void 0 ? { highlightIndex: spec.highlightIndex } : {}
+  };
+  return { ok: true, issues, normalized };
+}
+function niceMax(max) {
+  if (max <= 0) return 1;
+  const exp = Math.floor(Math.log10(max));
+  const base = Math.pow(10, exp);
+  const n = max / base;
+  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return step * base;
+}
+function fmt(v) {
+  if (Math.abs(v) >= 1e6) return `${Math.round(v / 1e5) / 10}M`;
+  if (Math.abs(v) >= 1e4) return `${Math.round(v / 100) / 10}k`;
+  if (Number.isInteger(v)) return String(v);
+  return (Math.round(v * 100) / 100).toString();
+}
+function layoutChart(spec, width, height, theme = getDocumentTheme("classic")) {
+  const pad = { left: 46, right: 16, top: 16, bottom: 34 };
+  const plot = { x: pad.left, y: pad.top, width: Math.max(10, width - pad.left - pad.right), height: Math.max(10, height - pad.top - pad.bottom) };
+  const colors = theme.chart;
+  const legend = spec.series.map((s, i) => ({ name: s.name, color: colors[i % colors.length] }));
+  if (spec.type === "pie" || spec.type === "donut") {
+    const values = spec.series[0]?.values || [];
+    const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    const cx = width / 2;
+    const cy = height / 2;
+    const r = Math.max(8, Math.min(width, height) / 2 - 10);
+    const inner = spec.type === "donut" ? r * 0.58 : 0;
+    let angle = -Math.PI / 2;
+    const slices = [];
+    values.forEach((v, i) => {
+      const frac = Math.max(0, v) / total;
+      const next = angle + frac * Math.PI * 2;
+      const large = next - angle > Math.PI ? 1 : 0;
+      const x1 = cx + Math.cos(angle) * r;
+      const y1 = cy + Math.sin(angle) * r;
+      const x2 = cx + Math.cos(next) * r;
+      const y2 = cy + Math.sin(next) * r;
+      let path;
+      if (inner > 0) {
+        const ix1 = cx + Math.cos(next) * inner;
+        const iy1 = cy + Math.sin(next) * inner;
+        const ix2 = cx + Math.cos(angle) * inner;
+        const iy2 = cy + Math.sin(angle) * inner;
+        path = `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r.toFixed(2)} ${r.toFixed(2)} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L${ix1.toFixed(2)} ${iy1.toFixed(2)} A${inner.toFixed(2)} ${inner.toFixed(2)} 0 ${large} 0 ${ix2.toFixed(2)} ${iy2.toFixed(2)} Z`;
+      } else {
+        path = `M${cx.toFixed(2)} ${cy.toFixed(2)} L${x1.toFixed(2)} ${y1.toFixed(2)} A${r.toFixed(2)} ${r.toFixed(2)} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+      }
+      slices.push({ label: spec.labels[i] || String(i + 1), value: v, startAngle: angle, endAngle: next, path });
+      angle = next;
+    });
+    return { kind: spec.type, plot, slices, ticks: [], legend };
+  }
+  const maxVal = Math.max(0, ...spec.series.flatMap((s) => s.values));
+  const minVal = Math.min(0, ...spec.series.flatMap((s) => s.values));
+  const top = niceMax(maxVal || 1);
+  const bottom = minVal < 0 ? -niceMax(-minVal) : 0;
+  const span = top - bottom || 1;
+  const yFor = (v) => plot.y + plot.height - (v - bottom) / span * plot.height;
+  const ticks = [];
+  for (let i = 0; i <= 4; i++) {
+    const value = bottom + span * i / 4;
+    ticks.push({ value, y: yFor(value), label: fmt(value) });
+  }
+  if (spec.type === "bar") {
+    const groupCount2 = Math.max(1, spec.labels.length);
+    const groupW = plot.width / groupCount2;
+    const barW = Math.max(2, groupW * 0.7 / Math.max(1, spec.series.length));
+    const bars = [];
+    spec.series.forEach((s, si) => {
+      s.values.forEach((v, li) => {
+        const x = plot.x + li * groupW + groupW * 0.15 + si * barW;
+        const y = yFor(Math.max(0, v));
+        const baseY = yFor(0);
+        bars.push({ x, y, width: Math.max(1, barW - 1), height: Math.max(1, Math.abs(baseY - y)), seriesIndex: si, labelIndex: li });
+      });
+    });
+    return { kind: spec.type, plot, bars, ticks, legend };
+  }
+  const points = [];
+  const groupCount = Math.max(1, spec.labels.length);
+  const stepX = groupCount > 1 ? plot.width / (groupCount - 1) : 0;
+  spec.series.forEach((s, si) => {
+    s.values.forEach((v, li) => {
+      points.push({ x: plot.x + (groupCount > 1 ? li * stepX : plot.width / 2), y: yFor(v), seriesIndex: si, labelIndex: li });
+    });
+  });
+  return { kind: spec.type, plot, points, ticks, legend };
+}
+function renderChartSvg(input2, opts = {}) {
+  const valid = validateChartSpec(input2);
+  if (!valid.ok || !valid.normalized) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chart unavailable" viewBox="0 0 400 80"><rect width="400" height="80" rx="6" fill="#f7f6f2" stroke="#d9d5ca"/><text x="200" y="45" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#5c584f">Chart data is invalid: ${escapeHtml(valid.issues[0]?.message || "")}</text></svg>`;
+  }
+  const spec = valid.normalized;
+  const theme = opts.theme || getDocumentTheme("classic");
+  const width = opts.width || 640;
+  const height = opts.height || 360;
+  const geo = layoutChart(spec, width, height, theme);
+  const colors = theme.chart;
+  const parts = [];
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(opts.title || `${spec.type} chart`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="Arial, Helvetica, sans-serif">`);
+  parts.push(`<rect width="${width}" height="${height}" fill="${theme.background}"/>`);
+  if (spec.type === "pie" || spec.type === "donut") {
+    const total = (spec.series[0]?.values || []).reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    (geo.slices || []).forEach((s, i) => {
+      const fill = spec.highlightIndex === i ? theme.accent : colors[i % colors.length];
+      parts.push(`<path d="${s.path}" fill="${fill}" stroke="${theme.background}" stroke-width="1.5"/>`);
+    });
+    (geo.slices || []).forEach((s, i) => {
+      if (!s.value) return;
+      const mid = (s.startAngle + s.endAngle) / 2;
+      const r = Math.min(width, height) * 0.34;
+      const lx2 = width / 2 + Math.cos(mid) * r;
+      const ly = height / 2 + Math.sin(mid) * r;
+      const pct = Math.round(s.value / total * 100);
+      parts.push(`<text x="${lx2.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="11" fill="#ffffff">${escapeHtml(`${pct}%`)}</text>`);
+    });
+    const legendY = height - 24;
+    let lx = 16;
+    spec.labels.forEach((label, i) => {
+      parts.push(`<rect x="${lx}" y="${legendY - 9}" width="9" height="9" rx="2" fill="${colors[i % colors.length]}"/>`);
+      parts.push(`<text x="${lx + 13}" y="${legendY}" font-size="10" fill="${theme.muted}">${escapeHtml(label)}</text>`);
+      lx += 13 + estimateTextWidth(label, 10) + 14;
+    });
+    parts.push("</svg>");
+    return parts.join("");
+  }
+  geo.ticks.forEach((t) => {
+    parts.push(`<line x1="${geo.plot.x}" y1="${t.y.toFixed(1)}" x2="${geo.plot.x + geo.plot.width}" y2="${t.y.toFixed(1)}" stroke="${theme.border}" stroke-width="${t.value === 0 ? 1.2 : 0.6}"/>`);
+    parts.push(`<text x="${geo.plot.x - 6}" y="${(t.y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="${theme.muted}">${escapeHtml(t.label)}</text>`);
+  });
+  const groupCount = Math.max(1, spec.labels.length);
+  const groupW = geo.plot.width / groupCount;
+  spec.labels.forEach((label, i) => {
+    const x = spec.type === "bar" ? geo.plot.x + i * groupW + groupW / 2 : geo.plot.x + (groupCount > 1 ? i * (geo.plot.width / (groupCount - 1)) : geo.plot.width / 2);
+    parts.push(`<text x="${x.toFixed(1)}" y="${geo.plot.y + geo.plot.height + 16}" text-anchor="middle" font-size="9" fill="${theme.muted}">${escapeHtml(label.length > 14 ? `${label.slice(0, 13)}\u2026` : label)}</text>`);
+  });
+  if (spec.type === "bar") {
+    (geo.bars || []).forEach((b) => {
+      const fill = b.seriesIndex === (spec.highlightIndex ?? -1) || b.labelIndex === spec.highlightIndex ? theme.accent : colors[b.seriesIndex % colors.length];
+      parts.push(`<rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.width.toFixed(1)}" height="${b.height.toFixed(1)}" rx="1.5" fill="${fill}"/>`);
+    });
+  } else {
+    spec.series.forEach((s, si) => {
+      const pts = (geo.points || []).filter((p) => p.seriesIndex === si);
+      const color = colors[si % colors.length];
+      if (spec.type === "area" && pts.length) {
+        const base = geo.plot.y + geo.plot.height;
+        const d = `M${pts[0].x.toFixed(1)} ${base.toFixed(1)} ` + pts.map((p) => `L${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ") + ` L${pts[pts.length - 1].x.toFixed(1)} ${base.toFixed(1)} Z`;
+        parts.push(`<path d="${d}" fill="${color}" fill-opacity="0.18" stroke="none"/>`);
+      }
+      if (pts.length) {
+        parts.push(`<polyline points="${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round"/>`);
+        pts.forEach((p) => parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="${color}"/>`));
+      }
+    });
+  }
+  if (spec.series.length > 1) {
+    let lx = geo.plot.x;
+    geo.legend.forEach((l) => {
+      parts.push(`<rect x="${lx}" y="4" width="8" height="8" rx="2" fill="${l.color}"/>`);
+      parts.push(`<text x="${lx + 12}" y="12" font-size="9" fill="${theme.muted}">${escapeHtml(l.name)}</text>`);
+      lx += 12 + estimateTextWidth(l.name, 9) + 14;
+    });
+  }
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+// harness/src/docgen/visuals/diagrams.ts
+function boxesOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+function layoutDiagram(spec, width = 640, height = 360) {
+  const nodes = spec.nodes.slice(0, 24);
+  const pad = 14;
+  const boxes = [];
+  const connectors = [];
+  const w = Math.max(160, width);
+  const h = Math.max(120, height);
+  const n = nodes.length || 1;
+  const base = (i, x, y, bw, bh, shape = "rect") => ({
+    id: nodes[i]?.id || `node_${i + 1}`,
+    label: nodes[i]?.label || "",
+    ...nodes[i]?.detail ? { detail: nodes[i].detail } : {},
+    x,
+    y,
+    w: bw,
+    h: bh,
+    shape
+  });
+  switch (spec.type) {
+    case "process": {
+      const gap = 18;
+      const cols = Math.min(n, 4);
+      const rows = Math.ceil(n / cols);
+      const bw = (w - pad * 2 - gap * (cols - 1)) / cols;
+      const bh = Math.min(84, (h - pad * 2 - gap * (rows - 1)) / rows);
+      for (let i = 0; i < n; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = pad + col * (bw + gap);
+        const y = pad + row * (bh + gap) + Math.max(0, (h - pad * 2 - rows * bh - (rows - 1) * gap) / 2);
+        boxes.push(base(i, x, y, bw, bh));
+        if (i > 0) connectors.push({ from: i - 1, to: i, points: [], arrow: true });
+      }
+      break;
+    }
+    case "funnel": {
+      const gap = 8;
+      const bh = Math.min(62, (h - pad * 2 - gap * (n - 1)) / n);
+      const totalH = n * bh + (n - 1) * gap;
+      const topY = (h - totalH) / 2;
+      for (let i = 0; i < n; i++) {
+        const ratio = 1 - i / Math.max(1, n) * 0.62;
+        const bw = Math.max(60, (w - pad * 2) * ratio);
+        boxes.push(base(i, (w - bw) / 2, topY + i * (bh + gap), bw, bh, "trapezoid"));
+      }
+      break;
+    }
+    case "cycle": {
+      const cx = w / 2;
+      const cy = h / 2;
+      const radius = Math.max(30, Math.min(w, h) / 2 - 54);
+      const bw = Math.min(150, Math.max(74, 2 * Math.PI * radius / n * 0.82));
+      const bh = 46;
+      for (let i = 0; i < n; i++) {
+        const angle = -Math.PI / 2 + i * Math.PI * 2 / n;
+        boxes.push(base(i, cx + Math.cos(angle) * radius - bw / 2, cy + Math.sin(angle) * radius - bh / 2, bw, bh, "ellipse"));
+        connectors.push({ from: i, to: (i + 1) % n, points: [], arrow: true });
+      }
+      break;
+    }
+    case "hierarchy": {
+      const levels = [];
+      let start = 0;
+      let count = 1;
+      while (start < n) {
+        const end = Math.min(n, start + count);
+        levels.push(Array.from({ length: end - start }, (_, i) => start + i));
+        start = end;
+        count *= 2;
+      }
+      const levelH = (h - pad * 2) / Math.max(1, levels.length);
+      const bh = Math.min(54, levelH - 18);
+      levels.forEach((level, li) => {
+        const bw = Math.min(140, (w - pad * 2 - 12 * Math.max(0, level.length - 1)) / Math.max(1, level.length));
+        const total = level.length * bw + (level.length - 1) * 12;
+        level.forEach((nodeIdx, ni) => {
+          boxes.push(base(nodeIdx, (w - total) / 2 + ni * (bw + 12), pad + li * levelH + Math.max(0, (levelH - bh) / 2), bw, bh));
+          if (li > 0) {
+            const parent = levels[li - 1][Math.min(levels[li - 1].length - 1, Math.floor(ni / 2))];
+            connectors.push({ from: parent, to: nodeIdx, points: [], arrow: false });
+          }
+        });
+      });
+      break;
+    }
+    case "quadrant": {
+      const cells = [[pad, pad], [w / 2 + 6, pad], [pad, h / 2 + 6], [w / 2 + 6, h / 2 + 6]];
+      const bw = (w - pad * 2 - 12) / 2 - 10;
+      const bh = (h - pad * 2 - 12) / 2 - 10;
+      for (let i = 0; i < n; i++) {
+        const q = Math.floor(i / Math.ceil(n / 4));
+        const within = i % Math.ceil(n / 4);
+        const cell = cells[Math.min(3, q)];
+        const offset = Math.min(within, 2);
+        boxes.push(base(i, cell[0] + 5 + offset * 8, cell[1] + 5 + offset * 8, Math.max(48, bw - offset * 16), Math.max(34, bh - offset * 16)));
+      }
+      break;
+    }
+    case "timeline": {
+      const colW = Math.min(210, (w - pad * 2 - 26) / Math.max(1, Math.ceil(n / 2)));
+      const rowH = (h - pad * 2) / Math.max(1, Math.ceil(n / 2));
+      const bh = Math.min(62, rowH - 16);
+      for (let i = 0; i < n; i++) {
+        const row = Math.floor(i / 2);
+        const right = i % 2 === 1;
+        const bw = Math.max(70, colW - 10);
+        const x = right ? w - pad - bw : pad;
+        boxes.push(base(i, x, pad + row * rowH + Math.max(0, (rowH - bh) / 2), bw, bh));
+        if (i > 0) connectors.push({ from: i - 1, to: i, points: [], arrow: true });
+      }
+      break;
+    }
+    case "hub_spoke": {
+      const cx = w / 2;
+      const cy = h / 2;
+      const radius = Math.max(36, Math.min(w, h) / 2 - 54);
+      const hubW = Math.min(140, w * 0.26);
+      const hubH = Math.min(64, h * 0.22);
+      if (n > 0) boxes.push(base(0, cx - hubW / 2, cy - hubH / 2, hubW, hubH, "ellipse"));
+      const outer = n - 1;
+      const bw = Math.min(120, Math.max(58, 2 * Math.PI * radius / Math.max(1, outer) * 0.75));
+      const bh = 40;
+      for (let i = 1; i < n; i++) {
+        const angle = -Math.PI / 2 + (i - 1) * Math.PI * 2 / Math.max(1, outer);
+        boxes.push(base(i, cx + Math.cos(angle) * radius - bw / 2, cy + Math.sin(angle) * radius - bh / 2, bw, bh));
+        connectors.push({ from: 0, to: i, points: [], arrow: false });
+      }
+      break;
+    }
+  }
+  const overlaps = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      if (boxesOverlap(boxes[i], boxes[j])) overlaps.push([i, j]);
+    }
+  }
+  return { type: spec.type, width: w, height: h, boxes, connectors, overlaps, truncated: spec.nodes.length > 24 };
+}
+function validateDiagramSpec(spec) {
+  const issues = [];
+  if (!spec) return { ok: false, issues: ["Diagram data is required."] };
+  if (!["process", "funnel", "cycle", "hierarchy", "quadrant", "timeline", "hub_spoke"].includes(spec.type)) issues.push(`Unsupported diagram type "${spec.type}".`);
+  if (!Array.isArray(spec.nodes) || !spec.nodes.length) issues.push("Diagram needs at least one node.");
+  else if (spec.nodes.some((n) => !n || typeof n.label !== "string" || !n.label.trim())) issues.push("Every diagram node needs a non-empty label.");
+  if (spec.nodes && spec.nodes.length > 24) issues.push("Diagrams support at most 24 nodes.");
+  if (spec.type === "hub_spoke" && spec.nodes && spec.nodes.length < 2) issues.push("A hub-and-spoke diagram needs a hub and at least one spoke.");
+  return { ok: issues.length === 0, issues };
+}
+function wrapLabel(label, maxWidth, fontSize) {
+  const words = label.split(/\s+/);
+  const lines = [];
+  let cur = "";
+  for (const word of words) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (estimateTextWidth(next, fontSize) > maxWidth && cur) {
+      lines.push(cur);
+      cur = word;
+    } else cur = next;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 3);
+}
+function shapePath(box) {
+  const { x, y, w, h } = box;
+  if (box.shape === "ellipse") {
+    const rx = w / 2, ry = h / 2;
+    return `<ellipse cx="${(x + rx).toFixed(1)}" cy="${(y + ry).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"`;
+  }
+  if (box.shape === "diamond") {
+    return `<polygon points="${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}"`;
+  }
+  if (box.shape === "trapezoid") {
+    const inset = Math.min(w * 0.16, 28);
+    return `<polygon points="${x + inset},${y} ${x + w - inset},${y} ${x + w},${y + h} ${x},${y + h}"`;
+  }
+  return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="7"`;
+}
+function renderDiagramSvg(spec, opts = {}) {
+  const valid = validateDiagramSpec(spec);
+  if (!valid.ok) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram unavailable" viewBox="0 0 400 80"><rect width="400" height="80" rx="6" fill="#f7f6f2" stroke="#d9d5ca"/><text x="200" y="45" text-anchor="middle" font-size="12" fill="#5c584f">Diagram data is invalid: ${escapeHtml(valid.issues[0] || "")}</text></svg>`;
+  }
+  const theme = opts.theme || getDocumentTheme("classic");
+  const geo = layoutDiagram(spec, opts.width || 640, opts.height || 360);
+  const parts = [];
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(spec.title || `${spec.type} diagram`)}" viewBox="0 0 ${geo.width} ${geo.height}" width="${geo.width}" height="${geo.height}" font-family="Arial, Helvetica, sans-serif">`);
+  parts.push(`<rect width="${geo.width}" height="${geo.height}" fill="${theme.background}"/>`);
+  if (spec.type === "quadrant") {
+    parts.push(`<line x1="${geo.width / 2}" y1="14" x2="${geo.width / 2}" y2="${geo.height - 14}" stroke="${theme.border}" stroke-width="1"/>`);
+    parts.push(`<line x1="14" y1="${geo.height / 2}" x2="${geo.width - 14}" y2="${geo.height / 2}" stroke="${theme.border}" stroke-width="1"/>`);
+  }
+  geo.connectors.forEach((c) => {
+    const a = geo.boxes[c.from];
+    const b = geo.boxes[c.to];
+    if (!a || !b) return;
+    const ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+    const bx = b.x + b.w / 2, by = b.y + b.h / 2;
+    const sx = c.from === 0 && spec.type === "hub_spoke" ? ax : ax + Math.sign(bx - ax) * (a.w / 2);
+    const sy = c.from === 0 && spec.type === "hub_spoke" ? ay : ay + Math.sign(by - ay) * (a.h / 2);
+    const ex = bx - Math.sign(bx - sx) * (b.w / 2);
+    const ey = by - Math.sign(by - sy) * (b.h / 2);
+    const startX = spec.type === "hub_spoke" ? ax + Math.sign(ex - ax) * (a.w / 2) : sx;
+    const startY = spec.type === "hub_spoke" ? ay + Math.sign(ey - ay) * (a.h / 2) : sy;
+    parts.push(`<line x1="${startX.toFixed(1)}" y1="${startY.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="${theme.muted}" stroke-width="1.6" marker-end="url(#dg-arrow)"/>`);
+  });
+  parts.push(`<defs><marker id="dg-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="${theme.muted}"/></marker></defs>`);
+  geo.boxes.forEach((box, i) => {
+    const fill = i === 0 ? theme.accent : theme.surface;
+    const textFill = i === 0 ? theme.accentText : theme.text;
+    const fontSize = Math.max(9, Math.min(13, Math.min(box.w / 12, box.h / 3.2)));
+    parts.push(`${shapePath(box)} fill="${fill}" stroke="${i === 0 ? theme.accent : theme.border}" stroke-width="1.2"/>`);
+    const lines = wrapLabel(box.label, Math.max(30, box.w - 12), fontSize);
+    const totalH = lines.length * fontSize * 1.2;
+    const startY = box.y + (box.h - totalH) / 2 + fontSize;
+    lines.forEach((line, li) => {
+      parts.push(`<text x="${(box.x + box.w / 2).toFixed(1)}" y="${(startY + li * fontSize * 1.2).toFixed(1)}" text-anchor="middle" font-size="${fontSize.toFixed(1)}" fill="${textFill}">${escapeHtml(line)}</text>`);
+    });
+  });
+  if (spec.title) parts.push(`<text x="${geo.width / 2}" y="12" text-anchor="middle" font-size="11" font-weight="700" fill="${theme.text}">${escapeHtml(spec.title)}</text>`);
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+// harness/src/docgen/visuals/media.ts
+function fitMediaBox(container, aspectRatio, fit) {
+  const ratio = Math.max(0.05, aspectRatio || 1);
+  const cw = Math.max(1, container.width);
+  const ch = Math.max(1, container.height);
+  if (fit === "cover") {
+    return { x: 0, y: 0, width: cw, height: ch };
+  }
+  const targetRatio = cw / ch;
+  if (ratio > targetRatio) {
+    const w2 = cw;
+    const h2 = w2 / ratio;
+    return { x: 0, y: (ch - h2) / 2, width: w2, height: h2 };
+  }
+  const h = ch;
+  const w = h * ratio;
+  return { x: (cw - w) / 2, y: 0, width: w, height: h };
+}
+function coverCrop(imageAspect, boxAspect) {
+  const ia = Math.max(0.05, imageAspect || 1);
+  const ba = Math.max(0.05, boxAspect || 1);
+  if (Math.abs(ia - ba) < 1e-6) return { x: 0, y: 0, w: 1, h: 1 };
+  if (ia > ba) {
+    const w = ba / ia;
+    return { x: (1 - w) / 2, y: 0, w, h: 1 };
+  }
+  const h = ia / ba;
+  return { x: 0, y: (1 - h) / 2, w: 1, h };
+}
+function createMediaSlot(input2 = {}) {
+  const aspect = input2.aspectRatio && input2.aspectRatio > 0 ? input2.aspectRatio : 16 / 9;
+  return {
+    aspectRatio: aspect,
+    fit: input2.fit || "cover",
+    ...input2.assetId ? { assetId: input2.assetId } : {},
+    ...input2.query ? { query: input2.query } : {},
+    ...input2.caption ? { caption: input2.caption } : {},
+    loading: input2.loading ?? !input2.assetId
+  };
+}
+function slotHeightForWidth(slot, width) {
+  return Math.max(1, width) / Math.max(0.05, slot.aspectRatio || 1);
+}
+function scrimTextColor(backgroundHex, dark = "#111111", light = "#ffffff") {
+  const bg = parseHexColor(backgroundHex) ? backgroundHex : "#7a7a7a";
+  const cDark = contrastRatio(bg, dark);
+  const cLight = contrastRatio(bg, light);
+  const color = cDark >= cLight ? dark : light;
+  return { color, ratio: Math.max(cDark, cLight) };
+}
+function mixHex(a, b, t) {
+  const ca = parseHexColor(a) || [0, 0, 0];
+  const cb = parseHexColor(b) || [255, 255, 255];
+  const k = Math.max(0, Math.min(1, t));
+  const mix = (i) => Math.round(ca[i] + (cb[i] - ca[i]) * k);
+  return `#${[0, 1, 2].map((i) => mix(i).toString(16).padStart(2, "0")).join("")}`;
+}
+function renderMediaSlotHtml(slot, opts = {}) {
+  const aspect = Math.max(0.05, slot.aspectRatio || 16 / 9);
+  const asset = opts.asset || null;
+  const caption = slot.caption ? `<figcaption>${escapeHtml(slot.caption)}</figcaption>` : "";
+  if (asset && asset.dataUrl) {
+    const objectFit = slot.fit === "contain" ? "contain" : "cover";
+    return `<figure class="dg-media" style="aspect-ratio:${aspect.toFixed(4)};margin:0"><img src="${escapeHtml(asset.dataUrl)}" alt="${escapeHtml(opts.alt || asset.alt || slot.query || "")}" style="width:100%;height:100%;object-fit:${objectFit};display:block" loading="lazy" />${caption}</figure>`;
+  }
+  const label = slot.query ? `Image: ${slot.query}` : "Image placeholder";
+  const state = slot.loading ? "Loading image\u2026" : "Image not available";
+  return `<figure class="dg-media dg-media-empty" style="aspect-ratio:${aspect.toFixed(4)};margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f4f4f0;border:1px dashed #c9c5b9;border-radius:6px;color:#6b665b;font:12px/1.4 Arial,sans-serif;text-align:center;padding:8px" data-media-placeholder="true" aria-label="${escapeHtml(label)}"><span>${escapeHtml(label)}</span><small>${escapeHtml(state)}</small>${caption}</figure>`;
+}
+function overlayScrim(bgHex, scrimStrength = 0.55) {
+  const scrim = mixHex(bgHex || "#333333", "#000000", scrimStrength);
+  const picked = scrimTextColor(scrim);
+  return { scrim, color: picked.color, ratio: picked.ratio };
+}
+
+// harness/src/docgen/engines/document/render.ts
+function fontFamilyFor(ir) {
+  return {
+    body: pickFontFamily(detectScript(JSON.stringify(ir.blocksById).slice(0, 2e3) + ir.metadata.title), "body", getDocumentTheme(ir.themeId)),
+    heading: pickFontFamily(detectScript(JSON.stringify(ir.blocksById).slice(0, 2e3) + ir.metadata.title), "heading", getDocumentTheme(ir.themeId))
+  };
+}
+function fragmentHtml(ir, frag, assets, fonts) {
+  const theme = getDocumentTheme(ir.themeId);
+  const block = ir.blocksById[frag.blockId];
+  const b = frag.bounds;
+  const meta3 = frag.meta || {};
+  const pos = `left:${b.x.toFixed(2)}pt;top:${b.y.toFixed(2)}pt;width:${b.width.toFixed(2)}pt;`;
+  const fontSize = Number(meta3.fontSize || 10.5);
+  const lineHeight = Number(meta3.lineHeight || 1.42);
+  const esc2 = escapeHtml;
+  if (frag.kind === "toc") {
+    if (meta3.heading) {
+      return `<div class="dg-frag dg-toc-heading" style="${pos}height:${b.height.toFixed(2)}pt;font-family:${esc2(fonts.heading)};font-size:${Number(meta3.fontSize || 16)}pt;font-weight:700;line-height:${lineHeight}">${(frag.lines || []).map(esc2).join("<br/>")}</div>`;
+    }
+    return `<div class="dg-frag dg-toc-lines" style="${pos}height:${b.height.toFixed(2)}pt;font-family:${esc2(fonts.body)};font-size:${fontSize}pt;line-height:${lineHeight};white-space:pre">${(frag.lines || []).map(esc2).join("<br/>")}</div>`;
+  }
+  if (frag.kind === "heading") {
+    const level = Number(meta3.level || 1);
+    const spaceBefore = Number(meta3.spaceBefore || 0);
+    return `<div class="dg-frag dg-h${level}" data-dg-block="${esc2(frag.blockId)}" style="${pos}padding-top:${spaceBefore.toFixed(2)}pt;font-family:${esc2(fonts.heading)};font-size:${fontSize}pt;font-weight:700;line-height:${lineHeight};color:${theme.text}">${(frag.lines || []).map(esc2).join("<br/>")}</div>`;
+  }
+  if (frag.kind === "paragraph" || frag.kind === "quote") {
+    const indent = Number(meta3.indent || 0);
+    const extra = frag.kind === "quote" ? "border-left:2.5pt solid " + theme.accent + ";padding-left:8pt;color:" + theme.muted + ";" : "";
+    return `<div class="dg-frag dg-${frag.kind}" data-dg-block="${esc2(frag.blockId)}" style="${pos}padding-left:${indent + (frag.kind === "quote" ? 8 : 0)}pt;font-family:${esc2(fonts.body)};font-size:${fontSize}pt;line-height:${lineHeight};${extra}">${(frag.lines || []).map(esc2).join("<br/>")}</div>`;
+  }
+  if (frag.kind === "bullets" || frag.kind === "numbers") {
+    const indent = Number(meta3.indent || 16);
+    const markers = meta3.markers || [];
+    const lines = frag.lines || [];
+    const html = lines.map((line, i) => {
+      const mk = markers[i] || "";
+      const marker = mk ? `<span class="dg-marker">${esc2(mk)}</span>` : '<span class="dg-marker"></span>';
+      return `<div class="dg-li">${marker}<span>${esc2(line)}</span></div>`;
+    }).join("");
+    return `<div class="dg-frag dg-list" data-dg-block="${esc2(frag.blockId)}" style="${pos}padding-left:4pt;font-family:${esc2(fonts.body)};font-size:${fontSize}pt;line-height:${lineHeight}">${html}</div>`;
+  }
+  if (frag.kind === "callout") {
+    const tone = meta3.tone === "warn" ? "#fef3c7" : meta3.tone === "success" ? "#e7f6ec" : theme.surface;
+    const border = meta3.tone === "warn" ? "#d97706" : meta3.tone === "success" ? "#1f6b3a" : theme.accent;
+    return `<div class="dg-frag dg-callout" data-dg-block="${esc2(frag.blockId)}" style="${pos}font-family:${esc2(fonts.body)};font-size:${fontSize}pt;line-height:${lineHeight};background:${tone};border-left:3pt solid ${border};padding:8pt 9pt;box-sizing:border-box">${(frag.lines || []).map(esc2).join("<br/>")}</div>`;
+  }
+  if (frag.kind === "divider") {
+    return `<div class="dg-frag dg-divider" data-dg-block="${esc2(frag.blockId)}" style="${pos}height:${b.height.toFixed(2)}pt"><hr style="border:0;border-top:1pt solid ${theme.border};margin:6pt 0" /></div>`;
+  }
+  if (frag.kind === "table" && block?.table) {
+    const t = block.table;
+    const colWidths = meta3.columnWidths || [];
+    const cellFont = Number(meta3.fontSize || 9.8);
+    const rowLines = meta3.rowLines || [];
+    const rowHeights = meta3.rowHeights || [];
+    const headerLines = meta3.headerLines || [];
+    const rowStart = frag.rowStart || 0;
+    const rowEnd = frag.rowEnd || 0;
+    const colgroup = `<colgroup>${colWidths.map((w) => `<col style="width:${w.toFixed(2)}pt" />`).join("")}</colgroup>`;
+    const th = t.headers.map((_, c) => `<th>${(headerLines[c] || [""]).map(esc2).join("<br/>")}</th>`).join("");
+    let rows = "";
+    for (let r = rowStart; r < rowEnd; r++) {
+      const h = rowHeights[r] || 16;
+      const cells = t.headers.map((_, c) => `<td style="height:${Math.max(10, h - 6).toFixed(2)}pt">${(rowLines[r] && rowLines[r][c] || [""]).map(esc2).join("<br/>")}</td>`).join("");
+      rows += `<tr>${cells}</tr>`;
+    }
+    return `<div class="dg-frag dg-table-wrap" data-dg-block="${esc2(frag.blockId)}" style="${pos}font-family:${esc2(fonts.body)};font-size:${cellFont}pt;line-height:${lineHeight}"><table class="dg-table">${colgroup}<thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  if (frag.kind === "image") {
+    const media = block?.media;
+    if (!media) return "";
+    const aspect = Number(meta3.aspectRatio || media.aspectRatio || 16 / 9);
+    const caption = media.caption || "";
+    const capH = caption ? 16 : 0;
+    const boxH = Math.max(10, b.height - Number(meta3.spaceAfter || 0) - capH);
+    const boxW = Math.min(b.width, boxH * aspect);
+    const left = b.x + Math.max(0, (b.width - boxW) / 2);
+    const asset = media.assetId ? assets[media.assetId] : void 0;
+    const slotHtml = renderMediaSlotHtml(media, { asset: asset || null });
+    return `<div class="dg-frag dg-image" data-dg-block="${esc2(frag.blockId)}" style="left:${left.toFixed(2)}pt;top:${b.y.toFixed(2)}pt;width:${boxW.toFixed(2)}pt;height:${boxH.toFixed(2)}pt">${slotHtml}${caption ? `<div class="dg-caption" style="font-size:${Number(ir.density === "compact" ? 8 : 8.5)}pt;color:${theme.muted};font-family:${esc2(fonts.body)}">${esc2(caption)}</div>` : ""}</div>`;
+  }
+  if (frag.kind === "chart" || frag.kind === "diagram") {
+    const caption = String(meta3.caption || "");
+    const spaceAfter = Number(meta3.spaceAfter || 0);
+    const capH = caption ? 15 : 0;
+    const boxH = Math.max(20, b.height - spaceAfter - capH);
+    const content = frag.kind === "chart" && block?.chart ? renderChartSvg(block.chart, { width: Math.round(b.width), height: Math.round(boxH), theme }) : frag.kind === "diagram" && block?.diagram ? renderDiagramSvg(block.diagram, { width: Math.round(b.width), height: Math.round(boxH), theme }) : "";
+    const svg = content.replace(/width="\d+" height="\d+"/, 'width="100%" height="100%" style="display:block"');
+    return `<div class="dg-frag dg-visual" data-dg-block="${esc2(frag.blockId)}" style="${pos}height:${boxH.toFixed(2)}pt">${svg}${caption ? `<div class="dg-caption" style="font-size:8.5pt;color:${theme.muted};font-family:${esc2(fonts.body)}">${esc2(caption)}</div>` : ""}</div>`;
+  }
+  return "";
+}
+function renderPageHtml(ir, page, layout, opts = {}, fonts) {
+  const assets = opts.assets || ir.assetsById || {};
+  const f = fonts || fontFamilyFor(ir);
+  const theme = getDocumentTheme(ir.themeId);
+  const W = layout.pageSize.width;
+  const H = layout.pageSize.height;
+  const pages = layout.pages.length;
+  const header = ir.headerText ? `<div class="dg-running dg-running-head" style="left:${ir.pageSetup.margins.left}pt;top:${Math.max(14, ir.pageSetup.margins.top / 2)}pt;width:${layout.contentSize.width}pt;font-family:${escapeHtml(f.body)}">${escapeHtml(ir.headerText.replace(/\{page\}/g, String(page.pageIndex + 1)).replace(/\{pages\}/g, String(pages)).replace(/\{title\}/g, ir.metadata.title))}</div>` : "";
+  const footer = ir.footerText ? `<div class="dg-running dg-running-foot" style="left:${ir.pageSetup.margins.left}pt;bottom:${Math.max(14, ir.pageSetup.margins.bottom / 2)}pt;width:${layout.contentSize.width}pt;font-family:${escapeHtml(f.body)}">${escapeHtml(ir.footerText.replace(/\{page\}/g, String(page.pageIndex + 1)).replace(/\{pages\}/g, String(pages)).replace(/\{title\}/g, ir.metadata.title))}</div>` : "";
+  const frags = page.fragments.map((fr) => fragmentHtml(ir, fr, assets, f)).join("");
+  const warn = opts.showDiagnostics && page.warnings.length ? `<div class="dg-page-warn">${page.warnings.map((w) => `<span>${escapeHtml(w)}</span>`).join("")}</div>` : "";
+  return `<section class="dg-page" data-dg-page="${page.pageIndex + 1}" style="width:${W.toFixed(2)}pt;height:${H.toFixed(2)}pt;background:${theme.background};color:${theme.text}">${header}${frags}${footer}${warn}</section>`;
+}
+function renderDocumentHtml(ir, layout, opts = {}) {
+  const theme = getDocumentTheme(ir.themeId);
+  const f = fontFamilyFor(ir);
+  const pages = layout.pages.map((p) => renderPageHtml(ir, p, layout, opts, f)).join("");
+  const diag = opts.showDiagnostics && layout.warnings.length ? `<div class="dg-doc-diag" data-dg-warning-count="${layout.warnings.length}">${layout.warnings.map((w) => `<div class="dg-diag-chip is-${w.severity}">${escapeHtml(w.code)}: ${escapeHtml(w.message)}</div>`).join("")}</div>` : "";
+  return `<div class="dg-doc" data-dg-doc="${escapeHtml(ir.documentId)}" data-dg-theme="${escapeHtml(ir.themeId)}" data-dg-density="${escapeHtml(ir.density)}" style="font-family:${escapeHtml(f.body)};--dg-accent:${theme.accent};--dg-muted:${theme.muted}">${diag}<div class="dg-pages">${pages}</div></div>`;
+}
+function documentPrintCss(layout) {
+  return `@page{size:${layout.pageSize.width.toFixed(2)}pt ${layout.pageSize.height.toFixed(2)}pt;margin:0}html,body{margin:0;padding:0;background:#fff}.dg-pages{display:block}.dg-page{position:relative;overflow:hidden;page-break-after:always;break-after:page;box-sizing:border-box}.dg-page:last-child{page-break-after:auto;break-after:auto}.dg-frag{position:absolute;box-sizing:border-box;overflow:visible;white-space:normal;word-break:break-word}.dg-li{display:flex;gap:4pt;align-items:flex-start}.dg-marker{display:inline-block;min-width:12pt;font-weight:700}.dg-table{width:100%;border-collapse:collapse;table-layout:fixed}.dg-table th,.dg-table td{border:0.6pt solid #d4d4d4;padding:2.5pt 4pt;text-align:left;vertical-align:top;overflow-wrap:break-word}.dg-table th{background:#f4f4f0;font-weight:700}.dg-running{position:absolute;font-size:8pt;color:#6b665b}.dg-running-foot{text-align:center}.dg-media img{max-width:100%}`;
+}
+function renderDocumentPrintDocument(ir, layout, opts = {}) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(ir.metadata.title)}</title><style>${documentPrintCss(layout)}.dg-doc-preview{padding:18px;background:#e8ecf2}.dg-pages{display:flex;flex-direction:column;gap:16px;align-items:center}.dg-page{box-shadow:0 2px 12px rgba(0,0,0,.14)}@media print{.dg-doc-preview{padding:0;background:#fff}.dg-pages{display:block}.dg-page{box-shadow:none}}</style></head><body><div class="dg-doc-preview">${renderDocumentHtml(ir, layout, opts)}</div></body></html>`;
+}
+
+// harness/src/docgen/engines/slides/canvas.ts
+var PT_PER_INCH = 72;
+var CSS_PX_PER_INCH = 96;
+var VIRTUAL_PER_INCH = 96;
+var EMU_PER_INCH = 914400;
+var PT_TO_VIRTUAL = CSS_PX_PER_INCH / PT_PER_INCH;
+var EMU_PER_VIRTUAL = EMU_PER_INCH / VIRTUAL_PER_INCH;
+function canvasFor(size = "16:9") {
+  if (size === "4:3") {
+    return { size, width: 1024, height: 768, inchesWidth: 10, inchesHeight: 7.5, aspect: 4 / 3 };
+  }
+  return { size: "16:9", width: 1280, height: 720, inchesWidth: 13.333333, inchesHeight: 7.5, aspect: 16 / 9 };
+}
+function virtualToEmu(v) {
+  return Math.round(v * EMU_PER_VIRTUAL);
+}
+function inchesToEmu(inches) {
+  return Math.round(inches * EMU_PER_INCH);
+}
+function ptToEmu(pt) {
+  return Math.round(pt / PT_PER_INCH * EMU_PER_INCH);
+}
+function ptToVirtual(pt) {
+  return pt * PT_TO_VIRTUAL;
+}
+function clampGeometry(geom, canvas) {
+  const x = Math.max(0, Math.min(canvas.width - 1, geom.x));
+  const y = Math.max(0, Math.min(canvas.height - 1, geom.y));
+  const w = Math.max(1, Math.min(canvas.width - x, geom.w));
+  const h = Math.max(1, Math.min(canvas.height - y, geom.h));
+  return { x, y, w, h };
+}
+
+// harness/src/docgen/engines/slides/archetypes.ts
+init_zod();
+var zone = (id, label, acceptedTypes, opts) => ({
+  id,
+  label,
+  acceptedTypes,
+  maxWords: opts.maxWords ?? 120,
+  targetFontSize: opts.targetFontSize ?? 22,
+  minimumFontSize: opts.minimumFontSize ?? 18,
+  alignment: opts.alignment ?? "left",
+  required: opts.required ?? false,
+  padding: opts.padding ?? (["caption", "footer", "eyebrow", "number", "source"].includes(id) ? 2 : 8),
+  expectsCaption: opts.expectsCaption,
+  geometry: opts.geometry
+});
+var g = (x, y, w, h) => ({ x, y, w, h });
+var SLIDE_ARCHETYPES = [
+  {
+    id: "title_hero",
+    label: "Title hero",
+    description: "Cover slide with a large title and optional subtitle.",
+    cover: true,
+    zones: [
+      zone("eyebrow", "Eyebrow", ["text"], { geometry: g(120, 150, 640, 42), targetFontSize: 15, minimumFontSize: 12, maxWords: 12 }),
+      zone("title", "Title", ["title", "text"], { geometry: g(120, 214, 1040, 176), targetFontSize: 40, minimumFontSize: 28, maxWords: 24, required: true }),
+      zone("subtitle", "Subtitle", ["text"], { geometry: g(120, 410, 900, 96), targetFontSize: 22, minimumFontSize: 18, maxWords: 40 }),
+      zone("footer", "Footer", ["text"], { geometry: g(120, 628, 900, 36), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  },
+  {
+    id: "section_divider",
+    label: "Section divider",
+    description: "Section break with a short heading.",
+    zones: [
+      zone("number", "Section number", ["text"], { geometry: g(120, 200, 220, 56), targetFontSize: 20, minimumFontSize: 14, maxWords: 4 }),
+      zone("title", "Title", ["title", "text"], { geometry: g(120, 272, 1040, 180), targetFontSize: 38, minimumFontSize: 26, maxWords: 24, required: true }),
+      zone("subtitle", "Subtitle", ["text"], { geometry: g(120, 470, 900, 80), targetFontSize: 20, minimumFontSize: 18, maxWords: 30 })
+    ],
+    variations: []
+  },
+  {
+    id: "bullet_spotlight",
+    label: "Bullet spotlight",
+    description: "Key messages as bullets with room to breathe.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 48, 1152, 100), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("bullets", "Key points", ["bullets"], { geometry: g(64, 180, 1152, 430), targetFontSize: 22, minimumFontSize: 18, maxWords: 110, required: true }),
+      zone("caption", "Caption", ["text"], { geometry: g(64, 642, 1152, 34), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: [
+      { id: "roomy", label: "More vertical room", zoneGeometry: { title: { y: 40, h: 88 }, bullets: { y: 160, h: 460 }, caption: { y: 648 } } },
+      { id: "dense", label: "Compact heading", zoneGeometry: { title: { y: 36, h: 80 }, bullets: { y: 136, h: 486 }, caption: { y: 650 } } }
+    ]
+  },
+  {
+    id: "two_column_compare",
+    label: "Two-column compare",
+    description: "Side-by-side comparison of two points of view.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 48, 1152, 100), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("left", "Left column", ["bullets", "text"], { geometry: g(64, 190, 552, 420), targetFontSize: 21, minimumFontSize: 18, maxWords: 70, padding: 14 }),
+      zone("right", "Right column", ["bullets", "text"], { geometry: g(664, 190, 552, 420), targetFontSize: 21, minimumFontSize: 18, maxWords: 70, padding: 14 }),
+      zone("caption", "Caption", ["text"], { geometry: g(64, 642, 1152, 34), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: [
+      { id: "wide", label: "Wider columns", zoneGeometry: { left: { y: 176, h: 448 }, right: { y: 176, h: 448 }, caption: { y: 648 } } }
+    ]
+  },
+  {
+    id: "kpi_row_with_narrative",
+    label: "KPI row with narrative",
+    description: "Up to four key metrics above a short narrative.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 44, 1152, 92), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("kpis", "Key metrics", ["kpis"], { geometry: g(64, 156, 1152, 150), targetFontSize: 26, minimumFontSize: 18, maxWords: 36, required: true }),
+      zone("narrative", "Narrative", ["bullets", "text"], { geometry: g(64, 338, 1152, 292), targetFontSize: 21, minimumFontSize: 18, maxWords: 90 }),
+      zone("caption", "Caption", ["text"], { geometry: g(64, 648, 1152, 34), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  },
+  {
+    id: "chart_left_insight_right",
+    label: "Chart left, insights right",
+    description: "A chart with supporting insights beside it.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 44, 1152, 92), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("chart", "Chart", ["chart"], { geometry: g(64, 166, 720, 452), targetFontSize: 13, minimumFontSize: 12, maxWords: 40, required: true, expectsCaption: true }),
+      zone("insights", "Insights", ["bullets", "text"], { geometry: g(816, 176, 400, 430), targetFontSize: 20, minimumFontSize: 18, maxWords: 70 }),
+      zone("caption", "Source / caption", ["text"], { geometry: g(64, 652, 1152, 32), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  },
+  {
+    id: "full_chart_focus",
+    label: "Full chart focus",
+    description: "One large chart with a source line.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 40, 1152, 88), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("chart", "Chart", ["chart"], { geometry: g(140, 144, 1e3, 480), targetFontSize: 13, minimumFontSize: 12, maxWords: 40, required: true, expectsCaption: true }),
+      zone("caption", "Source / caption", ["text"], { geometry: g(64, 652, 1152, 32), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  },
+  {
+    id: "process_steps_h",
+    label: "Horizontal process",
+    description: "A process flow of three to five steps.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 44, 1152, 92), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("steps", "Steps", ["diagram", "bullets"], { geometry: g(64, 180, 1152, 390), targetFontSize: 20, minimumFontSize: 18, maxWords: 70, required: true }),
+      zone("caption", "Caption", ["text"], { geometry: g(64, 648, 1152, 34), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  },
+  {
+    id: "timeline_vertical",
+    label: "Vertical timeline",
+    description: "A chronological sequence of milestones.",
+    zones: [
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 44, 1152, 92), targetFontSize: 32, minimumFontSize: 24, maxWords: 16, required: true }),
+      zone("timeline", "Timeline", ["diagram", "bullets"], { geometry: g(64, 164, 1152, 450), targetFontSize: 20, minimumFontSize: 18, maxWords: 80, required: true }),
+      zone("caption", "Caption", ["text"], { geometry: g(64, 648, 1152, 34), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  },
+  {
+    id: "split_image_full_bleed",
+    label: "Split image",
+    description: "An image on one half and text on the other.",
+    zones: [
+      zone("image", "Image", ["image"], { geometry: g(640, 0, 640, 720), targetFontSize: 13, minimumFontSize: 12, maxWords: 10, padding: 0 }),
+      zone("title", "Title", ["title", "text"], { geometry: g(64, 172, 520, 164), targetFontSize: 34, minimumFontSize: 24, maxWords: 18, required: true }),
+      zone("body", "Body", ["bullets", "text"], { geometry: g(64, 360, 520, 250), targetFontSize: 20, minimumFontSize: 18, maxWords: 70 }),
+      zone("caption", "Caption", ["text"], { geometry: g(64, 642, 520, 34), targetFontSize: 13, minimumFontSize: 12, maxWords: 24 })
+    ],
+    variations: []
+  }
+];
+var ARCHETYPE_IDS = SLIDE_ARCHETYPES.map((a) => a.id);
+function getArchetype(id) {
+  return SLIDE_ARCHETYPES.find((a) => a.id === id) || null;
+}
+var kpiSchema = external_exports.object({
+  label: external_exports.string().trim().min(1).max(80),
+  value: external_exports.string().trim().min(1).max(40),
+  note: external_exports.string().max(120).optional()
+}).strict();
+var zoneContentSchemas = {
+  text: external_exports.string().trim().min(1).max(8e3),
+  title: external_exports.union([
+    external_exports.string().trim().min(1).max(240),
+    external_exports.object({ text: external_exports.string().trim().min(1).max(240), subtitle: external_exports.string().max(300).optional() }).strict()
+  ]),
+  bullets: external_exports.union([
+    external_exports.array(external_exports.string().trim().min(1).max(600)).min(1).max(12),
+    external_exports.object({ items: external_exports.array(external_exports.string().trim().min(1).max(600)).min(1).max(12), heading: external_exports.string().max(120).optional() }).strict()
+  ]),
+  kpis: external_exports.union([
+    external_exports.array(kpiSchema).min(1).max(4),
+    external_exports.object({ items: external_exports.array(kpiSchema).min(1).max(4) }).strict()
+  ]),
+  chart: chartSpecSchema,
+  diagram: diagramSpecSchema,
+  image: mediaSlotSchema
+};
+function validateZoneContent(acceptedTypes, content) {
+  const errors = [];
+  for (const type of acceptedTypes) {
+    const schema = zoneContentSchemas[type];
+    if (!schema) continue;
+    const parsed = schema.safeParse(content);
+    if (parsed.success) return { ok: true, contentType: type };
+    errors.push(`${type}: ${parsed.error.issues[0]?.message || "invalid"}`);
+  }
+  return { ok: false, error: errors[0] || `Expected one of: ${acceptedTypes.join(", ")}.` };
+}
+function archetypeSchemaForPrompt() {
+  return SLIDE_ARCHETYPES.map((a) => ({
+    id: a.id,
+    label: a.label,
+    description: a.description,
+    zones: a.zones.map((z2) => ({ id: z2.id, acceptedTypes: z2.acceptedTypes, required: z2.required, maxWords: z2.maxWords }))
+  }));
+}
+
+// harness/src/docgen/engines/slides/solver.ts
+function countWords(text) {
+  return String(text || "").trim().split(/\s+/).filter(Boolean).length;
+}
+function unwrapTitle(content) {
+  if (typeof content === "string") return { title: content };
+  if (content && typeof content === "object") {
+    const obj = content;
+    return { title: String(obj.text || ""), ...typeof obj.subtitle === "string" ? { subtitle: obj.subtitle } : {} };
+  }
+  return { title: "" };
+}
+function unwrapItems(content) {
+  if (Array.isArray(content)) return content.map((x) => String(x ?? ""));
+  if (content && typeof content === "object") {
+    const obj = content;
+    if (Array.isArray(obj.items)) return obj.items.map((x) => String(x ?? ""));
+  }
+  if (typeof content === "string") return content.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  return [];
+}
+function wrapLines(text, width, fontPt, measurer, weight, family) {
+  return wrapText(text, Math.max(8, width), ptToVirtual(fontPt), measurer, weight, family).map((l) => l.text);
+}
+function fitsText(blocks, availW, availH, fontPt, lineHeight) {
+  const lineH = ptToVirtual(fontPt) * lineHeight;
+  let totalLines = 0;
+  for (const lines of blocks) totalLines += Math.max(1, lines.length);
+  if (totalLines * lineH > availH + 1e-6) return false;
+  const linePx = ptToVirtual(fontPt);
+  for (const lines of blocks) {
+    for (const line of lines) {
+      if (line.length * linePx > availW * 2) return false;
+    }
+  }
+  return true;
+}
+function geometryForZone(def, slide, archetype, canvas, variationId) {
+  const zoneState = slide.zones[def.id];
+  if (zoneState?.manualOverride && zoneState.geometry) {
+    return { geometry: clampGeometry(zoneState.geometry, canvas), manualOverride: true };
+  }
+  let geom = { ...def.geometry };
+  let variation;
+  if (variationId) {
+    const v = archetype.variations.find((x) => x.id === variationId);
+    if (v?.zoneGeometry?.[def.id]) {
+      geom = { ...geom, ...v.zoneGeometry[def.id] };
+      variation = v.id;
+    }
+  }
+  const scaleX = canvas.width / 1280;
+  const scaleY = canvas.height / 720;
+  return { geometry: clampGeometry({ x: geom.x * scaleX, y: geom.y * scaleY, w: geom.w * scaleX, h: geom.h * scaleY }, canvas), manualOverride: false, variation };
+}
+function solveTextZone(def, contentType, content, geom, slide, index, typo, measurer, family, variation, manualOverride) {
+  const diagnostics = [];
+  const pad = def.padding;
+  const availW = Math.max(8, geom.w - pad * 2);
+  const availH = Math.max(8, geom.h - pad * 2);
+  const isTitle = contentType === "title";
+  const isCaption = def.id === "caption" || def.id === "footer" || def.id === "eyebrow" || def.id === "number" || def.id === "source";
+  const target = isTitle ? Math.max(typo.titleTarget, def.targetFontSize - 2) : def.targetFontSize;
+  let maxPt = Math.max(def.targetFontSize, target);
+  const minPt = def.minimumFontSize;
+  if (isCaption) {
+    maxPt = Math.max(def.targetFontSize, typo.captionTarget);
+  }
+  if (isTitle) maxPt = Math.min(Math.max(def.targetFontSize, target), 40);
+  let base;
+  let blocks = [];
+  let wordCount = 0;
+  let rawBlocks = [];
+  let isBullets = false;
+  if (contentType === "title") {
+    const t = unwrapTitle(content);
+    const main = wrapLines(t.title, availW, maxPt, measurer, 700, family);
+    rawBlocks = [main];
+    if (t.subtitle) rawBlocks.push(wrapLines(t.subtitle, availW, Math.max(minPt, maxPt * 0.58), measurer, 400, family));
+    wordCount = countWords(t.title) + countWords(t.subtitle || "");
+    blocks = rawBlocks.map((lines) => ({ lines, marker: "" }));
+  } else if (contentType === "bullets") {
+    isBullets = true;
+    const items = unwrapItems(content);
+    const markerW = 20;
+    items.forEach((item, i) => {
+      const lines = wrapLines(item, availW - markerW, maxPt, measurer, 400, family);
+      rawBlocks.push(lines);
+      wordCount += countWords(item);
+      lines.forEach((ln, li) => blocks.push({ lines: [ln], marker: li === 0 ? "\u2022" : "" }));
+    });
+  } else {
+    const text = typeof content === "string" ? content : String(content?.text || "");
+    const lines = wrapLines(text, availW, maxPt, measurer, 400, family);
+    rawBlocks = [lines];
+    blocks = [{ lines, marker: "" }];
+    wordCount = countWords(text);
+  }
+  const fitsAt = (fontPt) => {
+    let lines = [];
+    if (contentType === "title") {
+      const t = unwrapTitle(content);
+      lines.push(wrapLines(t.title, availW, fontPt, measurer, 700, family));
+      if (t.subtitle) lines.push(wrapLines(t.subtitle, availW, Math.max(minPt, fontPt * 0.58), measurer, 400, family));
+    } else if (contentType === "bullets") {
+      lines = unwrapItems(content).map((item) => wrapLines(item, availW - 20, fontPt, measurer, 400, family));
+    } else {
+      const text = typeof content === "string" ? content : String(content?.text || "");
+      const scale = fontPt / maxPt;
+      const sub = rawBlocks.slice(1);
+      const main = wrapLines(text, availW, fontPt, measurer, 400, family);
+      lines = [main, ...sub.map((b) => b)];
+      void scale;
+    }
+    const lineH = ptToVirtual(fontPt) * typo.lineHeight;
+    const actualLines = lines.reduce((a, b) => a + Math.max(1, b.length), 0);
+    const maxLines = Math.max(0, Math.floor(availH / lineH + 1e-6));
+    return { ok: actualLines <= maxLines, lines, actualLines, maxLines };
+  };
+  let chosenPt = maxPt;
+  let chosen = fitsAt(maxPt);
+  let chosenVariation = variation;
+  let chosenGeometry = geom;
+  if (!chosen.ok) {
+    if (!manualOverride) {
+      for (const v of slideVariationsFor(slide.layoutId)) {
+        const zoneState = slide.zones[def.id];
+        if (zoneState?.manualOverride) break;
+        const archetype = getArchetype(slide.layoutId);
+        if (!archetype) break;
+        void archetype;
+        const vGeomRaw = v.zoneGeometry?.[def.id];
+        if (!vGeomRaw) continue;
+        const merged = {
+          x: vGeomRaw.x ?? def.geometry.x,
+          y: vGeomRaw.y ?? def.geometry.y,
+          w: vGeomRaw.w ?? def.geometry.w,
+          h: vGeomRaw.h ?? def.geometry.h
+        };
+        const canvas = canvasFor("16:9");
+        const vGeom = clampGeometry({ x: merged.x * (canvas.width / 1280), y: merged.y * (canvas.height / 720), w: merged.w * (canvas.width / 1280), h: merged.h * (canvas.height / 720) }, canvas);
+        const oldW = availW;
+        const oldH = availH;
+        const vAvailW = Math.max(8, vGeom.w - pad * 2);
+        const vAvailH = Math.max(8, vGeom.h - pad * 2);
+        const lineH = ptToVirtual(chosenPt) * typo.lineHeight;
+        const candidateLines = contentType === "title" ? [wrapLines(unwrapTitle(content).title, vAvailW, chosenPt, measurer, 700, family)] : contentType === "bullets" ? unwrapItems(content).map((item) => wrapLines(item, vAvailW - 20, chosenPt, measurer, 400, family)) : [wrapLines(String(content || ""), vAvailW, chosenPt, measurer, 400, family)];
+        const total = candidateLines.reduce((a, b) => a + Math.max(1, b.length), 0);
+        if (total * lineH <= vAvailH + 1e-6) {
+          chosen = fitsAt(chosenPt);
+          chosenGeometry = vGeom;
+          chosenVariation = v.id;
+          void oldW;
+          void oldH;
+          break;
+        }
+      }
+    }
+  }
+  if (!chosen.ok) {
+    let pt = maxPt;
+    while (pt > minPt + 1e-6) {
+      pt = Math.max(minPt, Math.round((pt - 0.5) * 2) / 2);
+      const attempt = fitsAt(pt);
+      if (attempt.ok) {
+        chosen = attempt;
+        chosenPt = pt;
+        break;
+      }
+      if (pt <= minPt) break;
+    }
+  }
+  const final = fitsAt(chosenPt);
+  let fitStatus = "ok";
+  if (!final.ok) {
+    fitStatus = "error";
+    const lineH = ptToVirtual(minPt) * typo.lineHeight;
+    const maxLines = Math.max(0, Math.floor(availH / lineH + 1e-6));
+    diagnostics.push({
+      code: "OVERFLOW_CRITICAL",
+      slideId: slide.id,
+      slideIndex: index,
+      zone: def.id,
+      fitStatus: "warning",
+      // matches the diagnostic contract; severity marks it critical
+      severity: "error",
+      actualLines: final.actualLines,
+      maximumLines: maxLines,
+      estimatedExcessLines: Math.max(0, final.actualLines - maxLines),
+      message: `Zone "${def.id}" needs ${final.actualLines} lines but the layout allows ${maxLines} at the ${minPt} pt minimum.`,
+      suggestion: "Shorten the content or split this slide."
+    });
+  } else if (chosenPt < maxPt - 0.25) {
+    fitStatus = "warning";
+    diagnostics.push({
+      code: "FONT_REDUCED",
+      slideId: slide.id,
+      slideIndex: index,
+      zone: def.id,
+      fitStatus: "warning",
+      severity: "info",
+      message: `Zone "${def.id}" was reduced from ${maxPt} pt to ${chosenPt} pt to fit.`,
+      suggestion: "Shorten this zone if you want the original text size."
+    });
+  }
+  if (wordCount > def.maxWords) {
+    if (fitStatus === "ok") fitStatus = "warning";
+    diagnostics.push({
+      code: "ZONE_WORD_LIMIT",
+      slideId: slide.id,
+      slideIndex: index,
+      zone: def.id,
+      fitStatus: "warning",
+      severity: "warning",
+      message: `Zone "${def.id}" has ${wordCount} words; the budget is ${def.maxWords}.`,
+      suggestion: `Cut about ${wordCount - def.maxWords} words from "${def.id}".`
+    });
+  }
+  let finalBlocks = [];
+  if (contentType === "title") {
+    const t = unwrapTitle(content);
+    const main = wrapLines(t.title, availW, chosenPt, measurer, 700, family);
+    finalBlocks = main.map((l) => ({ lines: [l], marker: "" }));
+    if (t.subtitle) {
+      wrapLines(t.subtitle, availW, Math.max(minPt, chosenPt * 0.58), measurer, 400, family).forEach((l) => finalBlocks.push({ lines: [l], marker: "" }));
+    }
+  } else if (contentType === "bullets") {
+    unwrapItems(content).forEach((item) => {
+      wrapLines(item, availW - 20, chosenPt, measurer, 400, family).forEach((ln, li) => finalBlocks.push({ lines: [ln], marker: li === 0 ? "\u2022" : "" }));
+    });
+  } else {
+    const text = typeof content === "string" ? content : String(content?.text || "");
+    wrapLines(text, availW, chosenPt, measurer, 400, family).forEach((l) => finalBlocks.push({ lines: [l], marker: "" }));
+  }
+  const layout = {
+    zoneId: def.id,
+    label: def.label,
+    contentType,
+    geometry: chosenGeometry,
+    padding: pad,
+    alignment: def.alignment,
+    targetFontSize: maxPt,
+    minimumFontSize: minPt,
+    fontSize: chosenPt,
+    lineHeight: typo.lineHeight,
+    lines: finalBlocks.map((b) => `${b.marker ? `${b.marker} ` : ""}${b.lines[0] || ""}`),
+    ...isBullets ? { items: finalBlocks } : {},
+    wordCount,
+    fitStatus,
+    ...chosenVariation ? { variation: chosenVariation } : {},
+    ...manualOverride ? { manualOverride: true } : {}
+  };
+  void blocks;
+  void fitsText;
+  return { layout, diagnostics };
+}
+function slideVariationsFor(layoutId) {
+  return getArchetype(layoutId)?.variations || [];
+}
+function solveKpiZone(def, content, geom, slide, index, measurer, family) {
+  const diagnostics = [];
+  const itemsRaw = Array.isArray(content) ? content : content && typeof content === "object" ? content.items || [] : [];
+  const items = (Array.isArray(itemsRaw) ? itemsRaw : []).map((k) => ({
+    label: String(k?.label || ""),
+    value: String(k?.value ?? ""),
+    ...k?.note ? { note: String(k.note) } : {}
+  }));
+  const count = Math.max(1, items.length);
+  const gap = 14;
+  const cardW = (geom.w - gap * Math.max(0, count - 1)) / count;
+  const pad = 12;
+  let fontSize = Math.max(def.targetFontSize, 26);
+  const minPt = def.minimumFontSize;
+  let fits = true;
+  const valueVirtualAt = (pt) => ptToVirtual(pt);
+  const measureKpi = (pt) => {
+    for (const k of items) {
+      if (measurer.width(k.value, valueVirtualAt(pt), 700, family) > cardW - pad * 2) return false;
+      if (measurer.width(k.label, ptToVirtual(12), 600, family) > cardW - pad * 2) return false;
+    }
+    return true;
+  };
+  while (!measureKpi(fontSize) && fontSize > minPt + 0.5) fontSize -= 1;
+  if (!measureKpi(fontSize)) {
+    fits = false;
+    diagnostics.push({
+      code: "KPI_OVERFLOW",
+      slideId: slide.id,
+      slideIndex: index,
+      zone: def.id,
+      fitStatus: "warning",
+      severity: "error",
+      message: `KPI values do not fit in ${count} card${count === 1 ? "" : "s"} at ${minPt} pt.`,
+      suggestion: "Shorten the KPI values or use fewer metrics."
+    });
+  }
+  const wordCount = items.reduce((a, k) => a + countWords(k.label) + countWords(k.value) + countWords(k.note || ""), 0);
+  if (wordCount > def.maxWords) {
+    diagnostics.push({
+      code: "ZONE_WORD_LIMIT",
+      slideId: slide.id,
+      slideIndex: index,
+      zone: def.id,
+      fitStatus: "warning",
+      severity: "warning",
+      message: `Zone "${def.id}" has ${wordCount} words; the budget is ${def.maxWords}.`,
+      suggestion: "Shorten the KPI labels or notes."
+    });
+  }
+  const layout = {
+    zoneId: def.id,
+    label: def.label,
+    contentType: "kpis",
+    geometry: geom,
+    padding: pad,
+    alignment: def.alignment,
+    targetFontSize: def.targetFontSize,
+    minimumFontSize: minPt,
+    fontSize,
+    lineHeight: 1.2,
+    lines: items.map((k) => `${k.value} ${k.label}`),
+    kpis: items,
+    wordCount,
+    fitStatus: fits ? wordCount > def.maxWords ? "warning" : "ok" : "error"
+  };
+  return { layout, diagnostics };
+}
+function solveVisualZone(def, contentType, content, geom, slide, index, variation, manualOverride) {
+  const diagnostics = [];
+  const layout = {
+    zoneId: def.id,
+    label: def.label,
+    contentType,
+    geometry: geom,
+    padding: def.padding,
+    alignment: def.alignment,
+    targetFontSize: def.targetFontSize,
+    minimumFontSize: def.minimumFontSize,
+    fontSize: def.targetFontSize,
+    lineHeight: 1.2,
+    lines: [],
+    wordCount: 0,
+    fitStatus: "ok",
+    ...variation ? { variation } : {},
+    ...manualOverride ? { manualOverride: true } : {}
+  };
+  if (contentType === "chart") {
+    const v = validateChartSpec(content);
+    if (!v.ok || !v.normalized) {
+      layout.fitStatus = "error";
+      diagnostics.push({ code: "INVALID_CHART", slideId: slide.id, slideIndex: index, zone: def.id, fitStatus: "error", severity: "error", message: v.issues[0]?.message || "Chart data is invalid.", suggestion: "Fix the chart labels/series so every series matches the labels." });
+    } else {
+      layout.chart = v.normalized;
+      layout.lines = [v.normalized.type];
+      layout.wordCount = countWords(v.normalized.labels.join(" ")) + countWords(v.normalized.series.map((s) => s.name).join(" "));
+    }
+  } else if (contentType === "diagram") {
+    const d = content;
+    const v = validateDiagramSpec(d);
+    if (!v.ok) {
+      layout.fitStatus = "error";
+      diagnostics.push({ code: "INVALID_DIAGRAM", slideId: slide.id, slideIndex: index, zone: def.id, fitStatus: "error", severity: "error", message: v.issues[0] || "Diagram data is invalid.", suggestion: "Provide nodes with labels for a supported diagram type." });
+    } else {
+      layout.diagram = d;
+      const geo = layoutDiagram(d, Math.max(80, geom.w - def.padding * 2), Math.max(60, geom.h - def.padding * 2));
+      layout.wordCount = d.nodes.reduce((a, n) => a + countWords(n.label) + countWords(n.detail || ""), 0);
+      if (geo.overlaps.length) {
+        layout.fitStatus = "warning";
+        diagnostics.push({ code: "DIAGRAM_OVERLAP", slideId: slide.id, slideIndex: index, zone: def.id, fitStatus: "warning", severity: "warning", message: `${geo.overlaps.length} diagram node pair(s) overlap in zone "${def.id}".`, suggestion: "Use fewer nodes or shorten node labels." });
+      }
+    }
+  } else if (contentType === "image") {
+    layout.image = content;
+    layout.wordCount = countWords(content?.caption || "");
+  }
+  return { layout, diagnostics };
+}
+function solveSlide(slide, index, deck, opts = {}) {
+  const archetype = getArchetype(slide.layoutId);
+  const canvas = canvasFor(deck.slideSize);
+  const theme = getDocumentTheme(deck.themeId);
+  const typo = slideTypography(deck.density);
+  const measurer = opts.measurer || ESTIMATE_MEASURER;
+  const family = opts.fontFamily || theme.fontHeading;
+  const bodyFamily = opts.bodyFamily || theme.fontBody;
+  const diagnostics = [];
+  if (!archetype) {
+    return {
+      slideId: slide.id,
+      index,
+      layoutId: slide.layoutId,
+      cover: false,
+      canvas,
+      zones: {},
+      diagnostic: [{ code: "UNKNOWN_LAYOUT", slideId: slide.id, slideIndex: index, severity: "error", fitStatus: "error", message: `Unknown slide archetype "${slide.layoutId}". Allowed: ${ARCHETYPE_IDS.join(", ")}.`, suggestion: "Use one of the listed archetype ids." }],
+      overflow: true,
+      fitStatus: "error",
+      wordCount: 0,
+      speakerNotes: slide.speakerNotes
+    };
+  }
+  const zones = {};
+  const zoneIds = new Set(archetype.zones.map((z2) => z2.id));
+  for (const unknown2 of Object.keys(slide.zones)) {
+    if (!zoneIds.has(unknown2)) {
+      diagnostics.push({ code: "UNKNOWN_ZONE", slideId: slide.id, slideIndex: index, zone: unknown2, severity: "warning", fitStatus: "warning", message: `Zone "${unknown2}" is not part of archetype "${archetype.id}".`, suggestion: `Allowed zone ids: ${Array.from(zoneIds).join(", ")}.` });
+    }
+  }
+  let totalWords = 0;
+  let hasError = false;
+  let hasWarning = false;
+  for (const def of archetype.zones) {
+    const zState = slide.zones[def.id];
+    const g2 = geometryForZone(def, slide, archetype, canvas);
+    if (!zState || zState.content === void 0 || zState.content === null || typeof zState.content === "string" && !zState.content.trim() || Array.isArray(zState.content) && !zState.content.length) {
+      if (def.required) {
+        hasError = true;
+        diagnostics.push({ code: "MISSING_ZONE", slideId: slide.id, slideIndex: index, zone: def.id, severity: "error", fitStatus: "error", message: `Required zone "${def.id}" is missing on slide "${slide.id}".`, suggestion: `Fill "${def.id}" with ${def.acceptedTypes.join(" or ")}.` });
+      }
+      continue;
+    }
+    const valid = validateZoneContent(def.acceptedTypes, zState.content);
+    if (!valid.ok || !valid.contentType) {
+      hasError = true;
+      diagnostics.push({ code: "INVALID_ZONE_CONTENT", slideId: slide.id, slideIndex: index, zone: def.id, severity: "error", fitStatus: "error", message: `Zone "${def.id}" has invalid content (${valid.error || "bad type"}).`, suggestion: `Provide ${def.acceptedTypes.join(" or ")}.` });
+      continue;
+    }
+    const type = valid.contentType;
+    let res;
+    if (type === "kpis") {
+      res = solveKpiZone(def, zState.content, g2.geometry, slide, index, measurer, bodyFamily);
+    } else if (type === "chart" || type === "diagram" || type === "image") {
+      res = solveVisualZone(def, type, zState.content, g2.geometry, slide, index, g2.variation, g2.manualOverride);
+    } else {
+      res = solveTextZone(def, type, zState.content, g2.geometry, slide, index, typo, measurer, type === "title" ? family : bodyFamily, g2.variation, g2.manualOverride);
+    }
+    zones[def.id] = res.layout;
+    totalWords += res.layout.wordCount;
+    res.diagnostics.forEach((d) => diagnostics.push(d));
+    if (res.layout.fitStatus === "error") hasError = true;
+    if (res.layout.fitStatus === "warning") hasWarning = true;
+    if (def.expectsCaption && type === "chart") {
+      const cap = slide.zones["caption"];
+      const capText = cap && typeof cap.content === "string" ? cap.content.trim() : "";
+      const chartSource = res.layout.chart && res.layout.chart.source || "";
+      if (!capText && !chartSource) {
+        hasWarning = true;
+        diagnostics.push({ code: "MISSING_SOURCE", slideId: slide.id, slideIndex: index, zone: def.id, severity: "warning", fitStatus: "warning", message: `Chart slide "${slide.id}" has no source or caption.`, suggestion: "Add the data source to the chart or caption zone." });
+      }
+    }
+  }
+  return {
+    slideId: slide.id,
+    index,
+    layoutId: slide.layoutId,
+    cover: Boolean(archetype.cover),
+    canvas,
+    zones,
+    diagnostic: diagnostics,
+    overflow: hasError,
+    fitStatus: hasError ? "error" : hasWarning ? "warning" : "ok",
+    wordCount: totalWords,
+    speakerNotes: slide.speakerNotes
+  };
+}
+function solveDeck(deck, opts = {}) {
+  const theme = getDocumentTheme(deck.themeId);
+  const canvas = canvasFor(deck.slideSize);
+  const slides = [];
+  const diagnostics = [];
+  deck.slideOrder.forEach((sid, index) => {
+    const slide = deck.slidesById[sid];
+    if (!slide) return;
+    const solved = solveSlide(slide, index, deck, opts);
+    slides.push(solved);
+    solved.diagnostic.forEach((d) => diagnostics.push(d));
+  });
+  return {
+    deckId: deck.deckId,
+    title: deck.metadata.title,
+    themeId: deck.themeId,
+    density: deck.density,
+    canvas,
+    slides,
+    diagnostics,
+    overflow: slides.some((s) => s.overflow),
+    titleFont: opts.fontFamily || theme.fontHeading,
+    bodyFont: opts.bodyFamily || theme.fontBody
+  };
+}
+function inspectDeckLayout(layout) {
+  return {
+    ok: !layout.overflow,
+    slides: layout.slides.length,
+    overflowCount: layout.slides.filter((s) => s.overflow).length,
+    diagnostics: layout.diagnostics.slice(0, 40).map((d) => ({
+      code: d.code,
+      slide: d.slideIndex + 1,
+      ...d.zone ? { zone: d.zone } : {},
+      severity: d.severity,
+      message: d.message,
+      ...d.suggestion ? { suggestion: d.suggestion } : {},
+      ...d.actualLines !== void 0 ? { actualLines: d.actualLines } : {},
+      ...d.maximumLines !== void 0 ? { maximumLines: d.maximumLines } : {},
+      ...d.estimatedExcessLines !== void 0 ? { estimatedExcessLines: d.estimatedExcessLines } : {}
+    }))
+  };
+}
+
+// harness/src/docgen/engines/slides/linter.ts
+var TEXT_HEAVY_LAYOUTS = /* @__PURE__ */ new Set(["bullet_spotlight", "two_column_compare", "kpi_row_with_narrative"]);
+function isTextHeavy(slide) {
+  if (slide.wordCount > 90) return true;
+  return TEXT_HEAVY_LAYOUTS.has(slide.layoutId);
+}
+function lintDeck(layout) {
+  const out = [];
+  let sameLayoutRun = 1;
+  let textHeavyRun = 0;
+  layout.slides.forEach((slide, i) => {
+    if (i > 0 && layout.slides[i - 1].layoutId === slide.layoutId) sameLayoutRun += 1;
+    else sameLayoutRun = 1;
+    if (sameLayoutRun === 3) {
+      out.push({
+        code: "REPEATED_LAYOUT",
+        slideId: slide.slideId,
+        slideIndex: slide.index,
+        severity: "warning",
+        fitStatus: "warning",
+        message: `Three slides in a row use the same "${slide.layoutId}" layout.`,
+        suggestion: "Change one slide to a different archetype for better rhythm."
+      });
+    }
+    if (isTextHeavy(slide)) textHeavyRun += 1;
+    else textHeavyRun = 0;
+    if (textHeavyRun === 4) {
+      out.push({
+        code: "TEXT_HEAVY_STREAK",
+        slideId: slide.slideId,
+        slideIndex: slide.index,
+        severity: "warning",
+        fitStatus: "warning",
+        message: "Four text-heavy slides in a row may fatigue readers.",
+        suggestion: "Add a chart, image or section divider."
+      });
+    }
+    if (slide.wordCount > 220) {
+      out.push({
+        code: "EXCESSIVE_WORDS",
+        slideId: slide.slideId,
+        slideIndex: slide.index,
+        severity: "warning",
+        fitStatus: "warning",
+        message: `Slide ${slide.index + 1} has ${slide.wordCount} words.`,
+        suggestion: "Move detail into speaker notes or split the slide."
+      });
+    }
+    const hasTitle = Boolean(slide.zones.title && slide.zones.title.lines.join("").trim());
+    if (!slide.cover && slide.layoutId !== "section_divider" && !hasTitle) {
+      out.push({
+        code: "MISSING_TITLE",
+        slideId: slide.slideId,
+        slideIndex: slide.index,
+        severity: "warning",
+        fitStatus: "warning",
+        message: `Slide ${slide.index + 1} has no visible title.`,
+        suggestion: "Add a short title so the audience can orient themselves."
+      });
+    }
+    for (const zone2 of Object.values(slide.zones)) {
+      if (zone2.fitStatus === "warning" && zone2.fontSize < zone2.targetFontSize * 0.75) {
+        out.push({
+          code: "EXCESSIVE_FONT_REDUCTION",
+          slideId: slide.slideId,
+          slideIndex: slide.index,
+          zone: zone2.zoneId,
+          severity: "warning",
+          fitStatus: "warning",
+          message: `Zone "${zone2.zoneId}" on slide ${slide.index + 1} shrank from ${zone2.targetFontSize} pt to ${zone2.fontSize} pt.`,
+          suggestion: "Shorten the text instead of shrinking it further."
+        });
+      }
+    }
+    const canvasArea = slide.canvas.width * slide.canvas.height;
+    const usedArea = Object.values(slide.zones).reduce((sum, z2) => sum + z2.geometry.w * z2.geometry.h, 0);
+    if (usedArea / canvasArea > 0.86 && slide.zones.title && slide.zones.caption) {
+      out.push({
+        code: "POOR_WHITESPACE",
+        slideId: slide.slideId,
+        slideIndex: slide.index,
+        severity: "warning",
+        fitStatus: "warning",
+        message: `Slide ${slide.index + 1} is densely packed (${Math.round(usedArea / canvasArea * 100)}% of the canvas).`,
+        suggestion: "Remove one zone or shorten content to restore whitespace."
+      });
+    }
+  });
+  return out;
+}
+function auditDeckLayout(layout) {
+  return [...layout.diagnostics, ...lintDeck(layout)];
+}
+
+// harness/src/docgen/engines/slides/render.ts
+function nestSvg(svg, x, y, w, h) {
+  return svg.replace("<svg ", `<svg x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" preserveAspectRatio="xMidYMid meet" `);
+}
+function textAnchor(align) {
+  if (align === "center") return "middle";
+  if (align === "right") return "end";
+  return "start";
+}
+function renderTextZone(zone2, colors, options = {}) {
+  const geom = zone2.geometry;
+  const pad = zone2.padding;
+  const fontV = ptToVirtual(zone2.fontSize);
+  const lineH = fontV * zone2.lineHeight;
+  const availW = Math.max(8, geom.w - pad * 2);
+  const availH = Math.max(8, geom.h - pad * 2);
+  const lines = zone2.lines || [];
+  const totalH = lines.length * lineH;
+  const startY = options.centerVertical ? geom.y + pad + Math.max(0, (availH - totalH) / 2) : geom.y + pad;
+  const anchor2 = textAnchor(zone2.alignment);
+  const x = zone2.alignment === "center" ? geom.x + geom.w / 2 : zone2.alignment === "right" ? geom.x + geom.w - pad : geom.x + pad;
+  const isCaption = zone2.zoneId === "caption" || zone2.zoneId === "footer" || zone2.zoneId === "source";
+  const isAccent = zone2.zoneId === "eyebrow" || zone2.zoneId === "number";
+  const fill = isCaption ? colors.muted : isAccent ? colors.accent : colors.text;
+  const weight = zone2.contentType === "title" ? 700 : zone2.zoneId === "eyebrow" || zone2.zoneId === "number" ? 700 : 400;
+  const parts = [];
+  if (zone2.contentType === "bullets" && zone2.items) {
+    let y = startY;
+    for (const item of zone2.items) {
+      const text = item.lines[0] || "";
+      if (item.marker) {
+        parts.push(`<text x="${(geom.x + pad).toFixed(1)}" y="${(y + fontV * 0.82).toFixed(1)}" font-size="${fontV.toFixed(1)}" font-weight="700" fill="${colors.accent}">${escapeHtml(item.marker)}</text>`);
+        parts.push(`<text x="${(geom.x + pad + 20).toFixed(1)}" y="${(y + fontV * 0.82).toFixed(1)}" font-size="${fontV.toFixed(1)}" font-weight="400" fill="${fill}">${escapeHtml(text)}</text>`);
+      } else {
+        parts.push(`<text x="${(geom.x + pad + 20).toFixed(1)}" y="${(y + fontV * 0.82).toFixed(1)}" font-size="${fontV.toFixed(1)}" font-weight="400" fill="${fill}">${escapeHtml(text)}</text>`);
+      }
+      y += lineH;
+    }
+  } else {
+    lines.forEach((line, i) => {
+      parts.push(`<text x="${x.toFixed(1)}" y="${(startY + i * lineH + fontV * 0.82).toFixed(1)}" text-anchor="${anchor2}" font-size="${fontV.toFixed(1)}" font-weight="${weight}" fill="${fill}">${escapeHtml(line)}</text>`);
+    });
+  }
+  return parts.join("");
+}
+function renderKpiZone(zone2, colors) {
+  const items = zone2.kpis || [];
+  if (!items.length) return "";
+  const geom = zone2.geometry;
+  const gap = 14;
+  const count = items.length;
+  const cardW = (geom.w - gap * (count - 1)) / count;
+  const valueV = ptToVirtual(zone2.fontSize);
+  const labelV = ptToVirtual(12);
+  const parts = [];
+  items.forEach((k, i) => {
+    const x = geom.x + i * (cardW + gap);
+    parts.push(`<rect x="${x.toFixed(1)}" y="${geom.y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${geom.h.toFixed(1)}" rx="10" fill="${colors.surface}" stroke="${colors.border}" stroke-width="1"/>`);
+    parts.push(`<text x="${(x + 12).toFixed(1)}" y="${(geom.y + 12 + labelV).toFixed(1)}" font-size="${labelV.toFixed(1)}" font-weight="600" fill="${colors.muted}">${escapeHtml(k.label.slice(0, 34))}</text>`);
+    parts.push(`<text x="${(x + 12).toFixed(1)}" y="${(geom.y + 12 + labelV + 10 + valueV * 0.92).toFixed(1)}" font-size="${valueV.toFixed(1)}" font-weight="700" fill="${colors.accent}">${escapeHtml(k.value)}</text>`);
+    if (k.note) {
+      parts.push(`<text x="${(x + 12).toFixed(1)}" y="${(geom.y + geom.h - 12).toFixed(1)}" font-size="${ptToVirtual(11).toFixed(1)}" fill="${colors.muted}">${escapeHtml(k.note.slice(0, 40))}</text>`);
+    }
+  });
+  return parts.join("");
+}
+function renderVisualZone(zone2, theme, assets) {
+  const geom = zone2.geometry;
+  const pad = zone2.padding;
+  const x = geom.x + pad;
+  const y = geom.y + pad;
+  const w = Math.max(10, geom.w - pad * 2);
+  const h = Math.max(10, geom.h - pad * 2);
+  if (zone2.contentType === "chart" && zone2.chart) {
+    const svg = renderChartSvg(zone2.chart, { width: Math.round(w), height: Math.round(h), theme });
+    return nestSvg(svg, x, y, w, h);
+  }
+  if (zone2.contentType === "diagram" && zone2.diagram) {
+    const svg = renderDiagramSvg(zone2.diagram, { width: Math.round(w), height: Math.round(h), theme });
+    return nestSvg(svg, x, y, w, h);
+  }
+  if (zone2.contentType === "image" && zone2.image) {
+    const asset = zone2.image.assetId ? assets[zone2.image.assetId] : void 0;
+    if (asset && asset.dataUrl) {
+      const box = fitMediaBox({ width: w, height: h }, zone2.image.aspectRatio, zone2.image.fit);
+      return `<image href="${escapeHtml(asset.dataUrl)}" x="${(x + box.x).toFixed(1)}" y="${(y + box.y).toFixed(1)}" width="${box.width.toFixed(1)}" height="${box.height.toFixed(1)}" preserveAspectRatio="xMidYMid slice" />`;
+    }
+    return `<g><rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="8" fill="${theme.surface}" stroke="${theme.border}" stroke-dasharray="6 4" stroke-width="1.5"/><text x="${(x + w / 2).toFixed(1)}" y="${(y + h / 2 - 6).toFixed(1)}" text-anchor="middle" font-size="14" fill="${theme.muted}">${escapeHtml(zone2.image.query ? `Image: ${zone2.image.query}` : "Image placeholder")}</text><text x="${(x + w / 2).toFixed(1)}" y="${(y + h / 2 + 14).toFixed(1)}" text-anchor="middle" font-size="11" fill="${theme.muted}">${escapeHtml(zone2.image.loading ? "Loading image\u2026" : "Image not available")}</text></g>`;
+  }
+  return "";
+}
+function renderSlideSvg(slide, deck, assets = {}) {
+  const theme = getDocumentTheme(deck.themeId);
+  const W = slide.canvas.width;
+  const H = slide.canvas.height;
+  const colors = slide.cover ? { text: theme.coverText, muted: theme.coverText, accent: theme.coverText, surface: "rgba(255,255,255,0.12)", border: "rgba(255,255,255,0.25)" } : { text: theme.text, muted: theme.muted, accent: theme.accent, surface: theme.surface, border: theme.border };
+  const parts = [];
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(`Slide ${slide.index + 1}`)}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${slide.cover ? escapeHtml(theme.fontHeading) : escapeHtml(theme.fontBody)}">`);
+  parts.push(`<rect width="${W}" height="${H}" fill="${slide.cover ? theme.coverBackground : theme.background}"/>`);
+  if (!slide.cover) {
+    parts.push(`<rect x="0" y="0" width="${W}" height="8" fill="${theme.accent}"/>`);
+  }
+  const orderedZones = Object.values(slide.zones);
+  for (const zone2 of orderedZones) {
+    if (zone2.contentType === "image") parts.push(renderVisualZone(zone2, theme, assets));
+  }
+  for (const zone2 of orderedZones) {
+    if (zone2.contentType === "bullets" || zone2.contentType === "text" || zone2.contentType === "title") {
+      parts.push(renderTextZone(zone2, colors, { centerVertical: slide.cover && zone2.contentType === "title" }));
+    } else if (zone2.contentType === "kpis") {
+      parts.push(renderKpiZone(zone2, colors));
+    } else if (zone2.contentType === "chart" || zone2.contentType === "diagram") {
+      parts.push(renderVisualZone(zone2, theme, assets));
+    }
+  }
+  if (!slide.cover) {
+    parts.push(`<text x="${(W - 40).toFixed(1)}" y="${(H - 18).toFixed(1)}" text-anchor="end" font-size="12" fill="${theme.muted}">${slide.index + 1}</text>`);
+  }
+  parts.push("</svg>");
+  return parts.join("");
+}
+function renderSlideHtml(slide, deck, opts = {}) {
+  const assets = opts.assets || deck.assetsById || {};
+  const svg = renderSlideSvg(slide, deck, assets);
+  const notes = slide.speakerNotes ? `<details class="dg-notes" data-dg-notes="${escapeHtml(slide.slideId)}"><summary>Speaker notes</summary><p>${escapeHtml(slide.speakerNotes)}</p></details>` : "";
+  const diag = slide.diagnostic.length ? `<div class="dg-diag" data-dg-diag-count="${slide.diagnostic.length}">${slide.diagnostic.slice(0, 4).map((d) => `<span class="dg-diag-chip is-${d.severity}" title="${escapeHtml(d.message)}">${escapeHtml(d.code)}</span>`).join("")}</div>` : "";
+  return `<figure class="dg-slide" data-dg-slide="${escapeHtml(slide.slideId)}" data-dg-layout="${escapeHtml(slide.layoutId)}" data-dg-fit="${slide.fitStatus}">${svg}${opts.caption === false ? "" : `<figcaption>Slide ${slide.index + 1} \xB7 ${escapeHtml(slide.layoutId)}</figcaption>`}${diag}${notes}</figure>`;
+}
+function renderDeckHtml(deck, layout, opts = {}) {
+  return `<div class="dg-deck" data-dg-deck="${escapeHtml(deck.deckId)}" data-dg-theme="${escapeHtml(deck.themeId)}">${layout.slides.map((s) => renderSlideHtml(s, deck, opts)).join("")}</div>`;
+}
+function renderDeckPrintDocument(deck, layout) {
+  const W = layout.canvas.width;
+  const H = layout.canvas.height;
+  const body = layout.slides.map((s) => `<section class="dg-print-slide">${renderSlideSvg(s, deck, deck.assetsById || {})}</section>`).join("");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(deck.metadata.title)}</title><style>@page{size:${(W / 96).toFixed(3)}in ${(H / 96).toFixed(3)}in;margin:0}html,body{margin:0;padding:0;background:#fff}.dg-print-slide{width:${(W / 96).toFixed(3)}in;height:${(H / 96).toFixed(3)}in;page-break-after:always;overflow:hidden}.dg-print-slide:last-child{page-break-after:auto}.dg-print-slide svg{display:block;width:100%;height:100%}</style></head><body>${body}</body></html>`;
+}
+
+// harness/src/docgen/visuals/icons.ts
+var ICON_ALIASES = {
+  check: ["tick", "done", "ok", "success", "complete", "verify"],
+  alert: ["warning", "warn", "caution", "danger", "exclamation"],
+  info: ["information", "note", "hint"],
+  calendar: ["date", "schedule", "event"],
+  clock: ["time", "timer", "deadline"],
+  user: ["person", "profile", "account", "people"],
+  users: ["team", "group", "staff"],
+  mail: ["email", "message", "inbox"],
+  phone: ["call", "mobile", "telephone"],
+  map: ["location", "pin", "place"],
+  file: ["document", "doc", "page"],
+  folder: ["directory", "files"],
+  chart: ["graph", "analytics", "report", "stats"],
+  target: ["goal", "objective", "aim"],
+  star: ["favourite", "favorite", "highlight"],
+  arrow: ["next", "forward", "right"],
+  lock: ["secure", "private", "protected"],
+  shield: ["security", "safe", "trust"],
+  lightbulb: ["idea", "insight", "tip"],
+  wrench: ["tool", "settings", "fix"],
+  cart: ["shop", "buy", "store"],
+  money: ["cash", "payment", "invoice", "currency"],
+  gear: ["settings", "config", "preferences"]
+};
+var GLYPHS = {
+  check: "M20 6L9 17l-5-5",
+  alert: "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+  info: "M12 16v-4M12 8h.01",
+  calendar: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  clock: "M12 6v6l4 2",
+  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  users: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+  mail: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6",
+  phone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z",
+  map: "M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  file: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
+  folder: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z",
+  chart: "M3 3v18h18M7 15l4-4 3 3 5-7",
+  target: "M12 12a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 18a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  star: "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.3L5.8 21 7 14.2l-5-4.9 6.9-1z",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
+  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+  lightbulb: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z",
+  wrench: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2-2z",
+  cart: "M9 22a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM20 22a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6",
+  money: "M2 6h20v12H2zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+};
+var FALLBACK_ICON = "shield";
+function resolveIcon(tag) {
+  const requested = String(tag || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!requested) return { requested, icon: FALLBACK_ICON, known: true, usedFallback: false };
+  if (GLYPHS[requested]) return { requested, icon: requested, known: true, usedFallback: false };
+  for (const [canonical, aliases] of Object.entries(ICON_ALIASES)) {
+    if (aliases.some((a) => requested === a || requested.includes(a) || a.includes(requested))) {
+      return { requested, icon: canonical, known: true, usedFallback: false };
+    }
+  }
+  const near = Object.keys(GLYPHS).find((k) => requested.includes(k) || k.includes(requested));
+  if (near) return { requested, icon: near, known: true, usedFallback: false };
+  return { requested, icon: FALLBACK_ICON, known: false, usedFallback: true };
+}
+function renderIconSvg(tag, opts = {}) {
+  const res = resolveIcon(tag);
+  const size = opts.size || 24;
+  const color = opts.color || "currentColor";
+  const sw = opts.strokeWidth || 2;
+  const d = GLYPHS[res.icon] || GLYPHS[FALLBACK_ICON];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${escapeAttr(res.icon)}" data-icon="${res.icon}"><path d="${d}"/></svg>`;
+}
+function escapeAttr(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+// harness/src/docgen/exporters/export-utils.ts
+function xmlEscape(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+}
+function listZipEntries(bytes) {
+  const names = [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = 0;
+  const dec = new TextDecoder("utf-8");
+  while (pos + 30 <= bytes.length) {
+    const sig = view.getUint32(pos, true);
+    if (sig !== 67324752) break;
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const compSize = view.getUint32(pos + 18, true);
+    const name = dec.decode(bytes.subarray(pos + 30, pos + 30 + nameLen));
+    names.push(name);
+    pos += 30 + nameLen + extraLen + compSize;
+  }
+  return names;
+}
+function readZipEntry(bytes, name) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dec = new TextDecoder("utf-8");
+  let pos = 0;
+  while (pos + 30 <= bytes.length) {
+    const sig = view.getUint32(pos, true);
+    if (sig !== 67324752) break;
+    const compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const entryName = dec.decode(bytes.subarray(pos + 30, pos + 30 + nameLen));
+    const dataStart = pos + 30 + nameLen + extraLen;
+    if (entryName === name) return dec.decode(bytes.subarray(dataStart, dataStart + compSize));
+    pos = dataStart + compSize;
+  }
+  return null;
+}
+function verifyZipParts(bytes, expected) {
+  const entries = new Set(listZipEntries(bytes));
+  const missing = expected.filter((e) => !entries.has(e));
+  return { ok: missing.length === 0, missing };
+}
+var DXW_TWIPS_PER_PT = 20;
+function ptToDxa(pt) {
+  return Math.round(pt * DXW_TWIPS_PER_PT);
+}
+
+// harness/src/docgen/exporters/pdf.ts
+function isPdfTextSafe(text) {
+  for (const ch of String(text || "")) {
+    const code = ch.codePointAt(0) || 0;
+    if (code === 10 || code === 13 || code === 9) continue;
+    if (code > 255) return false;
+  }
+  return true;
+}
+function escPdf(text) {
+  let out = "";
+  for (const ch of String(text ?? "")) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code > 255) {
+      out += "?";
+      continue;
+    }
+    if (ch === "(" || ch === ")" || ch === "\\") out += `\\${ch}`;
+    else if (code < 32) out += " ";
+    else if (code > 126) out += `\\${code.toString(8).padStart(3, "0")}`;
+    else out += ch;
+  }
+  return out;
+}
+function rgb(hex4) {
+  const c = parseHexColor(hex4) || [0, 0, 0];
+  return [c[0] / 255, c[1] / 255, c[2] / 255];
+}
+var PdfBuilder = class {
+  objects = [];
+  add(content) {
+    this.objects.push(content);
+    return this.objects.length;
+  }
+  toBytes() {
+    const chunks = ["%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"];
+    const offsets = [0];
+    let length = chunks[0].length;
+    this.objects.forEach((obj, i) => {
+      offsets.push(length);
+      const s = `${i + 1} 0 obj
+${obj}
+endobj
+`;
+      chunks.push(s);
+      length += s.length;
+    });
+    const xrefPos = length;
+    let xref = `xref
+0 ${this.objects.length + 1}
+0000000000 65535 f 
+`;
+    for (let i = 1; i < offsets.length; i++) xref += `${String(offsets[i]).padStart(10, "0")} 00000 n 
+`;
+    const trailer = `trailer
+<< /Size ${this.objects.length + 1} /Root 1 0 R >>
+startxref
+${xrefPos}
+%%EOF
+`;
+    chunks.push(xref, trailer);
+    const all = chunks.join("");
+    const bytes = new Uint8Array(all.length);
+    for (let i = 0; i < all.length; i++) bytes[i] = all.charCodeAt(i) & 255;
+    return bytes;
+  }
+};
+var Content = class {
+  parts = [];
+  fillColor(hex4) {
+    const [r, g2, b] = rgb(hex4);
+    this.parts.push(`${r.toFixed(3)} ${g2.toFixed(3)} ${b.toFixed(3)} rg`);
+  }
+  strokeColor(hex4) {
+    const [r, g2, b] = rgb(hex4);
+    this.parts.push(`${r.toFixed(3)} ${g2.toFixed(3)} ${b.toFixed(3)} RG`);
+  }
+  rect(x, y, w, h, fill, stroke, lw = 0.6) {
+    this.parts.push("q");
+    if (fill) {
+      this.fillColor(fill);
+      this.parts.push(`${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+    }
+    if (stroke) {
+      this.strokeColor(stroke);
+      this.parts.push(`${lw} w ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`);
+    }
+    this.parts.push("Q");
+  }
+  line(x1, y1, x2, y2, color, lw = 0.7) {
+    this.parts.push("q");
+    this.strokeColor(color);
+    this.parts.push(`${lw} w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S Q`);
+  }
+  text(x, y, text, size, color, bold = false) {
+    if (!text) return;
+    this.parts.push(`BT ${bold ? "/F2" : "/F1"} ${size.toFixed(2)} Tf`);
+    this.fillColor(color);
+    this.parts.push(`1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escPdf(text)}) Tj ET`);
+  }
+  textWidthApprox(text, size) {
+    return String(text).length * size * 0.52;
+  }
+  toString() {
+    return this.parts.join("\n");
+  }
+};
+function buildPdf(pagesContent) {
+  const pdf = new PdfBuilder();
+  const catalogId = pdf.add("");
+  const pagesId = pdf.add("");
+  const f1 = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const f2 = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const pageIds = [];
+  pagesContent.forEach((p) => {
+    const stream = p.content.toString();
+    const contentId = pdf.add(`<< /Length ${stream.length} >>
+stream
+${stream}
+endstream`);
+    const pageId = pdf.add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${p.width.toFixed(2)} ${p.height.toFixed(2)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pageId);
+  });
+  const pagesObj = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;
+  const catObj = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  const patched = new PdfBuilder();
+  const objects = [];
+  const all = { [catalogId]: catObj, [pagesId]: pagesObj, [f1]: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>", [f2]: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>" };
+  pagesContent.forEach((p, i) => {
+    const stream = p.content.toString();
+    const contentId = f2 + 1 + i * 2;
+    const pageId = contentId + 1;
+    all[contentId] = `<< /Length ${stream.length} >>
+stream
+${stream}
+endstream`;
+    all[pageId] = `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${p.width.toFixed(2)} ${p.height.toFixed(2)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${contentId} 0 R >>`;
+  });
+  void pdf;
+  void patched;
+  void objects;
+  const count = f2 + pagesContent.length * 2;
+  const chunks = ["%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"];
+  const offsets = [0];
+  let length = chunks[0].length;
+  for (let id = 1; id <= count; id++) {
+    offsets[id] = length;
+    const body = `${id} 0 obj
+${all[id] || "<< >>"}
+endobj
+`;
+    chunks.push(body);
+    length += body.length;
+  }
+  const xrefPos = length;
+  let xref = `xref
+0 ${count + 1}
+0000000000 65535 f 
+`;
+  for (let i = 1; i <= count; i++) xref += `${String(offsets[i]).padStart(10, "0")} 00000 n 
+`;
+  chunks.push(xref, `trailer
+<< /Size ${count + 1} /Root ${catalogId} 0 R >>
+startxref
+${xrefPos}
+%%EOF
+`);
+  const str = chunks.join("");
+  const bytes = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i) & 255;
+  return bytes;
+}
+function exportDocumentPdf(ir, layout, opts = {}) {
+  const warnings = [];
+  const theme = getDocumentTheme(ir.themeId);
+  const assets = opts.assets || ir.assetsById || {};
+  const allText = [
+    ir.metadata.title,
+    ir.headerText,
+    ir.footerText,
+    ...Object.values(ir.blocksById).flatMap((b) => [b.text || "", (b.items || []).join(" "), ...b.table ? [...b.table.headers, ...b.table.rows.flat()] : [], b.media?.caption || "", b.chart?.labels.join(" ") || "", b.chart?.series.map((s) => s.name).join(" ") || "", b.diagram ? b.diagram.nodes.map((n) => n.label).join(" ") : ""])
+  ].join(" ");
+  if (!isPdfTextSafe(allText)) {
+    return {
+      ok: false,
+      pageCount: layout.pages.length,
+      warnings: [{ code: "NON_LATIN_TEXT", message: "This document has characters outside Basic Latin. Use the print-ready HTML export and Print \u2192 Save as PDF so the browser can embed the correct font." }],
+      error: "PDF text compiler only embeds Latin-1 characters. Use browser print for multilingual text.",
+      needsPrintFallback: true
+    };
+  }
+  let visualWarned = false;
+  const reportOnce = (code, message) => {
+    if (warnings.some((w) => w.code === code)) return;
+    warnings.push({ code, message });
+  };
+  const pagesContent = layout.pages.map((page) => {
+    const W = layout.pageSize.width;
+    const H = layout.pageSize.height;
+    const c = new Content();
+    c.rect(0, 0, W, H, theme.background);
+    const pages = layout.pages.length;
+    if (ir.headerText) {
+      const text = ir.headerText.replace(/\{page\}/g, String(page.pageIndex + 1)).replace(/\{pages\}/g, String(pages)).replace(/\{title\}/g, ir.metadata.title);
+      c.text(ir.pageSetup.margins.left, H - Math.max(14, ir.pageSetup.margins.top / 2), text, 8, theme.muted);
+    }
+    if (ir.footerText) {
+      const text = ir.footerText.replace(/\{page\}/g, String(page.pageIndex + 1)).replace(/\{pages\}/g, String(pages)).replace(/\{title\}/g, ir.metadata.title);
+      const w = c.textWidthApprox(text, 8);
+      c.text(ir.pageSetup.margins.left + (layout.contentSize.width - w) / 2, Math.max(14, ir.pageSetup.margins.bottom / 2), text, 8, theme.muted);
+    }
+    page.fragments.forEach((frag) => drawDocFragment(c, ir, frag, H, theme, assets, reportOnce, visualWarned));
+    void visualWarned;
+    return { width: W, height: H, content: c };
+  });
+  const bytes = buildPdf(pagesContent);
+  return { ok: true, bytes, pageCount: layout.pages.length, warnings };
+}
+function drawDocFragment(c, ir, frag, pageH, theme, assets, reportOnce, visualWarned) {
+  const b = frag.bounds;
+  const meta3 = frag.meta || {};
+  const fontSize = Number(meta3.fontSize || 10.5);
+  const lh = fontSize * Number(meta3.lineHeight || 1.42);
+  const lines = frag.lines || [];
+  const baselineFor = (i, extraTop = 0) => pageH - (b.y + extraTop + i * lh + fontSize * 0.82);
+  if (frag.kind === "heading") {
+    const sb = Number(meta3.spaceBefore || 0);
+    lines.forEach((line, i) => c.text(b.x, baselineFor(i, sb), line, fontSize, theme.text, true));
+    return;
+  }
+  if (frag.kind === "toc") {
+    if (meta3.heading) lines.forEach((line, i) => c.text(b.x, baselineFor(i), line, Number(meta3.fontSize || 16), theme.text, true));
+    else lines.forEach((line, i) => c.text(b.x, baselineFor(i), line.replace(/\s+/g, " "), fontSize, theme.muted));
+    return;
+  }
+  if (frag.kind === "paragraph" || frag.kind === "quote") {
+    const indent = Number(meta3.indent || 0);
+    if (frag.kind === "quote") c.rect(b.x, pageH - b.y - b.height + 2, 2.5, Math.max(2, b.height - 4 - Number(meta3.spaceAfter || 0)), theme.accent);
+    lines.forEach((line, i) => c.text(b.x + indent + (frag.kind === "quote" ? 8 : 0), baselineFor(i), line, fontSize, frag.kind === "quote" ? theme.muted : theme.text));
+    return;
+  }
+  if (frag.kind === "bullets" || frag.kind === "numbers") {
+    const markers = meta3.markers || [];
+    lines.forEach((line, i) => {
+      const mk = markers[i] || "";
+      if (mk) c.text(b.x + 4, baselineFor(i), mk, fontSize, theme.accent, true);
+      c.text(b.x + 4 + 16, baselineFor(i), line, fontSize, theme.text);
+    });
+    return;
+  }
+  if (frag.kind === "callout") {
+    const pad = Number(meta3.pad || 8);
+    const spaceAfter = Number(meta3.spaceAfter || 0);
+    const bg = meta3.tone === "warn" ? "#fef3c7" : meta3.tone === "success" ? "#e7f6ec" : theme.surface;
+    const border = meta3.tone === "warn" ? "#d97706" : meta3.tone === "success" ? "#1f6b3a" : theme.accent;
+    const boxH = Math.max(8, b.height - spaceAfter);
+    c.rect(b.x, pageH - b.y - boxH, b.width, boxH, bg);
+    c.rect(b.x, pageH - b.y - boxH, 3, boxH, border);
+    lines.forEach((line, i) => c.text(b.x + pad + 4, baselineFor(i, pad), line, fontSize, theme.text));
+    return;
+  }
+  if (frag.kind === "divider") {
+    c.line(b.x, pageH - b.y - b.height / 2, b.x + b.width, pageH - b.y - b.height / 2, theme.border, 1);
+    return;
+  }
+  if (frag.kind === "table" && ir.blocksById[frag.blockId]?.table) {
+    const table = ir.blocksById[frag.blockId].table;
+    const colWidths = meta3.columnWidths || [];
+    const cellFont = Number(meta3.fontSize || 9.5);
+    const cellLh = cellFont * Number(meta3.lineHeight || 1.42);
+    const headerLines = meta3.headerLines || [];
+    const rowLines = meta3.rowLines || [];
+    const rowHeights = meta3.rowHeights || [];
+    const headerH = Number(meta3.headerHeight || 16);
+    const drawRow = (yTop2, height, cells, isHeader) => {
+      let x = b.x;
+      const bg = isHeader ? theme.surface : void 0;
+      if (bg) c.rect(b.x, pageH - yTop2 - height, b.width, height, bg);
+      cells.forEach((cellLines, ci) => {
+        const cw = colWidths[ci] || b.width / cells.length;
+        c.rect(x, pageH - yTop2 - height, cw, height, void 0, theme.border, 0.5);
+        cellLines.forEach((line, li) => c.text(x + 4, pageH - (yTop2 + 3 + li * cellLh + cellFont * 0.82), line, cellFont, theme.text, isHeader));
+        x += cw;
+      });
+    };
+    let yTop = b.y;
+    drawRow(yTop, headerH, table.headers.map((_, ci) => headerLines[ci] || [""]), true);
+    yTop += headerH;
+    const start = frag.rowStart || 0;
+    const end = frag.rowEnd || 0;
+    for (let r = start; r < end; r++) {
+      const rh = rowHeights[r] || 16;
+      drawRow(yTop, rh, table.headers.map((_, ci) => rowLines[r] && rowLines[r][ci] || [""]), false);
+      yTop += rh;
+    }
+    return;
+  }
+  if (frag.kind === "image") {
+    const media = ir.blocksById[frag.blockId]?.media;
+    if (!media) return;
+    const spaceAfter = Number(meta3.spaceAfter || 0);
+    const capH = media.caption ? 14 : 0;
+    const boxH = Math.max(10, b.height - spaceAfter - capH);
+    const aspect = Number(meta3.aspectRatio || media.aspectRatio || 16 / 9);
+    const boxW = Math.min(b.width, boxH * aspect);
+    const x = b.x + (b.width - boxW) / 2;
+    const asset = media.assetId ? assets[media.assetId] : void 0;
+    c.rect(x, pageH - b.y - boxH, boxW, boxH, theme.surface, theme.border, 0.8);
+    if (asset && asset.dataUrl) {
+      reportOnce("IMAGE_OMITTED_IN_PDF", "Images are not rasterised by the built-in PDF compiler. Use the print-ready HTML export for exact images.");
+      c.text(x + 10, pageH - b.y - boxH / 2, `[Image: ${media.caption || asset.name || media.query || "attached"}]`, 9, theme.muted);
+    } else {
+      c.text(x + 10, pageH - b.y - boxH / 2, media.query ? `[Image placeholder: ${media.query}]` : "[Image placeholder]", 9, theme.muted);
+    }
+    if (media.caption) c.text(x, pageH - (b.y + boxH + 10), media.caption, 8.5, theme.muted);
+    return;
+  }
+  if (frag.kind === "chart" && ir.blocksById[frag.blockId]?.chart) {
+    const chart = ir.blocksById[frag.blockId].chart;
+    const spaceAfter = Number(meta3.spaceAfter || 0);
+    const capH = meta3.caption ? 13 : 0;
+    const h = Math.max(20, b.height - spaceAfter - capH);
+    if (!visualWarned) reportOnce("VISUAL_SIMPLIFIED_IN_PDF", "Charts and diagrams are drawn as simplified vector shapes in the built-in PDF compiler. Use browser print for exact SVG preview fidelity.");
+    const geo = layoutChart(chart, b.width, h, theme);
+    const yBase = pageH - b.y - h;
+    c.rect(b.x, yBase, b.width, h, theme.background);
+    const colors = theme.chart;
+    if (chart.type === "pie" || chart.type === "donut") {
+      c.text(b.x + 6, yBase + h - 14, `${chart.type} chart`, 9, theme.muted);
+      chart.labels.forEach((label, i) => {
+        const y = yBase + h - 28 - i * 12;
+        c.rect(b.x + 8, y, 8, 8, colors[i % colors.length]);
+        const val = chart.series[0]?.values[i];
+        c.text(b.x + 20, y, `${label}: ${val ?? ""}`, 8.5, theme.text);
+      });
+    } else {
+      geo.ticks.forEach((t) => c.line(b.x + geo.plot.x, yBase + h - t.y, b.x + geo.plot.x + geo.plot.width, yBase + h - t.y, theme.border, 0.4));
+      (geo.bars || []).forEach((bar) => {
+        c.rect(b.x + geo.plot.x + bar.x - geo.plot.x, yBase + h - bar.y - bar.height, bar.width, bar.height, colors[bar.seriesIndex % colors.length]);
+      });
+      const seriesGroups = /* @__PURE__ */ new Map();
+      (geo.points || []).forEach((p) => {
+        const arr = seriesGroups.get(p.seriesIndex) || [];
+        arr.push(p);
+        seriesGroups.set(p.seriesIndex, arr);
+      });
+      seriesGroups.forEach((pts, si) => {
+        for (let i = 1; i < pts.length; i++) {
+          c.line(b.x + pts[i - 1].x, yBase + h - pts[i - 1].y, b.x + pts[i].x, yBase + h - pts[i].y, colors[si % colors.length], 1.4);
+        }
+      });
+    }
+    if (meta3.caption) c.text(b.x, pageH - (b.y + b.height - 9), String(meta3.caption), 8.5, theme.muted);
+    return;
+  }
+  if (frag.kind === "diagram" && ir.blocksById[frag.blockId]?.diagram) {
+    const diagram = ir.blocksById[frag.blockId].diagram;
+    const spaceAfter = Number(meta3.spaceAfter || 0);
+    const capH = meta3.caption ? 13 : 0;
+    const h = Math.max(20, b.height - spaceAfter - capH);
+    if (!visualWarned) reportOnce("VISUAL_SIMPLIFIED_IN_PDF", "Charts and diagrams are drawn as simplified vector shapes in the built-in PDF compiler. Use browser print for exact SVG preview fidelity.");
+    const geo = layoutDiagram(diagram, b.width, h);
+    const yBase = pageH - b.y - h;
+    geo.boxes.forEach((box, i) => {
+      c.rect(b.x + box.x, yBase + h - box.y - box.h, box.w, box.h, i === 0 ? theme.accent : theme.surface, i === 0 ? theme.accent : theme.border, 0.8);
+      const fs = Math.max(7, Math.min(10, box.w / 13));
+      c.text(b.x + box.x + 5, yBase + h - box.y - box.h / 2 + 2, box.label.slice(0, 40), fs, i === 0 ? theme.accentText : theme.text, true);
+    });
+    if (meta3.caption) c.text(b.x, pageH - (b.y + b.height - 9), String(meta3.caption), 8.5, theme.muted);
+  }
+}
+function exportDeckPdf(deck, layout) {
+  const warnings = [];
+  const theme = getDocumentTheme(deck.themeId);
+  const allText = deck.metadata.title + " " + layout.slides.flatMap((s) => [
+    s.speakerNotes,
+    ...Object.values(s.zones).flatMap((z2) => [
+      ...z2.lines,
+      ...(z2.kpis || []).flatMap((k) => [k.label, k.value, k.note || ""]),
+      ...z2.chart ? [...z2.chart.labels, ...z2.chart.series.map((x) => x.name)] : [],
+      ...z2.diagram ? z2.diagram.nodes.map((n) => n.label) : [],
+      ...z2.image?.caption ? [z2.image.caption] : []
+    ])
+  ]).join(" ");
+  if (!isPdfTextSafe(allText)) {
+    return {
+      ok: false,
+      pageCount: layout.slides.length,
+      warnings: [{ code: "NON_LATIN_TEXT", message: "This deck has characters outside Basic Latin. Use the print-ready HTML export and Print \u2192 Save as PDF so the browser can embed the correct font." }],
+      error: "PDF text compiler only embeds Latin-1 characters. Use browser print for multilingual text.",
+      needsPrintFallback: true
+    };
+  }
+  const pageW = deck.slideSize === "4:3" ? 720 : 960;
+  const pageH = 540;
+  const scale = pageW / layout.canvas.width;
+  const warned = /* @__PURE__ */ new Set();
+  const reportOnce = (code, msg) => {
+    if (!warned.has(code)) {
+      warned.add(code);
+      warnings.push({ code, message: msg });
+    }
+  };
+  const pagesContent = layout.slides.map((slide) => {
+    const c = new Content();
+    const colors = slide.cover ? { text: theme.coverText, muted: theme.coverText, accent: theme.accentText, surface: theme.coverBackground, border: theme.coverText } : { text: theme.text, muted: theme.muted, accent: theme.accent, surface: theme.surface, border: theme.border };
+    c.rect(0, 0, pageW, pageH, slide.cover ? theme.coverBackground : theme.background);
+    if (!slide.cover) c.rect(0, pageH - 8 * scale, pageW, 8 * scale, theme.accent);
+    Object.values(slide.zones).forEach((z2) => {
+      const g2 = z2.geometry;
+      const x = g2.x * scale, yBottom = pageH - (g2.y + g2.h) * scale;
+      const w = g2.w * scale, h = g2.h * scale;
+      const pad = z2.padding * scale;
+      const fontPt = ptToVirtual(z2.fontSize) * scale;
+      const lh = fontPt * z2.lineHeight;
+      if (z2.contentType === "chart" && z2.chart) {
+        reportOnce("VISUAL_SIMPLIFIED_IN_PDF", "Charts and diagrams are drawn as simplified vector shapes in the built-in PDF compiler. Use browser print for exact preview fidelity.");
+        const geo = layoutChart(z2.chart, w - pad * 2, h - pad * 2, theme);
+        const ox = x + pad, oy = yBottom + pad;
+        const ch = h - pad * 2;
+        (geo.bars || []).forEach((bar) => c.rect(ox + geo.plot.x + bar.x - geo.plot.x, oy + ch - bar.y - bar.height, bar.width, bar.height, theme.chart[bar.seriesIndex % theme.chart.length]));
+        const groups = /* @__PURE__ */ new Map();
+        (geo.points || []).forEach((p) => {
+          const arr = groups.get(p.seriesIndex) || [];
+          arr.push(p);
+          groups.set(p.seriesIndex, arr);
+        });
+        groups.forEach((pts, si) => {
+          for (let i = 1; i < pts.length; i++) c.line(ox + pts[i - 1].x, oy + ch - pts[i - 1].y, ox + pts[i].x, oy + ch - pts[i].y, theme.chart[si % theme.chart.length], 1.4);
+        });
+        if (z2.chart.type === "pie" || z2.chart.type === "donut") {
+          z2.chart.labels.forEach((label, i) => {
+            const yy = oy + ch - 16 - i * 13;
+            c.rect(ox + 8, yy, 8, 8, theme.chart[i % theme.chart.length]);
+            c.text(ox + 20, yy, `${label}: ${z2.chart.series[0]?.values[i] ?? ""}`, 8.5, colors.text);
+          });
+        }
+      } else if (z2.contentType === "diagram" && z2.diagram) {
+        reportOnce("VISUAL_SIMPLIFIED_IN_PDF", "Charts and diagrams are drawn as simplified vector shapes in the built-in PDF compiler. Use browser print for exact preview fidelity.");
+        const geo = layoutDiagram(z2.diagram, Math.max(20, g2.w - z2.padding * 2), Math.max(20, g2.h - z2.padding * 2));
+        geo.boxes.forEach((box, i) => {
+          c.rect(x + pad + box.x * scale, pageH - (g2.y + z2.padding) * scale - scale * (box.y + box.h), box.w * scale, box.h * scale, i === 0 ? colors.accent : colors.surface, colors.border, 0.7);
+          c.text(x + pad + box.x * scale + 4, pageH - (g2.y + z2.padding) * scale - scale * (box.y + box.h / 2) + 2, box.label.slice(0, 32), Math.max(6, Math.min(9, box.w * scale / 14)), i === 0 ? slide.cover ? theme.coverText : theme.accentText : colors.text, true);
+        });
+      } else if (z2.contentType === "image" && z2.image) {
+        const asset = z2.image.assetId ? deck.assetsById[z2.image.assetId] : void 0;
+        c.rect(x, yBottom, w, h, theme.surface, theme.border, 0.8);
+        if (asset && asset.dataUrl) {
+          reportOnce("IMAGE_OMITTED_IN_PDF", "Images are not rasterised by the built-in PDF compiler. Use the print-ready HTML export for exact images.");
+          c.text(x + 10, yBottom + h / 2, `[Image: ${z2.image.caption || asset.name || "attached"}]`, 9, colors.muted);
+        } else {
+          c.text(x + 10, yBottom + h / 2, z2.image.query ? `[Image: ${z2.image.query}]` : "[Image placeholder]", 9, colors.muted);
+        }
+      } else if (z2.contentType === "kpis" && z2.kpis) {
+        const gap = 14 * scale;
+        const count = z2.kpis.length;
+        const cardW = (g2.w * scale - gap * (count - 1)) / count;
+        z2.kpis.forEach((k, i) => {
+          const cx = x + i * (cardW + gap);
+          c.rect(cx, yBottom, cardW, h, colors.surface, colors.border, 0.7);
+          c.text(cx + 10, yBottom + h - 14, k.label.slice(0, 34), 8, colors.muted, true);
+          c.text(cx + 10, yBottom + h - 16 - ptToVirtual(z2.fontSize) * scale, k.value, ptToVirtual(z2.fontSize) * scale * 0.9, colors.accent, true);
+          if (k.note) c.text(cx + 10, yBottom + 14, k.note.slice(0, 40), 7.5, colors.muted);
+        });
+      } else {
+        let yTop = pageH - (g2.y * scale + pad);
+        const availH = h - pad * 2;
+        const totalH = z2.lines.length * lh;
+        if (slide.cover && z2.contentType === "title") yTop = pageH - (g2.y * scale + pad + Math.max(0, (availH - totalH) / 2));
+        z2.lines.forEach((line, i) => {
+          const isBullet = z2.contentType === "bullets";
+          const text = isBullet ? line.replace(/^•\s*/, "") : line;
+          const tx2 = x + pad + (isBullet ? 16 * scale : 0);
+          if (isBullet) c.text(x + pad, yTop - i * lh - fontPt * 0.82, "\u2022", fontPt, colors.accent, true);
+          c.text(tx2, yTop - i * lh - fontPt * 0.82, text, fontPt, z2.zoneId === "caption" || z2.zoneId === "footer" ? colors.muted : colors.text, z2.contentType === "title");
+        });
+      }
+    });
+    if (slide.speakerNotes) {
+    }
+    return { width: pageW, height: pageH, content: c };
+  });
+  const bytes = buildPdf(pagesContent);
+  return { ok: true, bytes, pageCount: layout.slides.length, warnings };
+}
+
+// harness/src/docgen/exporters/docx.ts
+function runXml(text, opts = {}) {
+  const props = [];
+  if (opts.font) props.push(`<w:rFonts w:ascii="${xmlEscape(opts.font)}" w:hAnsi="${xmlEscape(opts.font)}" w:cs="${xmlEscape(opts.font)}"/>`);
+  if (opts.bold) props.push("<w:b/>");
+  if (opts.italic) props.push("<w:i/>");
+  if (opts.color) props.push(`<w:color w:val="${xmlEscape(opts.color.replace("#", "").toUpperCase())}"/>`);
+  if (opts.sizePt) props.push(`<w:sz w:val="${Math.round(opts.sizePt * 2)}"/><w:szCs w:val="${Math.round(opts.sizePt * 2)}"/>`);
+  const rPr = props.length ? `<w:rPr>${props.join("")}</w:rPr>` : "";
+  const segments = String(text ?? "").split(/\r?\n/);
+  const content = segments.map((seg, i) => `${i > 0 ? "<w:br/>" : ""}<w:t xml:space="preserve">${xmlEscape(seg)}</w:t>`).join("");
+  return `<w:r>${rPr}${content}</w:r>`;
+}
+function paragraphXml(runs, opts = {}) {
+  const pPr = [];
+  if (opts.style) pPr.push(`<w:pStyle w:val="${opts.style}"/>`);
+  if (opts.keepNext) pPr.push("<w:keepNext/>");
+  if (opts.keepLines) pPr.push("<w:keepLines/>");
+  if (opts.numId) pPr.push(`<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${opts.numId}"/></w:numPr>`);
+  if (opts.spacingBefore !== void 0 || opts.spacingAfter !== void 0) {
+    pPr.push(`<w:spacing${opts.spacingBefore !== void 0 ? ` w:before="${Math.round(opts.spacingBefore)}"` : ""}${opts.spacingAfter !== void 0 ? ` w:after="${Math.round(opts.spacingAfter)}"` : ""}/>`);
+  }
+  if (opts.indentLeft !== void 0) pPr.push(`<w:ind w:left="${Math.round(opts.indentLeft)}"/>`);
+  if (opts.align) pPr.push(`<w:jc w:val="${opts.align}"/>`);
+  pPr.push("<w:widowControl/>");
+  return `<w:p><w:pPr>${pPr.join("")}</w:pPr>${runs}</w:p>`;
+}
+function tableXml(block, contentWidthDxa, theme) {
+  const table = block.table;
+  const cols = table.headers.length;
+  const colW = Math.floor(contentWidthDxa / cols);
+  const grid = `<w:tblGrid>${Array.from({ length: cols }, () => `<w:gridCol w:w="${colW}"/>`).join("")}</w:tblGrid>`;
+  const border = '<w:tblBorders><w:top w:val="single" w:sz="4" w:color="D4D4D4"/><w:left w:val="single" w:sz="4" w:color="D4D4D4"/><w:bottom w:val="single" w:sz="4" w:color="D4D4D4"/><w:right w:val="single" w:sz="4" w:color="D4D4D4"/><w:insideH w:val="single" w:sz="4" w:color="D4D4D4"/><w:insideV w:val="single" w:sz="4" w:color="D4D4D4"/></w:tblBorders>';
+  const cell = (text, isHeader) => {
+    const shade = isHeader ? `<w:shd w:val="clear" w:color="auto" w:fill="${theme.surface.replace("#", "").toUpperCase()}"/>` : "";
+    return `<w:tc><w:tcPr><w:tcW w:w="${colW}" w:type="dxa"/>${shade}</w:tcPr>${paragraphXml(runXml(text, { bold: isHeader, sizePt: 9.5, color: theme.text }), { spacingAfter: 0 })}</w:tc>`;
+  };
+  const headerRow = `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${table.headers.map((h) => cell(h, true)).join("")}</w:tr>`;
+  const rows = table.rows.map((row) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${table.headers.map((_, ci) => cell(String(row[ci] ?? ""), false)).join("")}</w:tr>`).join("");
+  const caption = table.caption ? paragraphXml(runXml(table.caption, { italic: true, sizePt: 8.5, color: theme.muted }), { spacingAfter: 60 }) : "";
+  return `<w:tbl><w:tblPr><w:tblW w:w="${contentWidthDxa}" w:type="dxa"/>${border}<w:tblLayout w:type="fixed"/></w:tblPr>${grid}${headerRow}${rows}</w:tbl>${caption}`;
+}
+function drawingXml(relId, widthDxa, heightDxa, id, name) {
+  const cx = Math.round(widthDxa * 635);
+  const cy = Math.round(heightDxa * 635);
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${xmlEscape(name)}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${xmlEscape(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+function dataUrlBytes(dataUrl) {
+  const m = /^data:([^;,]+);base64,(.*)$/.exec(dataUrl || "");
+  if (!m) return null;
+  const mime = m[1].toLowerCase();
+  const ext = mime.includes("jpeg") || mime.includes("jpg") ? "jpeg" : mime.includes("png") ? "png" : mime.includes("gif") ? "gif" : "";
+  if (!ext) return null;
+  try {
+    return { bytes: base64ToBytes(m[2] || ""), ext, mime };
+  } catch {
+    return null;
+  }
+}
+function compileDocumentDocx(ir, opts = {}) {
+  const warnings = [];
+  const theme = getDocumentTheme(ir.themeId);
+  const assets = opts.assets || ir.assetsById || {};
+  const size = pageSizePt(ir.pageSetup.preset, ir.pageSetup.orientation);
+  const margin = ir.pageSetup.margins;
+  const contentWidthDxa = ptToDxa(size.width - margin.left - margin.right);
+  const images = [];
+  let imageSeq = 0;
+  let docPrId = 1;
+  const bodyXml = [];
+  const reportOnce = (code, message) => {
+    if (!warnings.some((w) => w.code === code)) warnings.push({ code, message });
+  };
+  const blocks = [];
+  for (const sid of ir.sectionOrder) {
+    const sec = ir.sectionsById[sid];
+    if (!sec) continue;
+    for (const bid of sec.blockOrder) {
+      const b = ir.blocksById[bid];
+      if (b) blocks.push(b);
+    }
+  }
+  if (ir.tocEnabled) {
+    bodyXml.push(paragraphXml(runXml("Contents", { bold: true, sizePt: 16, font: theme.fontHeading }), { keepNext: true }));
+    bodyXml.push(`<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Right-click and choose Update Field to refresh the table of contents.</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`);
+  }
+  const headingSizes = { 1: 20, 2: 16, 3: 13 };
+  for (const block of blocks) {
+    switch (block.type) {
+      case "heading": {
+        const level = block.level || 1;
+        bodyXml.push(paragraphXml(runXml(block.text || "", { bold: true, sizePt: headingSizes[level] || 16, color: theme.text, font: theme.fontHeading }), {
+          style: `Heading${level}`,
+          keepNext: true,
+          keepLines: true,
+          spacingBefore: 220,
+          spacingAfter: 100
+        }));
+        break;
+      }
+      case "paragraph":
+        bodyXml.push(paragraphXml(runXml(block.text || "", { sizePt: 10.5, color: theme.text, font: theme.fontBody }), { spacingAfter: 120, keepLines: true }));
+        break;
+      case "quote":
+        bodyXml.push(paragraphXml(runXml(block.text || "", { italic: true, sizePt: 10.5, color: theme.muted, font: theme.fontBody }), { indentLeft: 360, spacingAfter: 120 }));
+        break;
+      case "callout":
+        bodyXml.push(paragraphXml(runXml(block.text || "", { bold: false, sizePt: 10.5, color: theme.text, font: theme.fontBody }), { indentLeft: 240, spacingAfter: 140 }));
+        break;
+      case "divider":
+        bodyXml.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="D4D4D4"/></w:pBdr></w:pPr></w:p>');
+        break;
+      case "bullets":
+      case "numbers":
+        (block.items || []).forEach((item) => {
+          bodyXml.push(paragraphXml(runXml(item, { sizePt: 10.5, color: theme.text, font: theme.fontBody }), { numId: block.type === "numbers" ? 2 : 1, spacingAfter: 40 }));
+        });
+        break;
+      case "table":
+        if (block.table) bodyXml.push(tableXml(block, contentWidthDxa, theme));
+        break;
+      case "image": {
+        const media = block.media;
+        if (!media) break;
+        const asset = media.assetId ? assets[media.assetId] : void 0;
+        if (asset && asset.dataUrl) {
+          const decoded = dataUrlBytes(asset.dataUrl);
+          if (decoded) {
+            imageSeq += 1;
+            const relId = `rIdImg${imageSeq}`;
+            const fileName = `image${imageSeq}.${decoded.ext}`;
+            images.push({ name: `word/media/${fileName}`, bytes: decoded.bytes, relId, contentType: decoded.mime });
+            const widthDxa = Math.min(contentWidthDxa, Math.round(contentWidthDxa * 0.8));
+            const aspect = asset.width && asset.height ? asset.width / asset.height : media.aspectRatio || 16 / 9;
+            const heightDxa = Math.round(widthDxa / Math.max(0.1, aspect));
+            bodyXml.push(`<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="80"/></w:pPr>${drawingXml(relId, widthDxa, heightDxa, ++docPrId, asset.name || `Image ${imageSeq}`)}${media.caption ? runXml(` ${media.caption}`, { italic: true, sizePt: 8.5, color: theme.muted }) : ""}</w:p>`);
+            break;
+          }
+        }
+        reportOnce("IMAGE_PLACEHOLDER", "One or more image slots had no embedded image data; a labeled placeholder paragraph was written instead.");
+        bodyXml.push(paragraphXml(runXml(`[Image: ${media.caption || media.query || "placeholder"}]`, { italic: true, sizePt: 10, color: theme.muted }), { align: "center", spacingAfter: 100 }));
+        break;
+      }
+      case "chart": {
+        const chart = block.chart;
+        if (!chart) break;
+        reportOnce("CHART_EXPORTED_AS_TABLE", "Charts are exported as native editable Word tables in DOCX. The visual chart is preserved in PDF/print export.");
+        bodyXml.push(paragraphXml(runXml(chart.type.toUpperCase() + " chart data", { bold: true, sizePt: 10, color: theme.text }), { keepNext: true }));
+        const header = ["Category", ...chart.series.map((s) => s.name)];
+        const rows = chart.labels.map((label, i) => [label, ...chart.series.map((s) => String(s.values[i] ?? ""))]);
+        bodyXml.push(tableXml({ id: block.id, type: "table", sectionId: block.sectionId, table: { headers: header, rows, ...chart.source ? { caption: `Source: ${chart.source}` } : {} } }, contentWidthDxa, theme));
+        break;
+      }
+      case "diagram": {
+        const d = block.diagram;
+        if (!d) break;
+        reportOnce("DIAGRAM_EXPORTED_AS_LIST", "Diagrams are exported as native editable Word lists in DOCX. The visual diagram is preserved in PDF/print export.");
+        bodyXml.push(paragraphXml(runXml(d.title || `${d.type} diagram`, { bold: true, sizePt: 10, color: theme.text }), { keepNext: true }));
+        d.nodes.forEach((n) => bodyXml.push(paragraphXml(runXml(`${n.label}${n.detail ? ` \u2014 ${n.detail}` : ""}`, { sizePt: 10, color: theme.text }), { numId: 1, spacingAfter: 30 })));
+        break;
+      }
+    }
+  }
+  if (!bodyXml.length) bodyXml.push(paragraphXml(runXml(ir.metadata.title, { sizePt: 11, color: theme.text }), {}));
+  const sectPr = `<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="${ptToDxa(size.width)}" w:h="${ptToDxa(size.height)}"${ir.pageSetup.orientation === "landscape" ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${ptToDxa(margin.top)}" w:right="${ptToDxa(margin.right)}" w:bottom="${ptToDxa(margin.bottom)}" w:left="${ptToDxa(margin.left)}" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="425" w:num="${ir.pageSetup.columns}"/><w:docGrid w:linePitch="360"/></w:sectPr>`;
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${bodyXml.join("")}${sectPr}</w:body></w:document>`;
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xmlEscape(theme.fontBody)}" w:hAnsi="${xmlEscape(theme.fontBody)}" w:cs="${xmlEscape(theme.fontBody)}"/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>${[1, 2, 3].map((lvl) => `<w:style w:type="paragraph" w:styleId="Heading${lvl}"><w:name w:val="heading ${lvl}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${lvl - 1}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${(headingSizes[lvl] || 16) * 2}"/></w:rPr></w:style>`).join("")}<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/></w:style></w:styles>`;
+  const numberingXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="\u2022"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+  const headerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${runXml(ir.headerText || ir.metadata.title, { sizePt: 8, color: theme.muted })}</w:p></w:hdr>`;
+  const footerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${runXml((ir.footerText || "Page {page} of {pages}").replace("{page}", " ").replace("{pages}", " "), { sizePt: 8, color: theme.muted })}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
+  const siteRels = [
+    '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
+    '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>',
+    '<Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>',
+    '<Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>',
+    ...images.map((img) => `<Relationship Id="${img.relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${img.name.replace("word/media/", "")}"/>`)
+  ];
+  const documentRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${siteRels.join("")}</Relationships>`;
+  const contentTypesOverrides = ["/word/document.xml", "/word/styles.xml", "/word/numbering.xml", "/word/header1.xml", "/word/footer1.xml", "/docProps/core.xml", "/docProps/app.xml"];
+  const imageDefaults = [...new Set(images.map((i) => i.name.split(".").pop()))];
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${imageDefaults.map((ext) => `<Default Extension="${ext}" ContentType="image/${ext}"/>`).join("")}${contentTypesOverrides.map((part) => `<Override PartName="${part}" ContentType="${part.includes("document") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" : part.includes("styles") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" : part.includes("numbering") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" : part.includes("header") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml" : part.includes("footer") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" : part.includes("core") ? "application/vnd.openxmlformats-package.core-properties+xml" : "application/vnd.openxmlformats-officedocument.extended-properties+xml"}"/>`).join("")}</Types>`;
+  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>`;
+  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEscape(ir.metadata.title)}</dc:title><dc:creator>Quiktools</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${xmlEscape(ir.metadata.createdAt)}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${xmlEscape(ir.metadata.updatedAt)}</dcterms:modified></cp:coreProperties>`;
+  const appXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Quiktools</Application><Pages>${Math.max(1, Math.ceil(blocks.length / 12))}</Pages></Properties>`;
+  const files = [
+    { name: "[Content_Types].xml", data: contentTypes },
+    { name: "_rels/.rels", data: rootRels },
+    { name: "word/document.xml", data: documentXml },
+    { name: "word/styles.xml", data: stylesXml },
+    { name: "word/numbering.xml", data: numberingXml },
+    { name: "word/header1.xml", data: headerXml },
+    { name: "word/footer1.xml", data: footerXml },
+    { name: "word/_rels/document.xml.rels", data: documentRels },
+    { name: "docProps/core.xml", data: coreXml },
+    { name: "docProps/app.xml", data: appXml },
+    ...images.map((img) => ({ name: img.name, data: img.bytes }))
+  ];
+  const bytes = zipStore(files);
+  const integrity = verifyZipParts(bytes, ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml"]);
+  if (!integrity.ok) {
+    return { ok: false, name: `${safeFileName(ir.metadata.title, "document")}.docx`, warnings, error: `DOCX archive is missing parts: ${integrity.missing.join(", ")}` };
+  }
+  return { ok: true, bytes, warnings, name: `${safeFileName(ir.metadata.title, "document")}.docx` };
+}
+
+// harness/src/docgen/exporters/pptx.ts
+var NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+function hex3(color) {
+  return String(color || "#000000").replace("#", "").toUpperCase().slice(0, 6).padStart(6, "0");
+}
+function txBox(shapeId, name, x, y, w, h, paragraphs, opts = {}) {
+  const geom = `<a:prstGeom prst="${opts.prst || "rect"}"><a:avLst/></a:prstGeom>`;
+  const fill = opts.fill ? `<a:solidFill><a:srgbClr val="${hex3(opts.fill)}"/></a:solidFill>` : opts.prst === "roundRect" ? `<a:solidFill><a:srgbClr val="F4F7FB"/></a:solidFill>` : "<a:noFill/>";
+  const ln = opts.line ? `<a:ln w="12700"><a:solidFill><a:srgbClr val="${hex3(opts.line)}"/></a:solidFill></a:ln>` : "";
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${shapeId}" name="${xmlEscape(name)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${virtualToEmu(x)}" y="${virtualToEmu(y)}"/><a:ext cx="${virtualToEmu(w)}" cy="${virtualToEmu(h)}"/></a:xfrm>${geom}${fill}${ln}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="45720" tIns="27432" rIns="45720" bIns="27432" anchor="${opts.anchor || "t"}"><a:normAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+}
+function textRunXml(text, opts) {
+  return `<a:r><a:rPr lang="en-US" sz="${Math.round(opts.sizePt * 100)}"${opts.bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${hex3(opts.color)}"/></a:solidFill></a:rPr><a:t>${xmlEscape(text)}</a:t></a:r>`;
+}
+function paraXml(run, opts = {}) {
+  const align = opts.align === "center" ? "ctr" : opts.align === "right" ? "r" : "l";
+  const pPr = opts.bullet ? `<a:pPr marL="228600" indent="-228600" algn="${align}"><a:buFont typeface="Arial"/><a:buChar char="\u2022"/></a:pPr>` : `<a:pPr algn="${align}"><a:buNone/></a:pPr>`;
+  return `<a:p>${pPr}${run}</a:p>`;
+}
+function safeTextZone(zone2, colors, options = {}) {
+  const g2 = zone2.geometry;
+  const pad = zone2.padding;
+  const innerW = Math.max(8, (g2.w - pad * 2) * 0.96);
+  const innerH = Math.max(8, (g2.h - pad * 2) * 0.93);
+  const x = g2.x + pad + (g2.w - pad * 2 - innerW) / 2;
+  const y = g2.y + pad + (g2.h - pad * 2 - innerH) / 2;
+  const isCaption = zone2.zoneId === "caption" || zone2.zoneId === "footer" || zone2.zoneId === "source";
+  const isAccent = zone2.zoneId === "eyebrow" || zone2.zoneId === "number";
+  const color = isCaption ? colors.muted : isAccent ? colors.accent : colors.text;
+  const bold = zone2.contentType === "title" || isAccent;
+  let paragraphs = "";
+  if (zone2.contentType === "bullets" && zone2.items) {
+    paragraphs = zone2.items.map((item) => paraXml(textRunXml(item.lines[0] || "", { sizePt: zone2.fontSize, bold: false, color: colors.text }), { align: zone2.alignment, bullet: Boolean(item.marker) })).join("");
+  } else {
+    paragraphs = zone2.lines.map((line) => paraXml(textRunXml(line, { sizePt: zone2.fontSize, bold, color }), { align: zone2.alignment })).join("");
+  }
+  if (!paragraphs) paragraphs = paraXml("", { align: zone2.alignment });
+  return txBox(0, `${zone2.zoneId}`, x, y, innerW, innerH, paragraphs, { anchor: options.centerVertical ? "ctr" : "t" });
+}
+function shapeRect(id, name, x, y, w, h, fill, line, prst = "roundRect") {
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${virtualToEmu(x)}" y="${virtualToEmu(y)}"/><a:ext cx="${virtualToEmu(w)}" cy="${virtualToEmu(h)}"/></a:xfrm><a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${hex3(fill)}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="${hex3(line)}"/></a:solidFill></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>`;
+}
+function lineShape(id, x1, y1, x2, y2, color) {
+  const x = Math.min(x1, x2), y = Math.min(y1, y2);
+  const w = Math.max(1, Math.abs(x2 - x1)), h = Math.max(1, Math.abs(y2 - y1));
+  const flipH = x2 < x1 ? ' flipH="1"' : "";
+  const flipV = y2 < y1 ? ' flipV="1"' : "";
+  return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="connector ${id}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm${flipH}${flipV}><a:off x="${virtualToEmu(x)}" y="${virtualToEmu(y)}"/><a:ext cx="${virtualToEmu(w)}" cy="${virtualToEmu(h)}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="19050"><a:solidFill><a:srgbClr val="${hex3(color)}"/></a:solidFill></a:ln></p:spPr></p:cxnSp>`;
+}
+function chartTypeXml(spec) {
+  const cats = `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$${spec.labels.length + 1}</c:f><c:strCache><c:ptCount val="${spec.labels.length}"/>${spec.labels.map((l, i) => `<c:pt idx="${i}"><c:v>${xmlEscape(l)}</c:v></c:pt>`).join("")}</c:strCache></c:strRef></c:cat>`;
+  const series = spec.series.map((s, si) => {
+    const col = String.fromCharCode(66 + si);
+    const tx2 = `<c:tx><c:strRef><c:f>Sheet1!$${col}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlEscape(s.name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>`;
+    const val = `<c:val><c:numRef><c:f>Sheet1!$${col}$2:$${col}$${spec.labels.length + 1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${s.values.length}"/>${s.values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join("")}</c:numCache></c:numRef></c:val>`;
+    if (spec.type === "line") return `<c:ser><c:idx val="${si}"/><c:order val="${si}"/>${tx2}${cats}${val}<c:smooth val="0"/></c:ser>`;
+    return `<c:ser><c:idx val="${si}"/><c:order val="${si}"/>${tx2}${cats}${val}</c:ser>`;
+  }).join("");
+  if (spec.type === "bar") return { tag: "barChart", inner: `<c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:axId val="111111111"/><c:axId val="222222222"/>`, axes: true };
+  if (spec.type === "line" || spec.type === "area") {
+    const tag = spec.type === "line" ? "lineChart" : "areaChart";
+    return { tag, inner: `<c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:axId val="111111111"/><c:axId val="222222222"/>`, axes: true };
+  }
+  if (spec.type === "donut") return { tag: "doughnutChart", inner: `<c:varyColors val="1"/><c:holeSize val="55"/>${series}<c:firstSliceAng val="0"/>`, axes: false };
+  return { tag: "pieChart", inner: `<c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/>`, axes: false };
+}
+function chartXml(spec, chartId, embeddedName) {
+  const t = chartTypeXml(spec);
+  const axes = t.axes ? `<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222222222"/><c:crosses val="autoZero"/></c:catAx><c:valAx><c:axId val="222222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111111111"/><c:crosses val="autoZero"/></c:valAx>` : "";
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart><c:plotArea><c:layout/><c:${t.tag}>${t.inner}</c:${t.tag}>${axes}</c:plotArea><c:plotVisOnly val="1"/></c:chart><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+}
+function embeddedSheetXml(spec) {
+  const cols = ["A", ...spec.series.map((_, i) => String.fromCharCode(66 + i))];
+  const row1 = cols.map((c, i) => `<c r="${c}1" t="inlineStr"><is><t>${xmlEscape(i === 0 ? "Category" : spec.series[i - 1].name)}</t></is></c>`).join("");
+  const rows = spec.labels.map((l, li) => {
+    const r = li + 2;
+    const cells = `<c r="A${r}" t="inlineStr"><is><t>${xmlEscape(l)}</t></is></c>${spec.series.map((s, si) => `<c r="${String.fromCharCode(66 + si)}${r}"><v>${Number(s.values[li] ?? 0)}</v></c>`).join("")}`;
+    return `<row r="${r}">${cells}</row>`;
+  }).join("");
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${row1}</row>${rows}</sheetData></worksheet>`;
+  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`;
+  return zipStore([
+    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>` },
+    { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: "xl/workbook.xml", data: wb },
+    { name: "xl/_rels/workbook.xml.rels", data: wbRels },
+    { name: "xl/worksheets/sheet1.xml", data: sheet }
+  ]);
+}
+function dataUrlImage(dataUrl) {
+  const m = /^data:([^;,]+);base64,(.*)$/.exec(dataUrl || "");
+  if (!m) return null;
+  const mime = m[1].toLowerCase();
+  const ext = mime.includes("jpeg") || mime.includes("jpg") ? "jpeg" : mime.includes("png") ? "png" : mime.includes("gif") ? "gif" : "";
+  if (!ext) return null;
+  try {
+    return { bytes: base64ToBytes(m[2] || ""), ext, mime };
+  } catch {
+    return null;
+  }
+}
+var TITLE = "Quiktools";
+var R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+var PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+function themeXml() {
+  const accent = (c) => `<a:srgbClr val="${hex3(c)}"/>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Quiktools"><a:themeElements><a:clrScheme name="Quiktools"><a:dk1><a:srgbClr val="111111"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="14315C"/></a:dk2><a:lt2><a:srgbClr val="F4F7FB"/></a:lt2>${["2563EB", "0EA5E9", "14B8A6", "F59E0B", "EF4444", "8B5CF6"].map((c, i) => `<a:accent${i + 1}>${accent(c)}</a:accent${i + 1}>`).join("")}<a:hlink><a:srgbClr val="2563EB"/></a:hlink><a:folHlink><a:srgbClr val="6B2F6B"/></a:folHlink></a:clrScheme><a:fontScheme name="Quiktools"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Quiktools"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
+}
+function compileDeckPptx(deck, layout) {
+  const warnings = [];
+  const theme = getDocumentTheme(deck.themeId);
+  const reportOnce = (code, message) => {
+    if (!warnings.some((w) => w.code === code)) warnings.push({ code, message });
+  };
+  if (layout.diagnostics.some((d) => d.severity === "error")) {
+    reportOnce("LAYOUT_OVERFLOW", "One or more slides still have unresolved overflow. Fix them before presenting; the PPTX text boxes use safe margins but text can clip in PowerPoint.");
+  }
+  const W = layout.canvas.width;
+  const H = layout.canvas.height;
+  const files = [];
+  const slideOverrides = [];
+  const presRels = [
+    { id: "rIdMaster", type: `${R_NS}/slideMaster`, target: "slideMasters/slideMaster1.xml" },
+    { id: "rIdNotesMaster", type: `${R_NS}/notesMaster`, target: "notesMasters/notesMaster1.xml" },
+    { id: "rIdTheme", type: `${R_NS}/theme`, target: "theme/theme1.xml" }
+  ];
+  const slideIds = [];
+  let mediaSeq = 0;
+  let chartSeq = 0;
+  let notesSeq = 0;
+  layout.slides.forEach((slide, index) => {
+    const slideNum = index + 1;
+    const slideRels = [{ id: "rIdLayout", type: `${R_NS}/slideLayout`, target: "../slideLayouts/slideLayout1.xml" }];
+    const shapes = [];
+    let shapeId = 2;
+    const colors = slide.cover ? { text: theme.coverText, muted: theme.coverText, accent: theme.coverText, surface: theme.coverBackground, border: theme.coverText } : { text: theme.text, muted: theme.muted, accent: theme.accent, surface: theme.surface, border: theme.border };
+    if (slide.cover) {
+      shapes.push(shapeRect(shapeId++, "cover background", 0, 0, W, H, theme.coverBackground, theme.coverBackground, "rect"));
+    } else {
+      shapes.push(shapeRect(shapeId++, "top accent bar", 0, 0, W, 8, theme.accent, theme.accent, "rect"));
+    }
+    for (const zone2 of Object.values(slide.zones)) {
+      const g2 = zone2.geometry;
+      if (zone2.contentType === "image" && zone2.image) {
+        const asset = zone2.image.assetId ? deck.assetsById[zone2.image.assetId] : void 0;
+        if (asset && asset.dataUrl) {
+          const decoded = dataUrlImage(asset.dataUrl);
+          if (decoded) {
+            mediaSeq += 1;
+            const relId = `rIdImg${mediaSeq}`;
+            const name = `image${mediaSeq}.${decoded.ext}`;
+            files.push({ name: `ppt/media/${name}`, data: decoded.bytes });
+            slideRels.push({ id: relId, type: `${R_NS}/image`, target: `../media/${name}` });
+            shapes.push(`<p:pic><p:nvPicPr><p:cNvPr id="${shapeId++}" name="${xmlEscape(asset.name || name)}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${virtualToEmu(g2.x)}" y="${virtualToEmu(g2.y)}"/><a:ext cx="${virtualToEmu(g2.w)}" cy="${virtualToEmu(g2.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`);
+            continue;
+          }
+        }
+        reportOnce("IMAGE_PLACEHOLDER", "One or more image zones had no embedded image data; a labeled placeholder shape was written.");
+        shapes.push(shapeRect(shapeId++, "image placeholder", g2.x, g2.y, g2.w, g2.h, theme.surface, theme.border, "rect"));
+        shapes.push(txBox(shapeId++, "image placeholder text", g2.x + 16, g2.y + g2.h / 2 - 24, g2.w - 32, 48, paraXml(textRunXml(zone2.image.query ? `Image: ${zone2.image.query}` : "Image placeholder", { sizePt: 14, color: theme.muted }), { align: "center" }), { anchor: "ctr" }));
+        continue;
+      }
+      if (zone2.contentType === "chart" && zone2.chart) {
+        chartSeq += 1;
+        const chartName = `chart${chartSeq}.xml`;
+        const embedName = `Microsoft_Excel_Worksheet${chartSeq}.xlsx`;
+        const relId = `rIdChart${chartSeq}`;
+        slideRels.push({ id: relId, type: `${R_NS}/chart`, target: `../charts/${chartName}` });
+        files.push({ name: `ppt/charts/${chartName}`, data: chartXml(zone2.chart, chartSeq, embedName) });
+        files.push({ name: `ppt/charts/_rels/${chartName}.rels`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${R_NS}/package" Target="../embeddings/${embedName}"/></Relationships>` });
+        files.push({ name: `ppt/embeddings/${embedName}`, data: embeddedSheetXml(zone2.chart) });
+        const pad = zone2.padding;
+        shapes.push(`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${shapeId++}" name="Chart ${chartSeq}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${virtualToEmu(g2.x + pad)}" y="${virtualToEmu(g2.y + pad)}"/><a:ext cx="${virtualToEmu(Math.max(40, g2.w - pad * 2))}" cy="${virtualToEmu(Math.max(30, g2.h - pad * 2))}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/></a:graphicData></a:graphic></p:graphicFrame>`);
+        slideOverrides.push(`/ppt/charts/${chartName}`);
+        continue;
+      }
+      if (zone2.contentType === "diagram" && zone2.diagram) {
+        const geo = layoutDiagram(zone2.diagram, Math.max(60, g2.w - zone2.padding * 2), Math.max(40, g2.h - zone2.padding * 2));
+        const ox = g2.x + zone2.padding, oy = g2.y + zone2.padding;
+        geo.connectors.forEach((conn) => {
+          const a = geo.boxes[conn.from], b = geo.boxes[conn.to];
+          if (!a || !b) return;
+          shapes.push(lineShape(shapeId++, ox + a.x + a.w / 2, oy + a.y + a.h / 2, ox + b.x + b.w / 2, oy + b.y + b.h / 2, theme.muted));
+        });
+        geo.boxes.forEach((box, bi) => {
+          const isHub = bi === 0;
+          shapes.push(shapeRect(shapeId++, `diagram node ${bi + 1}`, ox + box.x, oy + box.y, box.w, box.h, isHub ? theme.accent : theme.surface, isHub ? theme.accent : theme.border, box.shape === "ellipse" ? "ellipse" : "roundRect"));
+          const fontSize = Math.max(9, Math.min(13, box.w / 12));
+          shapes.push(txBox(shapeId++, `diagram label ${bi + 1}`, ox + box.x + 4, oy + box.y + 4, Math.max(10, box.w - 8), Math.max(10, box.h - 8), paraXml(textRunXml(box.label, { sizePt: fontSize, bold: isHub, color: isHub ? theme.accentText : theme.text }), { align: "center" }), { anchor: "ctr" }));
+        });
+        continue;
+      }
+      if (zone2.contentType === "kpis" && zone2.kpis) {
+        const gap = 14;
+        const count = zone2.kpis.length;
+        const cardW = (g2.w - gap * (count - 1)) / count;
+        zone2.kpis.forEach((k, i) => {
+          const cx2 = g2.x + i * (cardW + gap);
+          shapes.push(shapeRect(shapeId++, `kpi card ${i + 1}`, cx2, g2.y, cardW, g2.h, colors.surface, colors.border, "roundRect"));
+          shapes.push(txBox(shapeId++, `kpi label ${i + 1}`, cx2 + 8, g2.y + 8, cardW - 16, 36, paraXml(textRunXml(k.label, { sizePt: 12, bold: true, color: colors.muted }), {}), {}));
+          shapes.push(txBox(shapeId++, `kpi value ${i + 1}`, cx2 + 8, g2.y + g2.h / 2 - zone2.fontSize * 0.9, cardW - 16, zone2.fontSize * 2.1, paraXml(textRunXml(k.value, { sizePt: zone2.fontSize, bold: true, color: colors.accent }), {}), {}));
+          if (k.note) shapes.push(txBox(shapeId++, `kpi note ${i + 1}`, cx2 + 8, g2.y + g2.h - 30, cardW - 16, 24, paraXml(textRunXml(k.note, { sizePt: 10.5, color: colors.muted }), {}), {}));
+        });
+        continue;
+      }
+      if (zone2.contentType === "bullets" || zone2.contentType === "text" || zone2.contentType === "title") {
+        shapes.push(safeTextZone(zone2, colors, { centerVertical: slide.cover && zone2.contentType === "title" }).replace('id="0"', `id="${shapeId++}"`).replace('name="', `name="${zone2.zoneId}-`));
+      }
+    }
+    const notes = slide.speakerNotes && slide.speakerNotes.trim();
+    if (notes) {
+      notesSeq += 1;
+      const notesFile = `notesSlide${notesSeq}.xml`;
+      slideRels.push({ id: `rIdNotes${notesSeq}`, type: `${R_NS}/notesSlide`, target: `../notesSlides/${notesFile}` });
+      files.push({
+        name: `ppt/notesSlides/${notesFile}`,
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:notes ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="3657600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${notes.split(/\n+/).map((line) => paraXml(textRunXml(line, { sizePt: 14, color: "#111111" }), {})).join("")}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`
+      });
+      files.push({
+        name: `ppt/notesSlides/_rels/${notesFile}.rels`,
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${R_NS}/notesMaster" Target="../notesMasters/notesMaster1.xml"/><Relationship Id="rId2" Type="${R_NS}/slide" Target="../slides/slide${slideNum}.xml"/></Relationships>`
+      });
+      slideOverrides.push(`/ppt/notesSlides/${notesFile}`);
+    }
+    const slideFile = `slide${slideNum}.xml`;
+    const slideXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${shapes.join("")}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+    files.push({ name: `ppt/slides/${slideFile}`, data: slideXml });
+    files.push({
+      name: `ppt/slides/_rels/${slideFile}.rels`,
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}">${slideRels.map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${r.target}"/>`).join("")}</Relationships>`
+    });
+    slideOverrides.push(`/ppt/slides/${slideFile}`);
+    const presRelId = `rIdSlide${slideNum}`;
+    presRels.push({ id: presRelId, type: `${R_NS}/slide`, target: `slides/${slideFile}` });
+    slideIds.push(`<p:sldId id="${255 + slideNum}" r:id="${presRelId}"/>`);
+  });
+  const cx = virtualToEmu(W);
+  const cy = virtualToEmu(H);
+  const presentation = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rIdNotesMaster"/></p:notesMasterIdLst><p:sldIdLst>${slideIds.join("")}</p:sldIdLst><p:sldSz cx="${cx}" cy="${cy}" type="${deck.slideSize === "4:3" ? "screen4x3" : "screen16x9"}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`;
+  const presentationRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}">${presRels.map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${r.target}"/>`).join("")}</Relationships>`;
+  const spTreeBase = `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`;
+  const slideMaster = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster ${NS}><p:cSld><p:spTree>${spTreeBase}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="3200" b="1"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="2000"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>`;
+  const slideMasterRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${R_NS}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="${R_NS}/theme" Target="../theme/theme1.xml"/></Relationships>`;
+  const slideLayout = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="blank" preserve="1"><p:cSld name="Blank"><p:spTree>${spTreeBase}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
+  const slideLayoutRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${R_NS}/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`;
+  const notesMaster = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:notesMaster ${NS}><p:cSld><p:spTree>${spTreeBase}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:notesMaster>`;
+  const notesMasterRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${R_NS}/theme" Target="../theme/theme1.xml"/></Relationships>`;
+  const baseOverrides = [
+    ["/ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"],
+    ["/ppt/slideMasters/slideMaster1.xml", "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"],
+    ["/ppt/slideLayouts/slideLayout1.xml", "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"],
+    ["/ppt/notesMasters/notesMaster1.xml", "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"],
+    ["/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml"],
+    ["/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml"],
+    ["/docProps/app.xml", "application/vnd.openxmlformats-officedocument.extended-properties+xml"]
+  ];
+  const overrides = [
+    ...baseOverrides,
+    ...layout.slides.map((_, i) => [`/ppt/slides/slide${i + 1}.xml`, "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"]),
+    ...slideOverrides.map((part) => [part, part.includes("/charts/") ? "application/vnd.openxmlformats-officedocument.drawingml.chart+xml" : "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"])
+  ];
+  const imageDefaults = [...new Set(files.filter((f) => f.name.startsWith("ppt/media/")).map((f) => f.name.split(".").pop()))];
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${imageDefaults.map((ext) => `<Default Extension="${ext}" ContentType="image/${ext}"/>`).join("")}<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>${overrides.map(([part, ct]) => `<Override PartName="${part}" ContentType="${ct}"/>`).join("")}</Types>`;
+  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${R_NS}/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${R_NS}/extended-properties" Target="docProps/app.xml"/></Relationships>`;
+  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEscape(deck.metadata.title)}</dc:title><dc:creator>${TITLE}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${xmlEscape(deck.metadata.createdAt)}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${xmlEscape(deck.metadata.updatedAt)}</dcterms:modified></cp:coreProperties>`;
+  const appXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Quiktools</Application><Slides>${layout.slides.length}</Slides></Properties>`;
+  files.unshift(
+    { name: "[Content_Types].xml", data: contentTypes },
+    { name: "_rels/.rels", data: rootRels },
+    { name: "ppt/presentation.xml", data: presentation },
+    { name: "ppt/_rels/presentation.xml.rels", data: presentationRels },
+    { name: "ppt/slideMasters/slideMaster1.xml", data: slideMaster },
+    { name: "ppt/slideMasters/_rels/slideMaster1.xml.rels", data: slideMasterRels },
+    { name: "ppt/slideLayouts/slideLayout1.xml", data: slideLayout },
+    { name: "ppt/slideLayouts/_rels/slideLayout1.xml.rels", data: slideLayoutRels },
+    { name: "ppt/notesMasters/notesMaster1.xml", data: notesMaster },
+    { name: "ppt/notesMasters/_rels/notesMaster1.xml.rels", data: notesMasterRels },
+    { name: "ppt/theme/theme1.xml", data: themeXml() },
+    { name: "docProps/core.xml", data: coreXml },
+    { name: "docProps/app.xml", data: appXml }
+  );
+  void inchesToEmu;
+  void ptToEmu;
+  const bytes = zipStore(files);
+  const integrity = verifyZipParts(bytes, ["[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml", "ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml", "ppt/theme/theme1.xml"]);
+  if (!integrity.ok) {
+    return { ok: false, name: `${safeFileName(deck.metadata.title, "presentation")}.pptx`, warnings, error: `PPTX archive is missing parts: ${integrity.missing.join(", ")}` };
+  }
+  return { ok: true, bytes, warnings, name: `${safeFileName(deck.metadata.title, "presentation")}.pptx` };
+}
+
+// harness/src/docgen/ai/middleware.ts
+function normalizeWhitespace(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t]+/g, " ").trim()).join("\n").trim();
+}
+function coerceNumber(value) {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "" && /^-?\d+(\.\d+)?$/.test(value.trim())) return Number(value.trim());
+  return value;
+}
+function normalizeThemeId(value) {
+  if (typeof value !== "string") return value;
+  const raw = value.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  const aliases = {
+    default: "classic",
+    business: "classic",
+    navy: "classic",
+    corporate: "classic",
+    professional: "classic",
+    blue: "modern",
+    clean: "modern",
+    contemporary: "modern",
+    monochrome: "ink",
+    black: "ink",
+    minimal: "ink",
+    green: "forest",
+    nature: "forest",
+    purple: "plum",
+    violet: "plum",
+    aqua: "teal",
+    cyan: "teal"
+  };
+  if (THEME_IDS.includes(raw)) return raw;
+  return aliases[raw] || value.trim().toLowerCase();
+}
+function normalizeDensity(value) {
+  if (typeof value !== "string") return value;
+  const raw = value.trim().toLowerCase();
+  const map2 = { normal: "comfortable", default: "comfortable", tight: "compact", dense: "compact", small: "compact", loose: "spacious", airy: "spacious", large: "spacious" };
+  return ["compact", "comfortable", "spacious"].includes(raw) ? raw : map2[raw] || raw;
+}
+function normalizeBlockType(value) {
+  if (typeof value !== "string") return value;
+  const raw = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const map2 = {
+    title: "heading",
+    h1: "heading",
+    h2: "heading",
+    h3: "heading",
+    header: "heading",
+    headline: "heading",
+    text: "paragraph",
+    body: "paragraph",
+    para: "paragraph",
+    content: "paragraph",
+    bullet: "bullets",
+    bullet_list: "bullets",
+    list: "bullets",
+    unordered_list: "bullets",
+    numbered_list: "numbers",
+    number_list: "numbers",
+    ordered_list: "numbers",
+    numberedlist: "numbers",
+    list_item: "bullets",
+    blockquote: "quote",
+    call_out: "callout",
+    note: "callout",
+    info_box: "callout",
+    alert: "callout",
+    hr: "divider",
+    separator: "divider",
+    line: "divider",
+    rule: "divider",
+    image_slot: "image",
+    picture: "image",
+    photo: "image",
+    media: "image",
+    figure: "image",
+    graph: "chart",
+    chart_block: "chart",
+    process: "diagram",
+    diagram_block: "diagram",
+    flow: "diagram",
+    data_table: "table",
+    tabular: "table"
+  };
+  return map2[raw] || raw;
+}
+function normalizeChartType(value) {
+  if (typeof value !== "string") return value;
+  const raw = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const map2 = { column: "bar", column_chart: "bar", bargraph: "bar", bar_chart: "bar", line_chart: "line", linegraph: "line", doughnut: "donut", donut_chart: "donut", doughnut_chart: "donut", pie_chart: "pie", area_chart: "area" };
+  return map2[raw] || raw;
+}
+function normalizeDiagramType(value) {
+  if (typeof value !== "string") return value;
+  const raw = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const map2 = {
+    process_steps: "process",
+    steps: "process",
+    workflow: "process",
+    flow: "process",
+    horizontal_process: "process",
+    funnel_chart: "funnel",
+    funnel_stages: "funnel",
+    cycle_diagram: "cycle",
+    circular: "cycle",
+    loop: "cycle",
+    tree: "hierarchy",
+    org_chart: "hierarchy",
+    pyramid: "hierarchy",
+    quadrant_2x2: "quadrant",
+    matrix: "quadrant",
+    "2x2": "quadrant",
+    timeline_vertical: "timeline",
+    roadmap: "timeline",
+    chronology: "timeline",
+    hub_and_spoke: "hub_spoke",
+    hub: "hub_spoke",
+    star: "hub_spoke",
+    mindmap: "hub_spoke"
+  };
+  return map2[raw] || raw;
+}
+function normalizeTable(table) {
+  if (!table || typeof table !== "object" || Array.isArray(table)) return table;
+  const t = table;
+  const out = { ...t };
+  if (Array.isArray(out.headers)) out.headers = out.headers.map((h) => normalizeWhitespace(h));
+  if (Array.isArray(out.rows)) {
+    out.rows = out.rows.map((row) => {
+      if (Array.isArray(row)) return row.map((c) => c == null ? "" : String(c));
+      if (row && typeof row === "object") {
+        const headers = Array.isArray(out.headers) ? out.headers.map((h) => String(h)) : [];
+        return headers.map((h) => {
+          const val = row[h];
+          if (val !== void 0) return val == null ? "" : String(val);
+          const key = Object.keys(row).find((k) => k.toLowerCase() === h.toLowerCase());
+          const v = key ? row[key] : "";
+          return v == null ? "" : String(v);
+        });
+      }
+      return [String(row ?? "")];
+    });
+  }
+  return out;
+}
+function normalizeMediaSlot(media) {
+  if (!media || typeof media !== "object" || Array.isArray(media)) return media;
+  const m = media;
+  const out = { ...m };
+  if (typeof out.aspectRatio === "string") {
+    const raw = out.aspectRatio.trim();
+    const ratio = /^(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)$/i.exec(raw);
+    if (ratio) out.aspectRatio = Number(ratio[1]) / Number(ratio[2]);
+    else if (/^\d+(\.\d+)?$/.test(raw)) out.aspectRatio = Number(raw);
+  }
+  if (typeof out.fit === "string") {
+    const f = out.fit.trim().toLowerCase();
+    out.fit = f === "fill" || f === "crop" || f === "cover" ? "cover" : f === "fit" || f === "contain" || f === "inside" ? "contain" : f;
+  }
+  return out;
+}
+function normalizeChart(chart) {
+  if (!chart || typeof chart !== "object" || Array.isArray(chart)) return chart;
+  const c = chart;
+  const out = { ...c };
+  if (out.type !== void 0) out.type = normalizeChartType(out.type);
+  if (Array.isArray(out.series)) {
+    out.series = out.series.map((s) => {
+      if (!s || typeof s !== "object") return s;
+      const ss = s;
+      const vals = Array.isArray(ss.values) ? ss.values.map((v) => {
+        if (typeof v === "number") return v;
+        if (typeof v === "string") {
+          const n = Number(v.replace(/[₹$€£,\s%]/g, ""));
+          return Number.isFinite(n) && v.trim() !== "" ? n : v;
+        }
+        return v;
+      }) : ss.values;
+      return { ...ss, values: vals };
+    });
+  }
+  return out;
+}
+function normalizeDiagram(diagram) {
+  if (!diagram || typeof diagram !== "object" || Array.isArray(diagram)) return diagram;
+  const d = diagram;
+  const out = { ...d };
+  if (out.type !== void 0) out.type = normalizeDiagramType(out.type);
+  if (Array.isArray(out.nodes)) {
+    out.nodes = out.nodes.map((n) => typeof n === "string" ? { label: normalizeWhitespace(n) } : n);
+  }
+  return out;
+}
+function normalizeBlockInput(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const b = raw;
+  const out = { ...b };
+  if (out.type !== void 0) out.type = normalizeBlockType(out.type);
+  if (typeof out.text === "string") out.text = normalizeWhitespace(out.text);
+  if (out.level !== void 0) {
+    if (typeof out.level === "string") {
+      const m = /^h?([123])$/i.exec(out.level.trim());
+      if (m) out.level = Number(m[1]);
+    }
+    out.level = coerceNumber(out.level);
+  }
+  if (typeof out.items === "string") out.items = out.items.split(/\n+/).map((s) => normalizeWhitespace(s)).filter(Boolean);
+  if (Array.isArray(out.items)) out.items = out.items.map((i) => normalizeWhitespace(i));
+  if (out.table !== void 0) out.table = normalizeTable(out.table);
+  if (out.media !== void 0) out.media = normalizeMediaSlot(out.media);
+  if (out.chart !== void 0) out.chart = normalizeChart(out.chart);
+  if (out.diagram !== void 0) out.diagram = normalizeDiagram(out.diagram);
+  if (out.type === "image" && out.media && typeof out.media === "object" && out.media.fit === void 0) {
+    out.media = { ...out.media, fit: "cover" };
+  }
+  return out;
+}
+var CONTENT_TYPE_ALIASES = {
+  heading: "title",
+  headline: "title",
+  string: "text",
+  body: "text",
+  paragraph: "text",
+  text_block: "text",
+  list: "bullets",
+  bullet_list: "bullets",
+  bullets_list: "bullets",
+  points: "bullets",
+  key_points: "bullets",
+  metrics: "kpis",
+  kpi: "kpis",
+  stats: "kpis",
+  numbers: "kpis",
+  graph: "chart",
+  graph_data: "chart",
+  flow: "diagram",
+  flowchart: "diagram",
+  picture: "image",
+  photo: "image",
+  media: "image"
+};
+function normalizeZoneContentType(value) {
+  if (typeof value !== "string") return value;
+  const raw = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return CONTENT_TYPE_ALIASES[raw] || raw;
+}
+function normalizeZoneEntry(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const z2 = raw;
+  const out = { ...z2 };
+  if (out.contentType !== void 0) out.contentType = normalizeZoneContentType(out.contentType);
+  let ct = String(out.contentType || "");
+  if ((!ct || ct === "text") && out.content && typeof out.content === "object" && !Array.isArray(out.content)) {
+    const obj = out.content;
+    const diagramTypes = ["process", "funnel", "cycle", "hierarchy", "quadrant", "timeline", "hub_spoke"];
+    if (Array.isArray(obj.labels) && Array.isArray(obj.series) && typeof obj.type === "string" && ["bar", "line", "pie", "donut", "area"].includes(normalizeChartType(obj.type))) {
+      ct = "chart";
+      out.contentType = "chart";
+      out.content = normalizeChart(obj);
+    } else if (Array.isArray(obj.nodes) && typeof obj.type === "string" && diagramTypes.includes(normalizeDiagramType(obj.type))) {
+      ct = "diagram";
+      out.contentType = "diagram";
+      out.content = normalizeDiagram(obj);
+    } else if (typeof obj.aspectRatio === "number") {
+      ct = "image";
+      out.contentType = "image";
+      out.content = normalizeMediaSlot(obj);
+    }
+  }
+  if (out.content && typeof out.content === "object" && !Array.isArray(out.content)) {
+    const obj = out.content;
+    if (ct === "chart") out.content = normalizeChart(obj);
+    else if (ct === "diagram") out.content = normalizeDiagram(obj);
+    else if (ct === "image") out.content = normalizeMediaSlot(obj);
+    else if (ct === "kpis" && Array.isArray(obj.items)) out.content = { ...obj, items: obj.items.map((k) => ({ ...k, value: k?.value != null && typeof k.value !== "object" ? String(k.value) : k?.value })) };
+  }
+  if (Array.isArray(out.content) && ct === "kpis") {
+    out.content = out.content.map((k) => ({ ...k, value: k?.value != null && typeof k.value !== "object" ? String(k.value) : k?.value }));
+  }
+  if (typeof out.content === "string") out.content = normalizeWhitespace(out.content) || out.content;
+  if (ct === "bullets" && typeof out.content === "string") {
+    out.content = out.content.split(/\n+/).map((s) => s.replace(/^[-*•]\s*/, "").trim()).filter(Boolean);
+  }
+  if (Array.isArray(out.content) && ct === "bullets") out.content = out.content.map((i) => normalizeWhitespace(i)).filter(Boolean);
+  if (out.content && typeof out.content === "object" && !Array.isArray(out.content) && typeof out.content.text === "string") {
+    out.content = { ...out.content, text: normalizeWhitespace(out.content.text) };
+  }
+  return out;
+}
+function normalizeZones(zones) {
+  if (!zones || typeof zones !== "object" || Array.isArray(zones)) return zones;
+  const out = {};
+  for (const [k, v] of Object.entries(zones)) {
+    const key = String(k).trim().toLowerCase().replace(/[\s-]+/g, "_");
+    out[key] = normalizeZoneEntry(v);
+  }
+  return out;
+}
+function normalizeToolArgs(toolName, rawArgs) {
+  if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) return rawArgs;
+  const args = { ...rawArgs };
+  if (args.themeId !== void 0) args.themeId = normalizeThemeId(args.themeId);
+  if (args.density !== void 0) args.density = normalizeDensity(args.density);
+  if (args.icon !== void 0 && typeof args.icon === "string") args.icon = resolveIcon(args.icon).icon;
+  if (args.aspectRatio !== void 0 && typeof args.aspectRatio === "string") {
+    const raw = args.aspectRatio.trim();
+    const m = /^(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)$/i.exec(raw);
+    if (m) args.aspectRatio = Number(m[1]) / Number(m[2]);
+  }
+  if (args.fit !== void 0 && typeof args.fit === "string") {
+    const f = args.fit.trim().toLowerCase();
+    args.fit = ["fill", "crop", "cover"].includes(f) ? "cover" : ["fit", "contain", "inside"].includes(f) ? "contain" : f;
+  }
+  if (args.idempotencyKey !== void 0 && typeof args.idempotencyKey === "number") args.idempotencyKey = String(args.idempotencyKey);
+  if (Array.isArray(args.sections)) {
+    args.sections = args.sections.map((sec) => {
+      if (!sec || typeof sec !== "object") return sec;
+      const s = { ...sec };
+      if (typeof s.heading === "string") s.heading = normalizeWhitespace(s.heading);
+      if (Array.isArray(s.blocks)) s.blocks = s.blocks.map(normalizeBlockInput);
+      return s;
+    });
+  }
+  if (Array.isArray(args.blocks)) args.blocks = args.blocks.map(normalizeBlockInput);
+  if (args.block && typeof args.block === "object") args.block = normalizeBlockInput(args.block);
+  if (args.patch && typeof args.patch === "object" && !Array.isArray(args.patch)) {
+    const p = { ...args.patch };
+    if (typeof p.text === "string") p.text = normalizeWhitespace(p.text);
+    if (typeof p.items === "string") p.items = p.items.split(/\n+/).map((s) => normalizeWhitespace(s)).filter(Boolean);
+    if (Array.isArray(p.items)) p.items = p.items.map((i) => normalizeWhitespace(i));
+    if (p.level !== void 0) p.level = coerceNumber(p.level);
+    if (p.table !== void 0) p.table = normalizeTable(p.table);
+    if (p.media !== void 0) p.media = normalizeMediaSlot(p.media);
+    if (p.chart !== void 0) p.chart = normalizeChart(p.chart);
+    if (p.diagram !== void 0) p.diagram = normalizeDiagram(p.diagram);
+    args.patch = p;
+  }
+  if (args.table && typeof args.table === "object") args.table = normalizeTable(args.table);
+  if (args.chart !== void 0) args.chart = normalizeChart(args.chart);
+  if (args.diagram !== void 0) args.diagram = normalizeDiagram(args.diagram);
+  if (args.image !== void 0) args.image = normalizeMediaSlot(args.image);
+  if (args.zones !== void 0) args.zones = normalizeZones(args.zones);
+  if (args.slide && typeof args.slide === "object" && !Array.isArray(args.slide)) {
+    const s = { ...args.slide };
+    if (s.zones !== void 0) s.zones = normalizeZones(s.zones);
+    args.slide = s;
+  }
+  if (Array.isArray(args.slides)) {
+    args.slides = args.slides.map((sl) => {
+      if (!sl || typeof sl !== "object") return sl;
+      const s = { ...sl };
+      if (s.zones !== void 0) s.zones = normalizeZones(s.zones);
+      if (s.layoutId !== void 0 && typeof s.layoutId === "string") s.layoutId = s.layoutId.trim().toLowerCase().replace(/[\s-]+/g, "_");
+      return s;
+    });
+  }
+  if (args.layoutId !== void 0 && typeof args.layoutId === "string") args.layoutId = args.layoutId.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (args.zoneId !== void 0 && typeof args.zoneId === "string") args.zoneId = args.zoneId.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (args.contentType !== void 0) args.contentType = normalizeZoneContentType(args.contentType);
+  if (args.contentType === "bullets" && typeof args.content === "string") args.content = args.content.split(/\n+/).map((s) => s.replace(/^[-*•]\s*/, "").trim()).filter(Boolean);
+  if (args.content && typeof args.content === "object" && !Array.isArray(args.content)) {
+    const ct = String(args.contentType || "");
+    if (ct === "chart") args.content = normalizeChart(args.content);
+    else if (ct === "diagram") args.content = normalizeDiagram(args.content);
+    else if (ct === "image") args.content = normalizeMediaSlot(args.content);
+  }
+  if (typeof args.heading === "string") args.heading = normalizeWhitespace(args.heading);
+  if (typeof args.title === "string") args.title = normalizeWhitespace(args.title);
+  if (typeof args.caption === "string") args.caption = normalizeWhitespace(args.caption);
+  if (typeof args.query === "string") args.query = normalizeWhitespace(args.query);
+  if (typeof args.speakerNotes === "string") args.speakerNotes = normalizeWhitespace(args.speakerNotes);
+  if (typeof args.source === "string") args.source = normalizeWhitespace(args.source);
+  if (toolName === "doc_add_table" && args.headers !== void 0 && args.rows !== void 0 && args.table === void 0) {
+    args.table = normalizeTable({ headers: args.headers, rows: args.rows, ...args.caption ? { caption: args.caption } : {}, ...args.source ? { source: args.source } : {} });
+    delete args.headers;
+    delete args.rows;
+  }
+  if (args.tocEnabled !== void 0) args.tocEnabled = args.tocEnabled === "true" ? true : args.tocEnabled === "false" ? false : Boolean(args.tocEnabled);
+  void toolName;
+  return args;
+}
+function receiptFromCommand(receipt) {
+  return {
+    status: receipt.status,
+    revision: receipt.revision,
+    createdIds: receipt.createdIds.slice(),
+    updatedIds: receipt.updatedIds.slice(),
+    issues: receipt.issues.map((i) => ({ code: i.code, ...i.targetId ? { targetId: i.targetId } : {}, hint: i.hint }))
+  };
+}
+function rejectedReceipt(code, hint, revision = 0, targetId) {
+  return { status: "REJECTED", revision, createdIds: [], updatedIds: [], issues: [{ code, ...targetId ? { targetId } : {}, hint }] };
+}
+function receiptSummary(receipt, createdLabel = "created", updatedLabel = "updated") {
+  if (receipt.status === "REJECTED") {
+    return `REJECTED: ${receipt.issues.map((i) => i.hint).join(" ") || "The operation was not applied."}`;
+  }
+  const bits = [];
+  if (receipt.createdIds.length) bits.push(`${createdLabel}: ${receipt.createdIds.join(", ")}`);
+  if (receipt.updatedIds.length) bits.push(`${updatedLabel}: ${receipt.updatedIds.slice(0, 8).join(", ")}${receipt.updatedIds.length > 8 ? "\u2026" : ""}`);
+  const warn = receipt.issues.length ? ` Notes: ${receipt.issues.map((i) => `${i.code}${i.targetId ? ` (${i.targetId})` : ""}: ${i.hint}`).join("; ")}` : "";
+  return `${receipt.status} at revision ${receipt.revision}${bits.length ? ` \xB7 ${bits.join(" \xB7 ")}` : ""}.${warn}`;
+}
+
+// harness/src/tools/docgen-tools.ts
+init_zod();
+var pageSetupInput = external_exports.object({
+  preset: external_exports.enum(["A4", "Letter", "Legal"]).optional(),
+  orientation: external_exports.enum(["portrait", "landscape"]).optional(),
+  columns: external_exports.union([external_exports.literal(1), external_exports.literal(2)]).optional(),
+  margins: external_exports.object({
+    top: external_exports.number().min(0).max(144),
+    right: external_exports.number().min(0).max(144),
+    bottom: external_exports.number().min(0).max(144),
+    left: external_exports.number().min(0).max(144)
+  }).strict().optional()
+}).strict();
+var blockInputSchema = external_exports.object({
+  type: external_exports.enum(["heading", "paragraph", "bullets", "numbers", "quote", "divider", "callout", "table", "image", "chart", "diagram"]),
+  text: external_exports.string().max(2e5).optional(),
+  level: external_exports.union([external_exports.literal(1), external_exports.literal(2), external_exports.literal(3)]).optional(),
+  items: external_exports.array(external_exports.string().max(4e3)).max(300).optional(),
+  tone: external_exports.enum(["info", "warn", "success"]).optional(),
+  table: external_exports.object({
+    headers: external_exports.array(external_exports.string().max(160)).min(1).max(20),
+    rows: external_exports.array(external_exports.array(external_exports.string().max(4e3)).max(20)).max(500),
+    caption: external_exports.string().max(240).optional(),
+    source: external_exports.string().max(240).optional()
+  }).strict().optional(),
+  media: external_exports.object({
+    assetId: external_exports.string().max(120).optional(),
+    aspectRatio: external_exports.number().positive().max(20),
+    fit: external_exports.enum(["cover", "contain"]),
+    query: external_exports.string().max(240).optional(),
+    caption: external_exports.string().max(300).optional(),
+    loading: external_exports.boolean().optional()
+  }).strict().optional(),
+  chart: external_exports.object({
+    type: external_exports.enum(["bar", "line", "pie", "donut", "area"]),
+    labels: external_exports.array(external_exports.string().max(120)).min(1).max(40),
+    series: external_exports.array(external_exports.object({ name: external_exports.string().max(120), values: external_exports.array(external_exports.number().finite()).max(40) }).strict()).min(1).max(8),
+    units: external_exports.string().max(30).optional(),
+    source: external_exports.string().max(240).optional(),
+    highlightIndex: external_exports.number().int().min(0).max(39).optional()
+  }).strict().optional(),
+  diagram: external_exports.object({
+    type: external_exports.enum(["process", "funnel", "cycle", "hierarchy", "quadrant", "timeline", "hub_spoke"]),
+    nodes: external_exports.array(external_exports.object({ id: external_exports.string().max(60).optional(), label: external_exports.string().min(1).max(160), detail: external_exports.string().max(400).optional() }).strict()).min(1).max(24),
+    title: external_exports.string().max(160).optional()
+  }).strict().optional()
+}).strict();
+var zoneInputSchema = external_exports.object({
+  contentType: external_exports.string().trim().max(40).optional(),
+  content: external_exports.unknown(),
+  locked: external_exports.boolean().optional(),
+  manualOverride: external_exports.boolean().optional(),
+  geometry: external_exports.object({
+    x: external_exports.number().min(0).max(1280),
+    y: external_exports.number().min(0).max(720),
+    w: external_exports.number().positive().max(1280),
+    h: external_exports.number().positive().max(720)
+  }).strict().optional()
+}).strict();
+var zonesSchema = external_exports.record(external_exports.string().min(1).max(60), zoneInputSchema);
+var setThemeSchema = external_exports.object({
+  themeId: external_exports.enum(THEME_IDS),
+  density: external_exports.enum(["compact", "comfortable", "spacious"]).optional()
+}).strict();
+var getOutlineSummarySchema = external_exports.object({}).strict();
+var inspectLayoutSchema = external_exports.object({
+  target: external_exports.enum(["active", "document", "deck"]).optional()
+}).strict();
+var requestMediaSlotSchema = external_exports.object({
+  aspectRatio: external_exports.number().positive().min(0.1).max(20),
+  query: external_exports.string().max(240).optional(),
+  fit: external_exports.enum(["cover", "contain"]).optional(),
+  caption: external_exports.string().max(300).optional(),
+  blockId: external_exports.string().max(120).optional(),
+  slideId: external_exports.string().max(120).optional(),
+  zoneId: external_exports.string().max(60).optional()
+}).strict();
+var docCreateOutlineSchema = external_exports.object({
+  title: external_exports.string().trim().min(1).max(200),
+  themeId: external_exports.enum(THEME_IDS).optional(),
+  density: external_exports.enum(["compact", "comfortable", "spacious"]).optional(),
+  tocEnabled: external_exports.boolean().optional(),
+  pageSetup: pageSetupInput.optional(),
+  sections: external_exports.array(external_exports.object({
+    heading: external_exports.string().trim().min(1).max(200),
+    blocks: external_exports.array(blockInputSchema).max(20).optional()
+  }).strict()).min(1).max(40),
+  idempotencyKey: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var docAppendBlocksSchema = external_exports.object({
+  sectionId: external_exports.string().max(120).optional(),
+  sectionHeading: external_exports.string().max(200).optional(),
+  blocks: external_exports.array(blockInputSchema).min(1).max(3),
+  idempotencyKey: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var docAddTableSchema = external_exports.object({
+  sectionId: external_exports.string().max(120).optional(),
+  sectionHeading: external_exports.string().max(200).optional(),
+  table: external_exports.object({
+    headers: external_exports.array(external_exports.string().max(160)).min(1).max(20),
+    rows: external_exports.array(external_exports.array(external_exports.string().max(4e3)).max(20)).max(500),
+    caption: external_exports.string().max(240).optional(),
+    source: external_exports.string().max(240).optional()
+  }).strict(),
+  idempotencyKey: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var docAddVisualSchema = external_exports.object({
+  sectionId: external_exports.string().max(120).optional(),
+  sectionHeading: external_exports.string().max(200).optional(),
+  kind: external_exports.enum(["chart", "diagram", "image"]),
+  chart: blockInputSchema.shape.chart,
+  diagram: blockInputSchema.shape.diagram,
+  image: blockInputSchema.shape.media,
+  idempotencyKey: external_exports.string().trim().min(1).max(120).optional()
+}).strict().refine((v) => v.kind === "chart" && v.chart || v.kind === "diagram" && v.diagram || v.kind === "image" && v.image, {
+  message: "Provide the matching field: chart for kind=chart, diagram for kind=diagram, image for kind=image."
+});
+var docPatchBlockSchema = external_exports.object({
+  blockId: external_exports.string().min(1).max(120),
+  patch: external_exports.object({
+    text: external_exports.string().max(2e5).optional(),
+    level: external_exports.union([external_exports.literal(1), external_exports.literal(2), external_exports.literal(3)]).optional(),
+    items: external_exports.array(external_exports.string().max(4e3)).max(300).optional(),
+    tone: external_exports.enum(["info", "warn", "success"]).optional(),
+    table: blockInputSchema.shape.table,
+    media: blockInputSchema.shape.media,
+    chart: blockInputSchema.shape.chart,
+    diagram: blockInputSchema.shape.diagram
+  }).strict().refine((v) => Object.keys(v).length > 0, { message: 'Provide at least one field in "patch".' }),
+  force: external_exports.boolean().optional()
+}).strict();
+var slideCreateOutlineSchema = external_exports.object({
+  title: external_exports.string().trim().min(1).max(200),
+  themeId: external_exports.enum(THEME_IDS).optional(),
+  density: external_exports.enum(["compact", "comfortable", "spacious"]).optional(),
+  slideSize: external_exports.enum(["16:9", "4:3"]).optional(),
+  slides: external_exports.array(external_exports.object({
+    layoutId: external_exports.string().trim().min(1).max(80),
+    zones: zonesSchema.optional(),
+    speakerNotes: external_exports.string().max(2e4).optional()
+  }).strict()).min(1).max(80),
+  idempotencyKey: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var slideCreateSchema = external_exports.object({
+  layoutId: external_exports.string().trim().min(1).max(80),
+  zones: zonesSchema.optional(),
+  speakerNotes: external_exports.string().max(2e4).optional(),
+  position: external_exports.number().int().min(0).max(500).optional(),
+  idempotencyKey: external_exports.string().trim().min(1).max(120).optional()
+}).strict();
+var slidePatchZoneSchema = external_exports.object({
+  slideId: external_exports.string().min(1).max(120),
+  zoneId: external_exports.string().trim().min(1).max(60),
+  contentType: external_exports.string().max(40).optional(),
+  content: external_exports.unknown(),
+  force: external_exports.boolean().optional()
+}).strict();
+var slideSplitSchema = external_exports.object({
+  slideId: external_exports.string().min(1).max(120),
+  layoutId: external_exports.string().trim().min(1).max(80).optional(),
+  zones: zonesSchema,
+  speakerNotes: external_exports.string().max(2e4).optional()
+}).strict();
+var slideAddVisualSchema = external_exports.object({
+  slideId: external_exports.string().min(1).max(120),
+  zoneId: external_exports.string().trim().min(1).max(60).optional(),
+  kind: external_exports.enum(["chart", "diagram", "image"]),
+  chart: blockInputSchema.shape.chart,
+  diagram: blockInputSchema.shape.diagram,
+  image: blockInputSchema.shape.media,
+  force: external_exports.boolean().optional()
+}).strict().refine((v) => v.kind === "chart" && v.chart || v.kind === "diagram" && v.diagram || v.kind === "image" && v.image, {
+  message: "Provide the matching field: chart, diagram or image."
+});
+var idempotencyCache = /* @__PURE__ */ new Map();
+function cacheKey2(tool, key) {
+  return key ? `${tool}:${key}` : null;
+}
+function cached3(key) {
+  if (!key) return null;
+  const hit = idempotencyCache.get(key);
+  return hit ? { receipt: hit.receipt, summary: hit.summary, data: hit.data } : null;
+}
+function remember(key, value) {
+  if (!key) return;
+  idempotencyCache.set(key, value);
+  if (idempotencyCache.size > 300) idempotencyCache.delete(idempotencyCache.keys().next().value);
+}
+function toolFromReceipt(receipt, extraSummary) {
+  const mapped = receiptFromCommand(receipt);
+  return { receipt: mapped, summary: (extraSummary ? `${extraSummary} ` : "") + receiptSummary(mapped) };
+}
+function normalizeZonesForCommand(zones) {
+  if (!zones) return zones;
+  const out = {};
+  for (const [k, v] of Object.entries(zones)) {
+    const key = k.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    out[key] = {
+      ...v.contentType !== void 0 ? { contentType: v.contentType } : {},
+      content: v.content,
+      ...v.locked ? { locked: true } : {},
+      ...v.manualOverride ? { manualOverride: true } : {},
+      ...v.geometry ? { geometry: v.geometry } : {}
+    };
+  }
+  return out;
+}
+function seedArchetypeZones(layoutId, zones) {
+  const out = { ...zones || {} };
+  const archetype = getArchetype(layoutId);
+  if (archetype) {
+    for (const def of archetype.zones) {
+      if (!out[def.id]) out[def.id] = { contentType: def.acceptedTypes[0], content: null };
+    }
+  }
+  return out;
+}
+function runCommandsOnFresh(initial, partials) {
+  const bus2 = new CommandBus(initial);
+  const docId = initial.kind === "document" ? initial.ir.documentId : initial.ir.deckId;
+  const receipts = [];
+  let seq = 0;
+  for (const p of partials) {
+    seq += 1;
+    const command = {
+      commandId: `create_${docId}_${seq}`,
+      documentId: docId,
+      expectedRevision: bus2.revision(),
+      operation: p.operation,
+      ...p.targetId !== void 0 ? { targetId: p.targetId } : {},
+      ...p.payload !== void 0 ? { payload: p.payload } : {},
+      ...p.source !== void 0 ? { source: p.source } : {},
+      ...p.force !== void 0 ? { force: p.force } : {}
+    };
+    const receipt = bus2.dispatch(command);
+    receipts.push(receipt);
+    if (receipt.status === "REJECTED") return { ok: false, state: initial, receipts, rejected: receipt };
+  }
+  return { ok: true, state: bus2.getState(), receipts };
+}
+function aggregateReceipts(receipts, created = [], updated = []) {
+  const last = receipts[receipts.length - 1];
+  const issues = receipts.flatMap((r) => r.issues.map((i) => ({ code: i.code, ...i.targetId ? { targetId: i.targetId } : {}, hint: i.hint })));
+  const status = issues.length ? "WARNING" : "SUCCESS";
+  return {
+    status,
+    revision: last ? last.revision : 0,
+    createdIds: [...created, ...receipts.flatMap((r) => r.createdIds)],
+    updatedIds: [...updated, ...receipts.flatMap((r) => r.updatedIds)],
+    issues
+  };
+}
+function resolveDocSectionId(doc, sectionId, sectionHeading) {
+  if (sectionId) {
+    if (!doc.sectionsById[sectionId]) return { sectionId: "" };
+    return { sectionId };
+  }
+  if (sectionHeading) {
+    const normalized = sectionHeading.trim().toLowerCase();
+    const match = doc.sectionOrder.map((id) => doc.sectionsById[id]).find((s) => s.heading.trim().toLowerCase() === normalized);
+    if (match) return { sectionId: match.id };
+    const allocator2 = createIdAllocator(doc.documentId, [...Object.keys(doc.sectionsById), ...Object.keys(doc.blocksById), ...Object.keys(doc.assetsById)]);
+    return { newSection: { id: allocator2.next("sec"), heading: sectionHeading.trim() } };
+  }
+  if (doc.sectionOrder.length) return { sectionId: doc.sectionOrder[0] };
+  const allocator = createIdAllocator(doc.documentId, [...Object.keys(doc.sectionsById), ...Object.keys(doc.blocksById)]);
+  return { newSection: { id: allocator.next("sec"), heading: "Document" } };
+}
+function appendDocBlocks(args) {
+  const doc = docgenSession.getDocument();
+  if (!doc) return { receipt: rejectedReceipt("NO_DOCUMENT", "No document is open. Call doc_create_outline first."), summary: "REJECTED: No document is open. Call doc_create_outline first." };
+  const resolved = resolveDocSectionId(doc, args.sectionId, args.sectionHeading);
+  if (resolved.sectionId === "") return { receipt: rejectedReceipt("SECTION_NOT_FOUND", `Unknown sectionId "${args.sectionId}". Read get_outline_summary for valid ids.`, doc.revision), summary: `REJECTED: Unknown sectionId "${args.sectionId}".` };
+  const commands = [];
+  const sectionId = resolved.newSection ? resolved.newSection.id : resolved.sectionId;
+  if (resolved.newSection) commands.push({ operation: OP.ADD_SECTION, payload: { heading: resolved.newSection.heading, id: resolved.newSection.id }, source: "ai" });
+  args.blocks.forEach((block) => {
+    const payload = { ...block, sectionId };
+    commands.push({ operation: OP.ADD_BLOCK, payload, source: "ai" });
+  });
+  const res = docgenSession.dispatchBatch(commands);
+  if (!res.ok && res.rejected) {
+    const mapped2 = receiptFromCommand(res.rejected);
+    return { receipt: mapped2, summary: receiptSummary(mapped2), data: { rejected: mapped2 } };
+  }
+  const mapped = aggregateReceipts(res.receipts);
+  const summary = receiptSummary(mapped, "added", "sections");
+  return { receipt: mapped, summary, data: { sectionId, blockCount: args.blocks.length, receipt: mapped, receipts: res.receipts.map((r) => receiptFromCommand(r)) } };
+}
+var sharedToolDefs = [
+  {
+    name: "set_theme",
+    description: `Choose the document or slide theme and density. Themes: ${THEME_IDS.join(", ")}. Density: compact, comfortable, spacious.`,
+    permission: "write_local",
+    domains: ["docgen", "slides"],
+    docgenMode: "shared",
+    normalizeArgs: (a) => normalizeToolArgs("set_theme", a),
+    parameters: { type: "object", properties: { themeId: { type: "string", enum: THEME_IDS }, density: { type: "string", enum: ["compact", "comfortable", "spacious"] } }, required: ["themeId"], additionalProperties: false },
+    zod: setThemeSchema,
+    execute: async (args, ctx) => {
+      const snap = docgenSession.getSnapshot();
+      if (!docgenSession.hasActive()) {
+        const r = rejectedReceipt("NO_ACTIVE_DOCUMENT", "No document or deck is open. Create an outline first.");
+        return { ok: false, summary: receiptSummary(r), error: "no_active", data: { receipt: r } };
+      }
+      const commands = [{ operation: OP.SET_THEME, payload: { themeId: args.themeId }, source: "ai" }];
+      if (args.density) commands.push({ operation: OP.SET_DENSITY, payload: { density: args.density }, source: "ai" });
+      const res = docgenSession.dispatchBatch(commands);
+      if (!res.ok && res.rejected) {
+        const mapped2 = receiptFromCommand(res.rejected);
+        return { ok: false, summary: receiptSummary(mapped2), error: "invalid_theme", data: { receipt: mapped2 } };
+      }
+      const mapped = aggregateReceipts(res.receipts);
+      ctx.onStep?.({ label: `Applied ${args.themeId} theme`, status: "done" });
+      void snap;
+      return { ok: true, summary: `Theme set to ${args.themeId}${args.density ? ` (${args.density})` : ""}. Theme contrast checked against WCAG AA. Re-run inspect_layout.`, data: { receipt: mapped, theme: DOCUMENT_THEMES[args.themeId]?.label || args.themeId } };
+    }
+  },
+  {
+    name: "get_outline_summary",
+    description: "Get a compact summary of the open document or deck: revision, sections/blocks or slides/zones. Use this before editing so IDs are exact.",
+    permission: "read",
+    domains: ["docgen", "slides"],
+    docgenMode: "shared",
+    normalizeArgs: (a) => normalizeToolArgs("get_outline_summary", a),
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    zod: getOutlineSummarySchema,
+    execute: async () => {
+      const snap = docgenSession.getSnapshot();
+      if (!snap.kind) return { ok: true, summary: "No document or deck is open.", data: { open: false } };
+      if (snap.kind === "document" && snap.document) {
+        const doc = snap.document;
+        const sections = doc.sectionOrder.map((sid) => {
+          const sec = doc.sectionsById[sid];
+          return {
+            sectionId: sid,
+            heading: sec.heading,
+            blocks: sec.blockOrder.map((bid) => {
+              const b = doc.blocksById[bid];
+              if (!b) return null;
+              return { blockId: b.id, type: b.type, ...b.text ? { preview: b.text.slice(0, 80) } : {}, ...b.items ? { items: b.items.length } : {}, ...b.table ? { rows: b.table.rows.length, columns: b.table.headers.length } : {}, ...b.media ? { image: b.media.query || b.media.caption || b.media.assetId || "slot" } : {}, ...b.locked ? { locked: true } : {}, ...b.lockedFields ? { lockedFields: b.lockedFields } : {}, ...b.manualOverride ? { manualOverride: true } : {} };
+            }).filter(Boolean)
+          };
+        });
+        return { ok: true, summary: `Document "${doc.metadata.title}" \xB7 revision ${doc.revision} \xB7 ${sections.length} section(s). ${doc.pageSetup.preset} ${doc.pageSetup.orientation} \xB7 theme ${doc.themeId} \xB7 density ${doc.density}.`, data: { kind: "document", documentId: doc.documentId, revision: doc.revision, title: doc.metadata.title, themeId: doc.themeId, density: doc.density, pageSetup: doc.pageSetup, tocEnabled: doc.tocEnabled, sections, assets: Object.keys(doc.assetsById) } };
+      }
+      const deck = snap.deck;
+      const slides = deck.slideOrder.map((sid, index) => {
+        const s = deck.slidesById[sid];
+        return {
+          slideId: sid,
+          index: index + 1,
+          layoutId: s.layoutId,
+          zones: Object.fromEntries(Object.entries(s.zones).map(([zid, z2]) => [zid, { contentType: z2.contentType, ...z2.locked ? { locked: true } : {}, ...z2.manualOverride ? { manualOverride: true } : {} }])),
+          speakerNotes: s.speakerNotes ? `(${s.speakerNotes.length} chars)` : "",
+          ...s.locked ? { locked: true } : {}
+        };
+      });
+      return { ok: true, summary: `Deck "${deck.metadata.title}" \xB7 revision ${deck.revision} \xB7 ${slides.length} slide(s) \xB7 ${deck.slideSize} \xB7 theme ${deck.themeId}. Archetypes: ${ARCHETYPE_IDS.join(", ")}.`, data: { kind: "deck", deckId: deck.deckId, revision: deck.revision, title: deck.metadata.title, themeId: deck.themeId, density: deck.density, slideSize: deck.slideSize, slides } };
+    }
+  },
+  {
+    name: "inspect_layout",
+    description: "Run deterministic layout checks. For documents returns pagination warnings and overflow. For decks returns per-slide overflow diagnostics and quality lint warnings. Read-only.",
+    permission: "read",
+    domains: ["docgen", "slides"],
+    docgenMode: "shared",
+    normalizeArgs: (a) => normalizeToolArgs("inspect_layout", a),
+    parameters: { type: "object", properties: { target: { type: "string", enum: ["active", "document", "deck"] } }, additionalProperties: false },
+    zod: inspectLayoutSchema,
+    execute: async (args, ctx) => {
+      const snap = docgenSession.getSnapshot();
+      if (!snap.kind) return { ok: false, summary: "No document or deck is open.", error: "no_active" };
+      if (args.target === "document" && snap.kind !== "document") return { ok: false, summary: "The open item is a deck, not a document.", error: "kind_mismatch" };
+      if (args.target === "deck" && snap.kind !== "deck") return { ok: false, summary: "The open item is a document, not a deck.", error: "kind_mismatch" };
+      if (snap.kind === "document") {
+        const layout2 = paginateDocument(snap.document);
+        const diag2 = inspectDocumentLayout(layout2);
+        ctx.onStep?.({ label: `Checked ${diag2.pages} page(s)`, status: "done" });
+        return { ok: true, summary: `Document layout: ${diag2.ok ? "OK" : "NEEDS REPAIR"} \xB7 ${diag2.pages} page(s) \xB7 ${diag2.overflows} critical overflow(s) \xB7 ${diag2.warnings.length} warning(s).`, data: { kind: "document", ...diag2 } };
+      }
+      const deck = snap.deck;
+      const layout = solveDeck(deck);
+      const diag = inspectDeckLayout(layout);
+      const lint = lintDeck(layout);
+      const warnings = lint.map((l) => ({ code: l.code, slide: l.slideIndex + 1, ...l.zone ? { zone: l.zone } : {}, severity: l.severity, message: l.message, ...l.suggestion ? { suggestion: l.suggestion } : {} }));
+      ctx.onStep?.({ label: `Checked ${layout.slides.length} slide(s)`, status: "done" });
+      return { ok: true, summary: `Deck layout: ${diag.ok ? "OK" : "NEEDS REPAIR"} \xB7 ${diag.slides} slide(s) \xB7 ${diag.overflowCount} overflowing slide(s) \xB7 ${warnings.length} quality warning(s).`, data: { kind: "deck", ...diag, warnings } };
+    }
+  },
+  {
+    name: "request_media_slot",
+    description: "Reserve an aspect-locked image slot on the open document (blockId) or slide (slideId + zoneId). The layout keeps a stable placeholder while media loads. Supply aspectRatio and optional query/caption.",
+    permission: "write_local",
+    domains: ["docgen", "slides"],
+    docgenMode: "shared",
+    normalizeArgs: (a) => normalizeToolArgs("request_media_slot", a),
+    parameters: { type: "object", properties: { aspectRatio: { type: "number", description: "Width divided by height, for example 1.777 for 16:9" }, query: { type: "string" }, fit: { type: "string", enum: ["cover", "contain"] }, caption: { type: "string" }, blockId: { type: "string" }, slideId: { type: "string" }, zoneId: { type: "string" } }, required: ["aspectRatio"], additionalProperties: false },
+    zod: requestMediaSlotSchema,
+    execute: async (args, ctx) => {
+      const snap = docgenSession.getSnapshot();
+      if (!snap.kind) return { ok: false, summary: "No document or deck is open.", error: "no_active" };
+      if (snap.kind === "document") {
+        const doc = snap.document;
+        if (args.blockId) {
+          const b = doc.blocksById[args.blockId];
+          if (!b) return { ok: false, summary: `Block "${args.blockId}" was not found.`, error: "not_found" };
+          if (b.type !== "image") return { ok: false, summary: `Block "${args.blockId}" is a ${b.type}, not an image block. Use doc_add_visual for a new image slot.`, error: "wrong_type" };
+          const media = { aspectRatio: args.aspectRatio, fit: args.fit || "cover", ...args.query ? { query: args.query } : {}, ...args.caption ? { caption: args.caption } : {}, loading: true };
+          const res2 = docgenSession.dispatch({ operation: OP.PATCH_BLOCK, targetId: args.blockId, payload: { media }, source: "ai" });
+          if (!res2) return { ok: false, summary: "No document is open.", error: "no_active" };
+          const mapped2 = receiptFromCommand(res2);
+          ctx.onStep?.({ label: "Reserved image slot", status: "done" });
+          return { ok: res2.status !== "REJECTED", summary: receiptSummary(mapped2), data: { receipt: mapped2, media }, ...res2.status === "REJECTED" ? { error: "rejected" } : {} };
+        }
+        const result = appendDocBlocks({ blocks: [{ type: "image", media: { aspectRatio: args.aspectRatio, fit: args.fit || "cover", ...args.query ? { query: args.query } : {}, ...args.caption ? { caption: args.caption } : {}, loading: true } }], idempotencyKey: void 0 });
+        ctx.onStep?.({ label: "Reserved image slot", status: "done" });
+        return { ok: result.receipt.status !== "REJECTED", summary: result.summary, data: result.data, ...result.receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+      }
+      const deck = snap.deck;
+      const slide = args.slideId ? deck.slidesById[args.slideId] : null;
+      if (!slide) return { ok: false, summary: `Slide "${args.slideId || ""}" was not found.`, error: "not_found" };
+      const archetype = getArchetype(slide.layoutId);
+      const zoneId = args.zoneId || archetype?.zones.find((z2) => z2.acceptedTypes.includes("image"))?.id;
+      if (!zoneId) return { ok: false, summary: `Slide layout "${slide.layoutId}" has no image zone. Use split_image_full_bleed or name a valid zone.`, error: "no_image_zone" };
+      const content = { aspectRatio: args.aspectRatio, fit: args.fit || "cover", ...args.query ? { query: args.query } : {}, ...args.caption ? { caption: args.caption } : {}, loading: true };
+      const res = docgenSession.dispatch({ operation: OP.PATCH_ZONE, targetId: slide.id, payload: { zoneId, contentType: "image", content }, source: "ai" });
+      if (!res) return { ok: false, summary: "No deck is open.", error: "no_active" };
+      const mapped = receiptFromCommand(res);
+      ctx.onStep?.({ label: "Reserved image slot", status: "done" });
+      return { ok: res.status !== "REJECTED", summary: receiptSummary(mapped), data: { receipt: mapped, slideId: slide.id, zoneId, media: content }, ...res.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  }
+];
+var docToolDefs = [
+  {
+    name: "doc_create_outline",
+    description: "Create a new local document from an outline: title, sections (with headings) and optional starter blocks. Replaces the open document. Follow with doc_append_blocks for content in batches of 1-3 blocks.",
+    permission: "write_local",
+    domains: ["docgen"],
+    docgenMode: "document",
+    composite: true,
+    pipeline: ["validate outline", "allocate section ids", "add sections and heading blocks", "open in sidebar"],
+    normalizeArgs: (a) => normalizeToolArgs("doc_create_outline", a),
+    parameters: { type: "object", properties: { title: { type: "string" }, themeId: { type: "string", enum: THEME_IDS }, density: { type: "string", enum: ["compact", "comfortable", "spacious"] }, tocEnabled: { type: "boolean" }, pageSetup: { type: "object" }, sections: { type: "array", items: { type: "object", properties: { heading: { type: "string" }, blocks: { type: "array", items: { type: "object" } } }, required: ["heading"] } }, idempotencyKey: { type: "string" } }, required: ["title", "sections"], additionalProperties: false },
+    zod: docCreateOutlineSchema,
+    execute: async (args, ctx) => {
+      const key = cacheKey2("doc_create_outline", args.idempotencyKey);
+      const hit = cached3(key);
+      if (hit) return { ok: hit.receipt.status !== "REJECTED", summary: hit.summary, data: hit.data };
+      const docId = `doc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const defaults = createDocumentIR({ documentId: docId, title: args.title });
+      const pageSetup = { ...defaults.pageSetup, ...args.pageSetup || {}, margins: { ...defaults.pageSetup.margins, ...args.pageSetup?.margins || {} } };
+      const draft = createDocumentIR({ documentId: docId, title: args.title, themeId: args.themeId || "classic", density: args.density || "comfortable", tocEnabled: Boolean(args.tocEnabled), pageSetup });
+      const allocator = createIdAllocator(docId, []);
+      const partials = [];
+      args.sections.forEach((sec) => {
+        const secId = allocator.next("sec");
+        partials.push({ operation: OP.ADD_SECTION, payload: { heading: sec.heading, id: secId }, source: "ai" });
+        const blocks = sec.blocks || [];
+        const firstIsHeading = blocks[0] && blocks[0].type === "heading" && (blocks[0].level || 1) === 1;
+        if (!firstIsHeading) partials.push({ operation: OP.ADD_BLOCK, payload: { sectionId: secId, type: "heading", text: sec.heading, level: 1 }, source: "ai" });
+        blocks.forEach((block) => partials.push({ operation: OP.ADD_BLOCK, payload: { ...block, sectionId: secId }, source: "ai" }));
+      });
+      const res = runCommandsOnFresh({ kind: "document", ir: draft }, partials);
+      if (!res.ok && res.rejected) {
+        const mapped2 = receiptFromCommand(res.rejected);
+        const summary2 = receiptSummary(mapped2);
+        return { ok: false, summary: summary2, error: "rejected", data: { receipt: mapped2 } };
+      }
+      const finalIr = res.state.ir;
+      const opened = docgenSession.openDocument(finalIr);
+      if (!opened) return { ok: false, summary: "Could not open the new document.", error: "open_failed" };
+      const mapped = aggregateReceipts(res.receipts);
+      const summary = `SUCCESS \xB7 Created document "${opened.metadata.title}" (${args.sections.length} section(s), ${mapped.createdIds.length} item(s)) at revision ${opened.revision}. Use doc_append_blocks with a sectionId from get_outline_summary.`;
+      const data = { kind: "document", documentId: opened.documentId, revision: opened.revision, sectionIds: Object.keys(opened.sectionsById), receipt: mapped };
+      ctx.onStep?.({ label: `Created document "${opened.metadata.title}"`, status: "done" });
+      const out = { receipt: mapped, summary, data };
+      remember(key, out);
+      return { ok: true, summary, data };
+    }
+  },
+  {
+    name: "doc_append_blocks",
+    description: "Append 1-3 semantic blocks (heading, paragraph, bullets, numbers, quote, divider, callout, table, image, chart, diagram) to a section of the open document. Never sends layout coordinates.",
+    permission: "write_local",
+    domains: ["docgen"],
+    docgenMode: "document",
+    normalizeArgs: (a) => normalizeToolArgs("doc_append_blocks", a),
+    parameters: { type: "object", properties: { sectionId: { type: "string" }, sectionHeading: { type: "string", description: "Find a section by heading or create it if missing" }, blocks: { type: "array", minItems: 1, maxItems: 3, items: { type: "object" } }, idempotencyKey: { type: "string" } }, required: ["blocks"], additionalProperties: false },
+    zod: docAppendBlocksSchema,
+    execute: async (args, ctx) => {
+      const key = cacheKey2("doc_append_blocks", args.idempotencyKey);
+      const hit = cached3(key);
+      if (hit) return { ok: hit.receipt.status !== "REJECTED", summary: hit.summary, data: hit.data };
+      const out = appendDocBlocks(args);
+      ctx.onStep?.({ label: `Appended ${args.blocks.length} block(s)`, status: out.receipt.status === "REJECTED" ? "error" : "done" });
+      remember(key, out);
+      return { ok: out.receipt.status !== "REJECTED", summary: out.summary, data: out.data, ...out.receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  },
+  {
+    name: "doc_add_table",
+    description: "Add one structured table block to the open document. The engine handles column widths and row-boundary pagination with repeated headers.",
+    permission: "write_local",
+    domains: ["docgen"],
+    docgenMode: "document",
+    normalizeArgs: (a) => normalizeToolArgs("doc_add_table", a),
+    parameters: { type: "object", properties: { sectionId: { type: "string" }, sectionHeading: { type: "string" }, headers: { type: "array", items: { type: "string" } }, rows: { type: "array", items: { type: "array", items: { type: "string" } } }, caption: { type: "string" }, source: { type: "string" }, idempotencyKey: { type: "string" } }, required: ["headers", "rows"], additionalProperties: false },
+    zod: docAddTableSchema,
+    execute: async (args, ctx) => {
+      const key = cacheKey2("doc_add_table", args.idempotencyKey);
+      const hit = cached3(key);
+      if (hit) return { ok: hit.receipt.status !== "REJECTED", summary: hit.summary, data: hit.data };
+      const out = appendDocBlocks({ sectionId: args.sectionId, sectionHeading: args.sectionHeading, blocks: [{ type: "table", table: args.table }] });
+      ctx.onStep?.({ label: `Added table (${args.table.rows.length} rows)`, status: out.receipt.status === "REJECTED" ? "error" : "done" });
+      remember(key, out);
+      return { ok: out.receipt.status !== "REJECTED", summary: out.summary, data: out.data, ...out.receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  },
+  {
+    name: "doc_add_visual",
+    description: "Add one visual block to the open document: a chart (type, labels, series), a diagram (type, nodes) or an image slot (aspectRatio, fit, query, caption). The engine renders and lays it out.",
+    permission: "write_local",
+    domains: ["docgen"],
+    docgenMode: "document",
+    normalizeArgs: (a) => normalizeToolArgs("doc_add_visual", a),
+    parameters: { type: "object", properties: { sectionId: { type: "string" }, sectionHeading: { type: "string" }, kind: { type: "string", enum: ["chart", "diagram", "image"] }, chart: { type: "object" }, diagram: { type: "object" }, image: { type: "object" }, idempotencyKey: { type: "string" } }, required: ["kind"], additionalProperties: false },
+    zod: docAddVisualSchema,
+    execute: async (args, ctx) => {
+      const key = cacheKey2("doc_add_visual", args.idempotencyKey);
+      const hit = cached3(key);
+      if (hit) return { ok: hit.receipt.status !== "REJECTED", summary: hit.summary, data: hit.data };
+      let block;
+      if (args.kind === "chart") block = { type: "chart", chart: args.chart };
+      else if (args.kind === "diagram") block = { type: "diagram", diagram: args.diagram };
+      else block = { type: "image", media: args.image };
+      const out = appendDocBlocks({ sectionId: args.sectionId, sectionHeading: args.sectionHeading, blocks: [block] });
+      ctx.onStep?.({ label: `Added ${args.kind}`, status: out.receipt.status === "REJECTED" ? "error" : "done" });
+      remember(key, out);
+      return { ok: out.receipt.status !== "REJECTED", summary: out.summary, data: out.data, ...out.receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  },
+  {
+    name: "doc_patch_block",
+    description: "Patch one existing document block by blockId. The engine rejects changes to locked blocks, locked fields or blocks with a manual user override unless the user explicitly agrees (force).",
+    permission: "write_local",
+    domains: ["docgen"],
+    docgenMode: "document",
+    normalizeArgs: (a) => normalizeToolArgs("doc_patch_block", a),
+    parameters: { type: "object", properties: { blockId: { type: "string" }, patch: { type: "object", properties: { text: { type: "string" }, level: { type: "integer" }, items: { type: "array", items: { type: "string" } }, tone: { type: "string" }, table: { type: "object" }, media: { type: "object" }, chart: { type: "object" }, diagram: { type: "object" } } }, force: { type: "boolean" } }, required: ["blockId", "patch"], additionalProperties: false },
+    zod: docPatchBlockSchema,
+    execute: async (args, ctx) => {
+      if (!docgenSession.hasActive()) return { ok: false, summary: "No document is open. Call doc_create_outline first.", error: "no_document" };
+      if (docgenSession.getKind() !== "document") return { ok: false, summary: "The open item is a deck, not a document.", error: "kind_mismatch" };
+      const receipt = docgenSession.dispatch({ operation: OP.PATCH_BLOCK, targetId: args.blockId, payload: args.patch, source: "ai", force: Boolean(args.force) });
+      if (!receipt) return { ok: false, summary: "No document is open.", error: "no_document" };
+      const out = toolFromReceipt(receipt, `Patched block ${args.blockId}.`);
+      ctx.onStep?.({ label: `Patched block ${args.blockId}`, status: receipt.status === "REJECTED" ? "error" : "done" });
+      return { ok: receipt.status !== "REJECTED", summary: out.summary, data: { receipt: out.receipt, blockId: args.blockId }, ...receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  }
+];
+var slideToolDefs = [
+  {
+    name: "slide_create_outline",
+    description: "Create a new local presentation from an outline of slides. Each slide picks an archetype layoutId and optional semantic zones. Archetypes: " + ARCHETYPE_IDS.join(", ") + ".",
+    permission: "write_local",
+    domains: ["slides"],
+    docgenMode: "deck",
+    composite: true,
+    pipeline: ["validate outline", "allocate slide ids", "add slides", "open in sidebar"],
+    normalizeArgs: (a) => normalizeToolArgs("slide_create_outline", a),
+    parameters: { type: "object", properties: { title: { type: "string" }, themeId: { type: "string", enum: THEME_IDS }, density: { type: "string", enum: ["compact", "comfortable", "spacious"] }, slideSize: { type: "string", enum: ["16:9", "4:3"] }, slides: { type: "array", items: { type: "object", properties: { layoutId: { type: "string", enum: ARCHETYPE_IDS }, zones: { type: "object" }, speakerNotes: { type: "string" } }, required: ["layoutId"] } }, idempotencyKey: { type: "string" } }, required: ["title", "slides"], additionalProperties: false },
+    zod: slideCreateOutlineSchema,
+    execute: async (args, ctx) => {
+      const key = cacheKey2("slide_create_outline", args.idempotencyKey);
+      const hit = cached3(key);
+      if (hit) return { ok: hit.receipt.status !== "REJECTED", summary: hit.summary, data: hit.data };
+      const deckId = `deck_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const draft = createDeckIR({ deckId, title: args.title, themeId: args.themeId || "classic", density: args.density || "comfortable", slideSize: args.slideSize || "16:9" });
+      const partials = [];
+      args.slides.forEach((slide) => {
+        const layoutId = slide.layoutId.trim().toLowerCase().replace(/[\s-]+/g, "_");
+        partials.push({ operation: OP.ADD_SLIDE, payload: { layoutId, zones: seedArchetypeZones(layoutId, normalizeZonesForCommand(slide.zones)), speakerNotes: slide.speakerNotes || "" }, source: "ai" });
+      });
+      const res = runCommandsOnFresh({ kind: "deck", ir: draft }, partials);
+      if (!res.ok && res.rejected) {
+        const mapped2 = receiptFromCommand(res.rejected);
+        return { ok: false, summary: receiptSummary(mapped2), error: "rejected", data: { receipt: mapped2 } };
+      }
+      const finalIr = res.state.ir;
+      const opened = docgenSession.openDeck(finalIr);
+      if (!opened) return { ok: false, summary: "Could not open the new presentation.", error: "open_failed" };
+      const mapped = aggregateReceipts(res.receipts);
+      const layout = solveDeck(opened);
+      const diag = inspectDeckLayout(layout);
+      const summary = `SUCCESS \xB7 Created deck "${opened.metadata.title}" with ${opened.slideOrder.length} slide(s) at revision ${opened.revision}. ${diag.ok ? "Layout check passed." : `${diag.overflowCount} slide(s) need content or repair.`} Use slide_create or slide_patch_zone to fill zones.`;
+      const data = { kind: "deck", deckId: opened.deckId, revision: opened.revision, slideIds: opened.slideOrder, receipt: mapped, diagnostics: diag.diagnostics.slice(0, 10) };
+      ctx.onStep?.({ label: `Created deck "${opened.metadata.title}"`, status: "done" });
+      const out = { receipt: mapped, summary, data };
+      remember(key, out);
+      return { ok: true, summary, data };
+    }
+  },
+  {
+    name: "slide_create",
+    description: "Add one slide to the open deck with an archetype layoutId and semantic zones. The engine solves text fit and returns diagnostics.",
+    permission: "write_local",
+    domains: ["slides"],
+    docgenMode: "deck",
+    normalizeArgs: (a) => normalizeToolArgs("slide_create", a),
+    parameters: { type: "object", properties: { layoutId: { type: "string", enum: ARCHETYPE_IDS }, zones: { type: "object" }, speakerNotes: { type: "string" }, position: { type: "integer" }, idempotencyKey: { type: "string" } }, required: ["layoutId"], additionalProperties: false },
+    zod: slideCreateSchema,
+    execute: async (args, ctx) => {
+      if (!docgenSession.hasActive()) return { ok: false, summary: "No deck is open. Call slide_create_outline first.", error: "no_deck" };
+      if (docgenSession.getKind() !== "deck") return { ok: false, summary: "The open item is a document, not a deck.", error: "kind_mismatch" };
+      const layoutId = args.layoutId.trim().toLowerCase().replace(/[\s-]+/g, "_");
+      if (!getArchetype(layoutId)) return { ok: false, summary: `Unknown archetype "${args.layoutId}". Allowed: ${ARCHETYPE_IDS.join(", ")}.`, error: "unknown_layout" };
+      const receipt = docgenSession.dispatch({ operation: OP.ADD_SLIDE, payload: { layoutId, zones: seedArchetypeZones(layoutId, normalizeZonesForCommand(args.zones)), speakerNotes: args.speakerNotes || "", ...args.position !== void 0 ? { position: args.position } : {} }, source: "ai", commandId: args.idempotencyKey ? `slide_create:${args.idempotencyKey}` : void 0 });
+      if (!receipt) return { ok: false, summary: "No deck is open.", error: "no_deck" };
+      const out = toolFromReceipt(receipt, "Added slide.");
+      let data = { receipt: out.receipt };
+      if (receipt.status !== "REJECTED" && receipt.createdIds.length) {
+        const deck = docgenSession.getDeck();
+        const slideId = receipt.createdIds[0];
+        data = { ...data, slideId };
+        if (deck) {
+          const layout = solveDeck(deck);
+          const solved = layout.slides.find((s) => s.slideId === slideId);
+          const diags = solved ? solved.diagnostic.filter((d) => d.severity !== "info" || d.code === "FONT_REDUCED") : [];
+          data.diagnostics = diags.map((d) => ({ code: d.code, zone: d.zone, severity: d.severity, message: d.message, suggestion: d.suggestion, ...d.actualLines !== void 0 ? { actualLines: d.actualLines } : {}, ...d.maximumLines !== void 0 ? { maximumLines: d.maximumLines } : {} }));
+          data.fitStatus = solved?.fitStatus || "ok";
+          if (solved && solved.overflow) {
+            out.summary += ` Repairs needed: use slide_patch_zone or slide_split. ${diags.map((d) => `${d.code}${d.zone ? ` (${d.zone})` : ""}: ${d.suggestion || d.message}`).join("; ")}`;
+          }
+        }
+      }
+      ctx.onStep?.({ label: "Added slide", status: receipt.status === "REJECTED" ? "error" : "done" });
+      return { ok: receipt.status !== "REJECTED", summary: out.summary, data, ...receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  },
+  {
+    name: "slide_patch_zone",
+    description: "Repair or fill one semantic zone on a slide by slideId and zoneId. Respects locked zones and manual overrides. Returns fresh layout diagnostics for that slide.",
+    permission: "write_local",
+    domains: ["slides"],
+    docgenMode: "deck",
+    normalizeArgs: (a) => normalizeToolArgs("slide_patch_zone", a),
+    parameters: { type: "object", properties: { slideId: { type: "string" }, zoneId: { type: "string" }, contentType: { type: "string" }, content: {}, force: { type: "boolean" } }, required: ["slideId", "zoneId", "content"], additionalProperties: false },
+    zod: slidePatchZoneSchema,
+    execute: async (args, ctx) => {
+      if (!docgenSession.hasActive() || docgenSession.getKind() !== "deck") return { ok: false, summary: "No deck is open. Call slide_create_outline first.", error: "no_deck" };
+      const receipt = docgenSession.dispatch({ operation: OP.PATCH_ZONE, targetId: args.slideId, payload: { zoneId: args.zoneId, content: args.content, ...args.contentType ? { contentType: args.contentType } : {} }, source: "ai", force: Boolean(args.force) });
+      if (!receipt) return { ok: false, summary: "No deck is open.", error: "no_deck" };
+      const out = toolFromReceipt(receipt, `Updated zone ${args.zoneId}.`);
+      let data = { receipt: out.receipt, slideId: args.slideId, zoneId: args.zoneId };
+      if (receipt.status !== "REJECTED") {
+        const deck = docgenSession.getDeck();
+        if (deck) {
+          const solved = solveDeck(deck).slides.find((s) => s.slideId === args.slideId);
+          const diags = solved ? solved.diagnostic.filter((d) => d.severity !== "info" || d.code === "FONT_REDUCED") : [];
+          data = { ...data, fitStatus: solved?.fitStatus || "ok", diagnostics: diags.map((d) => ({ code: d.code, zone: d.zone, severity: d.severity, message: d.message, suggestion: d.suggestion, ...d.actualLines !== void 0 ? { actualLines: d.actualLines } : {}, ...d.maximumLines !== void 0 ? { maximumLines: d.maximumLines } : {} })) };
+          if (solved && solved.overflow) out.summary += ` Still overflowing: ${diags.map((d) => d.suggestion || d.message).join("; ")}`;
+        }
+      }
+      ctx.onStep?.({ label: `Patched zone ${args.zoneId}`, status: receipt.status === "REJECTED" ? "error" : "done" });
+      return { ok: receipt.status !== "REJECTED", summary: out.summary, data, ...receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  },
+  {
+    name: "slide_split",
+    description: "Split an overloaded slide: creates a continuation slide directly after it with the supplied layoutId, zones and optional speaker notes. Never deletes content from the original automatically.",
+    permission: "write_local",
+    domains: ["slides"],
+    docgenMode: "deck",
+    normalizeArgs: (a) => normalizeToolArgs("slide_split", a),
+    parameters: { type: "object", properties: { slideId: { type: "string" }, layoutId: { type: "string", enum: ARCHETYPE_IDS }, zones: { type: "object" }, speakerNotes: { type: "string" } }, required: ["slideId", "zones"], additionalProperties: false },
+    zod: slideSplitSchema,
+    execute: async (args, ctx) => {
+      if (!docgenSession.hasActive() || docgenSession.getKind() !== "deck") return { ok: false, summary: "No deck is open. Call slide_create_outline first.", error: "no_deck" };
+      const layoutId = args.layoutId ? args.layoutId.trim().toLowerCase().replace(/[\s-]+/g, "_") : void 0;
+      if (layoutId && !getArchetype(layoutId)) return { ok: false, summary: `Unknown archetype "${args.layoutId}". Allowed: ${ARCHETYPE_IDS.join(", ")}.`, error: "unknown_layout" };
+      const receipt = docgenSession.dispatch({ operation: OP.SPLIT_SLIDE, targetId: args.slideId, payload: { ...layoutId ? { layoutId } : {}, zones: normalizeZonesForCommand(args.zones) || {}, ...args.speakerNotes ? { speakerNotes: args.speakerNotes } : {} }, source: "ai" });
+      if (!receipt) return { ok: false, summary: "No deck is open.", error: "no_deck" };
+      const out = toolFromReceipt(receipt, `Split slide ${args.slideId}.`);
+      ctx.onStep?.({ label: `Split slide ${args.slideId}`, status: receipt.status === "REJECTED" ? "error" : "done" });
+      return { ok: receipt.status !== "REJECTED", summary: out.summary, data: { receipt: out.receipt, newSlideId: receipt.createdIds[0] }, ...receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  },
+  {
+    name: "slide_add_visual",
+    description: "Add a chart, diagram or image slot into a visual zone of a slide. The engine renders charts and diagrams deterministically.",
+    permission: "write_local",
+    domains: ["slides"],
+    docgenMode: "deck",
+    normalizeArgs: (a) => normalizeToolArgs("slide_add_visual", a),
+    parameters: { type: "object", properties: { slideId: { type: "string" }, zoneId: { type: "string" }, kind: { type: "string", enum: ["chart", "diagram", "image"] }, chart: { type: "object" }, diagram: { type: "object" }, image: { type: "object" }, force: { type: "boolean" } }, required: ["slideId", "kind"], additionalProperties: false },
+    zod: slideAddVisualSchema,
+    execute: async (args, ctx) => {
+      const deck = docgenSession.getDeck();
+      if (!deck) return { ok: false, summary: "No deck is open. Call slide_create_outline first.", error: "no_deck" };
+      const slide = deck.slidesById[args.slideId];
+      if (!slide) return { ok: false, summary: `Slide "${args.slideId}" was not found.`, error: "not_found" };
+      const archetype = getArchetype(slide.layoutId);
+      const type = args.kind === "image" ? "image" : args.kind;
+      const zoneId = args.zoneId || archetype?.zones.find((z2) => z2.acceptedTypes.includes(type))?.id;
+      if (!zoneId) return { ok: false, summary: `No ${type} zone exists on layout "${slide.layoutId}". Use a matching archetype (for example chart_left_insight_right, full_chart_focus, process_steps_h, timeline_vertical or split_image_full_bleed).`, error: "no_zone" };
+      const content = args.kind === "chart" ? args.chart : args.kind === "diagram" ? args.diagram : args.image;
+      const receipt = docgenSession.dispatch({ operation: OP.PATCH_ZONE, targetId: slide.id, payload: { zoneId, contentType: type, content }, source: "ai", force: Boolean(args.force) });
+      if (!receipt) return { ok: false, summary: "No deck is open.", error: "no_deck" };
+      const out = toolFromReceipt(receipt, `Added ${args.kind} to ${zoneId}.`);
+      ctx.onStep?.({ label: `Added ${args.kind}`, status: receipt.status === "REJECTED" ? "error" : "done" });
+      return { ok: receipt.status !== "REJECTED", summary: out.summary, data: { receipt: out.receipt, slideId: slide.id, zoneId }, ...receipt.status === "REJECTED" ? { error: "rejected" } : {} };
+    }
+  }
+];
+var DOCGEN_TOOLS = [...sharedToolDefs, ...docToolDefs, ...slideToolDefs];
+var DOCGEN_TOOL_NAMES = DOCGEN_TOOLS.map((t) => t.name);
+function docgenModeForText(text) {
+  const s = String(text || "").toLowerCase();
+  if (/\b(presentation|slide\s*deck|slides?|deck|pitch\s*deck|keynote|powerpoint|ppt|pptx)\b/.test(s)) return "deck";
+  if (/\b(document|report|memo|proposal|white\s*paper|whitepaper|manual|guide|article|brief|outline|handbook|policy|specification)\b/.test(s)) return "document";
+  return null;
+}
+function buildDocgenExportArtifact(format) {
+  const snap = docgenSession.getSnapshot();
+  if (!snap.kind) return { ok: false, error: "No document or deck is open." };
+  const safeBase = (name) => String(name || "document").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").slice(0, 70).trim() || "document";
+  if (snap.kind === "document" && snap.document) {
+    const doc = snap.document;
+    const layout2 = paginateDocument(doc);
+    const base2 = safeBase(doc.metadata.title);
+    if (format === "html" || format === "pdf") {
+      const { renderDocumentPrintDocument: renderDocumentPrintDocument2 } = requireRenderDoc();
+      const html = renderDocumentPrintDocument2(doc, layout2, { showDiagnostics: true });
+      return {
+        ok: true,
+        artifact: {
+          id: `art_docgen_${Date.now().toString(36)}`,
+          kind: "document",
+          title: `${doc.metadata.title}${format === "pdf" ? " (Print / PDF)" : " (HTML)"}`,
+          subtitle: format === "pdf" ? "Print-ready fixed pages \xB7 use Print \u2192 Save as PDF" : "Fixed-page HTML preview",
+          downloadName: format === "pdf" ? `${base2}.html` : `${base2}.html`,
+          mime: "text/html;charset=utf-8",
+          text: html
+        }
+      };
+    }
+    if (format === "docx") {
+      const { compileDocumentDocx: compileDocumentDocx2 } = requireDocx();
+      const res = compileDocumentDocx2(doc);
+      if (!res.ok || !res.bytes) return { ok: false, error: res.error || "DOCX export failed.", warnings: res.warnings };
+      return { ok: true, warnings: res.warnings, artifact: { id: `art_docgen_${Date.now().toString(36)}`, kind: "document", title: `${doc.metadata.title} (DOCX)`, subtitle: "Editable Word document \xB7 native headings, lists and tables", downloadName: res.name, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", dataUrl: `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${toBase64(res.bytes)}` } };
+    }
+    return { ok: false, error: "PDF compilation for documents is available as print-ready HTML. Choose HTML/print for exact visual parity." };
+  }
+  const deck = snap.deck;
+  const layout = solveDeck(deck);
+  const base = safeBase(deck.metadata.title);
+  if (format === "html" || format === "pdf") {
+    const { renderDeckPrintDocument: renderDeckPrintDocument2 } = requireSlideRender();
+    const html = renderDeckPrintDocument2(deck, layout);
+    return { ok: true, artifact: { id: `art_docgen_${Date.now().toString(36)}`, kind: "document", title: `${deck.metadata.title} (Print / PDF)`, subtitle: "Fixed-canvas slides \xB7 use Print \u2192 Save as PDF", downloadName: `${base}.html`, mime: "text/html;charset=utf-8", text: html } };
+  }
+  if (format === "pptx") {
+    const { compileDeckPptx: compileDeckPptx2 } = requirePptx();
+    const res = compileDeckPptx2(deck, layout);
+    if (!res.ok || !res.bytes) return { ok: false, error: res.error || "PPTX export failed.", warnings: res.warnings };
+    return { ok: true, warnings: res.warnings, artifact: { id: `art_docgen_${Date.now().toString(36)}`, kind: "document", title: `${deck.metadata.title} (PPTX)`, subtitle: "Editable PowerPoint deck \xB7 native text, shapes and charts", downloadName: res.name, mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", dataUrl: `data:application/vnd.openxmlformats-officedocument.presentationml.presentation;base64,${toBase64(res.bytes)}` } };
+  }
+  return { ok: false, error: "Use html/pdf or pptx for decks." };
+}
+function toBase64(bytes) {
+  let out = "";
+  const step = 32768;
+  for (let i = 0; i < bytes.length; i += step) {
+    out += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + step)));
+  }
+  if (typeof btoa === "function") return btoa(out);
+  return globalThis.Buffer.from(out, "binary").toString("base64");
+}
+function requireRenderDoc() {
+  return { renderDocumentPrintDocument };
+}
+function requireSlideRender() {
+  return { renderDeckPrintDocument };
+}
+function requireDocx() {
+  return { compileDocumentDocx };
+}
+function requirePptx() {
+  return { compileDeckPptx };
+}
+function docgenProgressSummary(snap) {
+  if (!snap.kind) return "No document or deck open.";
+  if (snap.kind === "document" && snap.document) {
+    const blocks = Object.keys(snap.document.blocksById).length;
+    return `Document "${snap.document.metadata.title}" \xB7 ${snap.document.sectionOrder.length} section(s) \xB7 ${blocks} block(s) \xB7 revision ${snap.document.revision}`;
+  }
+  if (snap.deck) return `Deck "${snap.deck.metadata.title}" \xB7 ${snap.deck.slideOrder.length} slide(s) \xB7 revision ${snap.deck.revision}`;
+  return "No document or deck open.";
+}
+
+// harness/src/docgen/ai/orchestrator.ts
+function splitWords(text) {
+  return String(text || "").trim().split(/\s+/).filter(Boolean);
+}
+function shortText(text, maxWords, maxChars = 140) {
+  const words = splitWords(text);
+  let out = words.slice(0, maxWords).join(" ");
+  if (out.length > maxChars) out = out.slice(0, maxChars - 1).trimEnd() + "\u2026";
+  return out;
+}
+function stripBulletMarker(line) {
+  return line.replace(/^\s*(?:[-*•–—]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim();
+}
+function isBulletLine(line) {
+  return /^\s*(?:[-*•–—]|\d+[.)])\s+/.test(line);
+}
+function sentenceSplit(text) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const parts = clean.match(/[^.!?।]+[.!?।]+|[^.!?।]+$/g) || [clean];
+  return parts.map((s) => s.trim()).filter(Boolean);
+}
+function deriveTopic(prompt) {
+  let text = String(prompt || "").replace(/\r\n?/g, "\n").trim();
+  const firstLine = text.split("\n").find((l) => l.trim()) || text;
+  let s = firstLine.trim();
+  const about = /\b(?:about|on|covering|titled|called|named)\s+(.{2,120})$/i.exec(s.replace(/[:\n].*$/, ""));
+  if (about) {
+    let topic = about[1].replace(/^["'“”]|["'“”]$/g, "").replace(/\s+(?:with|using|in|as|for)\s+.*$/i, "").trim();
+    if (topic.length >= 2) return cleanTopic(topic);
+  }
+  s = s.replace(/^(?:please\s+)?(?:can you\s+|could you\s+)?(?:create|make|generate|write|draft|prepare|build|compose|design|turn|convert|summarize)\s+(?:me\s+)?/i, "");
+  s = s.replace(/^(?:a|an|the)\s+/i, "");
+  s = s.replace(/^(?:\d[\d,]*[- ]word\s+)?(?:short\s+|detailed\s+|professional\s+|formal\s+|simple\s+)?(?:presentation|slide\s*deck|slides?|deck|pitch\s*deck|keynote|powerpoint|pptx|document|report|memo|proposal|white\s*paper|whitepaper|manual|guide|article|brief|handbook|policy|specification)\b/i, "");
+  s = s.replace(/^(?:about|on|covering|titled|called|named)\s+/i, "");
+  s = s.replace(/\b(?:with|using)\s+.*$/i, "").replace(/^[\s:—-]+|[\s:.,—]+$/g, "");
+  return cleanTopic(s || firstLine);
+}
+function cleanTopic(text) {
+  let s = String(text || "").replace(/\s+/g, " ").replace(/^["'“”]+|["'“”]+$/g, "").trim();
+  if (!s) s = "Untitled";
+  if (s.length > 72) s = s.slice(0, 70).trimEnd() + "\u2026";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function hasDeckIntent(text) {
+  return /\b(presentation|slide\s*deck|slides?|deck|pitch\s*deck|keynote|powerpoint|pptx)\b/i.test(text);
+}
+function hasDocIntent(text) {
+  return /\b(document|report|memo|proposal|white\s*paper|whitepaper|manual|guide|article|brief|handbook|policy|specification)\b/i.test(text);
+}
+function detectRequestKind(prompt) {
+  const s = String(prompt || "");
+  const first = s.split("\n").find((l) => l.trim()) || s;
+  const deck = hasDeckIntent(first) || hasDeckIntent(s.slice(0, 240));
+  const doc = hasDocIntent(first);
+  if (deck && !doc) return "deck";
+  if (doc && !deck) return "document";
+  if (deck && doc) return hasDeckIntent(first) && !hasDocIntent(first) ? "deck" : /\b(turn|convert|summari[sz]e|condense)\b/i.test(first) && hasDeckIntent(first) ? "deck" : "document";
+  return s.length < 240 && /\b(one[- ]line|sentence|brief)\b/i.test(s) ? "document" : "document";
+}
+function extractPastedSource(prompt) {
+  const raw = String(prompt || "").replace(/\r\n?/g, "\n").trim();
+  if (raw.length < 80 || !raw.includes("\n")) return { instruction: raw, source: "" };
+  const lines = raw.split("\n");
+  const first = lines[0].trim();
+  const rest = lines.slice(1).join("\n").trim();
+  const instructionLike = /^(?:please\s+)?(?:create|make|generate|write|draft|prepare|build|compose|design|turn|convert|summari[sz]e)\b/i.test(first) || /:\s*$/.test(first) || hasDeckIntent(first) || hasDocIntent(first);
+  if (rest.length < 60) return { instruction: raw, source: "" };
+  if (!instructionLike && rest.length < 160) return { instruction: raw, source: "" };
+  const looksInstruction = instructionLike || rest.length < 160 || raw.length < 220;
+  if (looksInstruction) return { instruction: first, source: rest };
+  return { instruction: "", source: raw };
+}
+function parseSourceSections(source) {
+  const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+  const hasMarkdown = lines.some((l) => /^#{1,4}\s+\S/.test(l));
+  const sections = [];
+  let current = null;
+  const pushSection = () => {
+    if (current && (current.paragraphs.length || current.bullets.length)) sections.push(current);
+  };
+  const flushParagraph = (buf) => {
+    if (!buf.length) return;
+    const text = buf.join(" ").replace(/\s+/g, " ").trim();
+    buf.length = 0;
+    if (!text) return;
+    if (!current) current = { heading: "", paragraphs: [], bullets: [] };
+    if (text.length > 1200) {
+      const sentences = sentenceSplit(text);
+      let chunk = "";
+      for (const sen of sentences) {
+        if ((chunk + " " + sen).trim().length > 1e3 && chunk) {
+          current.paragraphs.push(chunk.trim());
+          chunk = "";
+        }
+        chunk = (chunk + " " + sen).trim();
+      }
+      if (chunk) current.paragraphs.push(chunk.trim());
+    } else current.paragraphs.push(text);
+  };
+  let paraBuf = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushParagraph(paraBuf);
+      continue;
+    }
+    const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      flushParagraph(paraBuf);
+      pushSection();
+      current = { heading: heading[2].replace(/[#*_`]/g, "").trim().slice(0, 160) || "Section", paragraphs: [], bullets: [] };
+      continue;
+    }
+    if (hasMarkdown) {
+      if (isBulletLine(line)) {
+        flushParagraph(paraBuf);
+        if (!current) current = { heading: "Overview", paragraphs: [], bullets: [] };
+        current.bullets.push(stripBulletMarker(line));
+      } else paraBuf.push(trimmed);
+      continue;
+    }
+    if (isBulletLine(line)) {
+      flushParagraph(paraBuf);
+      if (!current) current = { heading: "", paragraphs: [], bullets: [] };
+      current.bullets.push(stripBulletMarker(line));
+    } else paraBuf.push(trimmed);
+  }
+  flushParagraph(paraBuf);
+  pushSection();
+  if (hasMarkdown) return sections;
+  const flat = sections.length === 1 ? sections[0] : { heading: "", paragraphs: sections.flatMap((s) => s.paragraphs), bullets: sections.flatMap((s) => s.bullets) };
+  const headings = ["Overview", "Key Points", "Details", "Analysis", "Recommendations", "Next Steps"];
+  const out = [];
+  const paras = flat.paragraphs;
+  if (paras.length <= 3 && flat.bullets.length <= 12) {
+    out.push({ heading: headings[0], paragraphs: paras, bullets: flat.bullets });
+    return out;
+  }
+  const groupSize = Math.max(1, Math.ceil((paras.length + Math.ceil(flat.bullets.length / 6)) / 5));
+  let pi = 0;
+  let bi = 0;
+  let hi = 0;
+  while (pi < paras.length || bi < flat.bullets.length) {
+    const sec = { heading: headings[Math.min(hi, headings.length - 1)] + (hi >= headings.length ? ` ${hi + 1}` : ""), paragraphs: [], bullets: [] };
+    let count = 0;
+    while (pi < paras.length && count < groupSize) {
+      sec.paragraphs.push(paras[pi++]);
+      count += 1;
+    }
+    let bcount = 0;
+    while (bi < flat.bullets.length && bcount < 8) {
+      sec.bullets.push(flat.bullets[bi++]);
+      bcount += 1;
+    }
+    out.push(sec);
+    hi += 1;
+  }
+  return out.length ? out : [{ heading: "Overview", paragraphs: flat.paragraphs, bullets: flat.bullets }];
+}
+function sourceWords(source) {
+  return splitWords(source).length;
+}
+function makeTable(headers, rows, caption) {
+  return { type: "table", table: { headers, rows, ...caption ? { caption } : {}, source: "Illustrative placeholders \u2014 replace with verified figures." } };
+}
+function sampleChart(topic, kind = "bar") {
+  return {
+    type: "chart",
+    chart: {
+      type: kind,
+      labels: ["Q1", "Q2", "Q3", "Q4"],
+      series: [{ name: "Current year", values: [42, 55, 61, 72] }, { name: "Previous year", values: [36, 44, 52, 58] }],
+      source: `Illustrative trend for ${shortText(topic, 7)}.`
+    }
+  };
+}
+function buildDocumentPlanFromPrompt(prompt, opts = {}) {
+  const { instruction, source } = extractPastedSource(prompt);
+  const topic = deriveTopic(instruction || prompt);
+  const lower = prompt.toLowerCase();
+  const words = sourceWords(source);
+  const sw = sourceWords(source);
+  const themeId = opts.themeId && THEME_IDS.includes(opts.themeId) ? opts.themeId : /\b(minimal|mono|black|elegant)\b/.test(lower) ? "ink" : /\b(green|nature|eco)\b/.test(lower) ? "forest" : /\b(modern|blue|clean)\b/.test(lower) ? "modern" : /\b(teal|aqua)\b/.test(lower) ? "teal" : /\b(purple|plum|violet)\b/.test(lower) ? "plum" : "classic";
+  const density = opts.density || (/\b(compact|dense|short)\b/.test(lower) ? "compact" : /\b(spacious|airy)\b/.test(lower) ? "spacious" : "comfortable");
+  const sections = [];
+  if (source) {
+    const parsed = parseSourceSections(source);
+    parsed.forEach((sec, idx) => {
+      const heading = sec.heading || (idx === 0 ? "Overview" : `Section ${idx + 1}`);
+      const blocks = [];
+      sec.paragraphs.forEach((p) => blocks.push({ type: "paragraph", text: p }));
+      if (sec.bullets.length) blocks.push({ type: "bullets", items: sec.bullets });
+      if (!blocks.length) blocks.push({ type: "paragraph", text: `${heading} is covered in this section.` });
+      sections.push({ heading: shortText(heading, 12, 120), blocks });
+    });
+    if (/\b(table|financial|budget|revenue|expense|cost|quarter)\b/.test(lower)) {
+      sections.push({
+        heading: "Financial Summary",
+        blocks: [
+          makeTable(["Item", "Q1", "Q2", "Q3", "Q4", "Total"], [
+            ["Revenue", "\u2014", "\u2014", "\u2014", "\u2014", "\u2014"],
+            ["Direct costs", "\u2014", "\u2014", "\u2014", "\u2014", "\u2014"],
+            ["Operating costs", "\u2014", "\u2014", "\u2014", "\u2014", "\u2014"],
+            ["Margin", "\u2014", "\u2014", "\u2014", "\u2014", "\u2014"]
+          ], "Quarterly summary")
+        ]
+      });
+    }
+    if (/\b(chart|graph|trend)\b/.test(lower)) sections.push({ heading: "Trend Chart", blocks: [sampleChart(topic, /\bline\b/.test(lower) ? "line" : "bar")] });
+  } else {
+    const oneLine = /\b(one[- ]line|sentence|short note|quick note|brief)\b/.test(lower);
+    sections.push({
+      heading: "Overview",
+      blocks: [
+        { type: "paragraph", text: `${topic} is summarised here with a clear purpose, scope and set of outcomes. This document keeps the key facts together so readers can act on them quickly.` },
+        ...oneLine ? [] : [{ type: "bullets", items: [`Purpose: explain ${shortText(topic, 8, 60)}`, "Scope: what is included and excluded", "Outcome: the decision or next action"] }]
+      ]
+    });
+    if (!oneLine) {
+      sections.push({
+        heading: "Key Points",
+        blocks: [
+          { type: "paragraph", text: `The main points for ${shortText(topic, 8, 60)} are grouped below. Use them as the basis for review and discussion.` },
+          { type: "bullets", items: ["Start with the problem and the people affected", "State the evidence and the main assumptions", "Agree the measure of success before work starts"] },
+          { type: "callout", tone: "info", text: "Keep this section short. Move detail into the sections that follow." }
+        ]
+      });
+      sections.push({
+        heading: "Details",
+        blocks: [
+          { type: "paragraph", text: `This section records the working detail for ${shortText(topic, 8, 60)}. It covers the approach, the sequence of work and the owner for each step.` },
+          { type: "numbers", items: ["Confirm the goal and constraints", "Collect the facts and open questions", "Choose the option that meets the constraints", "Record the decision and the owner"] },
+          { type: "quote", text: "Clear writing turns a good plan into shared action." }
+        ]
+      });
+      if (/\b(financial|budget|revenue|expense|cost|quarter|sales|report)\b/.test(lower)) {
+        sections.push({ heading: "Financial Summary", blocks: [makeTable(["Item", "Q1", "Q2", "Q3", "Q4"], [["Revenue", "\u2014", "\u2014", "\u2014", "\u2014"], ["Costs", "\u2014", "\u2014", "\u2014", "\u2014"], ["Margin", "\u2014", "\u2014", "\u2014", "\u2014"]], "Quarterly overview")] });
+      }
+      if (/\b(chart|graph|data|trend|metric|kpi)\b/.test(lower)) {
+        sections.push({ heading: "Trend Chart", blocks: [sampleChart(topic, /\bline\b/.test(lower) ? "line" : "bar"), { type: "bullets", items: ["Replace the illustrative values with measured data", "Add the source and date under the chart"] }] });
+      }
+      if (/\b(diagram|process|workflow|steps|timeline)\b/.test(lower)) {
+        sections.push({ heading: "Process", blocks: [{ type: "diagram", diagram: { type: "process", title: "Main steps", nodes: [{ label: "Prepare" }, { label: "Build" }, { label: "Review" }, { label: "Share" }] } }] });
+      }
+      sections.push({
+        heading: "Next Steps",
+        blocks: [
+          { type: "paragraph", text: "Agree the next action, the owner and the due date. Review progress at the next check-in." },
+          { type: "bullets", items: ["Owner: name one person for each action", "Date: set a clear due date", "Review: check progress and update this document"] }
+        ]
+      });
+    }
+  }
+  const tocEnabled = /\b(table of contents|toc|contents page)\b/.test(lower) || sw > 600 && sections.length >= 4;
+  if (/\b(infographic|chart|visual|report)\b/.test(lower) && !sections.some((s) => s.blocks.some((b) => b.chart))) {
+    sections[sections.length - 1].blocks.push(sampleChart(topic));
+  }
+  if (/\b(image|photo|picture)\b/.test(lower) && !sections.some((s) => s.blocks.some((b) => b.type === "image"))) {
+    sections[sections.length - 1].blocks.push({ type: "image", media: { aspectRatio: 16 / 9, fit: "cover", query: shortText(topic, 6), caption: shortText(topic, 8) } });
+  }
+  void words;
+  return { title: topic, themeId, density, tocEnabled, prompt, sections };
+}
+function slideTitleFor(topic, suffix) {
+  const base = shortText(topic, 7, 52);
+  return suffix ? shortText(`${base} \u2014 ${suffix}`, 10, 64) : base;
+}
+function bulletFromSentence(sentence) {
+  const s = sentence.replace(/\s+/g, " ").replace(/^[-*•]\s*/, "").trim();
+  if (s.length <= 88) return s;
+  return s.slice(0, 84).trimEnd().replace(/[,;:.]?$/, "") + "\u2026";
+}
+function buildDeckPlanFromPrompt(prompt, opts = {}) {
+  const { instruction, source } = extractPastedSource(prompt);
+  const topic = deriveTopic(instruction || prompt);
+  const lower = prompt.toLowerCase();
+  const themeId = opts.themeId && THEME_IDS.includes(opts.themeId) ? opts.themeId : /\b(dark|midnight|navy)\b/.test(lower) ? "ink" : /\b(modern|blue|clean)\b/.test(lower) ? "modern" : /\b(green|nature|eco)\b/.test(lower) ? "forest" : /\b(teal|aqua)\b/.test(lower) ? "teal" : /\b(purple|plum|violet)\b/.test(lower) ? "plum" : "classic";
+  const density = opts.density || (/\b(compact|dense|short)\b/.test(lower) ? "compact" : /\b(spacious|airy)\b/.test(lower) ? "spacious" : "comfortable");
+  const slides = [];
+  const cover = (title, subtitle) => ({
+    layoutId: "title_hero",
+    zones: {
+      title: { contentType: "title", content: shortText(title, 10, 70) },
+      ...subtitle ? { subtitle: { contentType: "text", content: shortText(subtitle, 18, 130) } } : {}
+    }
+  });
+  const bulletSlide = (title, bullets, notes) => ({
+    layoutId: "bullet_spotlight",
+    zones: {
+      title: { contentType: "title", content: shortText(title, 10, 66) },
+      bullets: { contentType: "bullets", content: bullets.map((b) => bulletFromSentence(b)).slice(0, 12) }
+    },
+    ...notes ? { speakerNotes: notes } : {}
+  });
+  if (source) {
+    const sections = parseSourceSections(source);
+    const isLong = sourceWords(source) >= 600;
+    const sentences = [];
+    const headings = [];
+    sections.forEach((sec) => {
+      if (sec.heading && sections.length > 1) headings.push({ index: sentences.length, heading: sec.heading });
+      sec.paragraphs.forEach((p) => sentenceSplit(p).forEach((s) => sentences.push(s)));
+      sec.bullets.forEach((b) => {
+        if (b.trim()) sentences.push(b);
+      });
+    });
+    if (!sentences.length) sentences.push(topic);
+    slides.push(cover(topic, isLong ? `Key points from a ${sourceWords(source).toLocaleString()}-word summary` : shortText(sentences[0] || topic, 16, 120)));
+    let chunk = isLong ? 6 : 5;
+    const dividerCount = headings.length + 1;
+    const estimate = () => 1 + dividerCount + Math.ceil(sentences.length / chunk) + 1;
+    while (estimate() > 78 && chunk < 12) chunk += 1;
+    const addDividers = headings.length > 0 && estimate() + headings.length <= 80 && headings.length > 1 && sentences.length / chunk > 4;
+    const headingAt = /* @__PURE__ */ new Map();
+    if (addDividers) headings.forEach((h) => {
+      if (!headingAt.has(h.index)) headingAt.set(h.index, h.heading);
+    });
+    let idx = 0;
+    let added = 0;
+    if (addDividers) {
+      slides.push({ layoutId: "bullet_spotlight", zones: { title: { contentType: "title", content: "Agenda" }, bullets: { contentType: "bullets", content: headings.slice(0, 6).map((h) => shortText(h.heading, 8, 70)) } } });
+    }
+    while (idx < sentences.length) {
+      const heading = headingAt.get(idx);
+      if (heading && added > 0) {
+        slides.push({ layoutId: "section_divider", zones: { title: { contentType: "title", content: shortText(heading, 9, 64) }, subtitle: { contentType: "text", content: `Part ${Math.floor(added / Math.max(1, Math.ceil(sentences.length / chunk / Math.max(1, headings.length)))) + 1}` } } });
+      }
+      const part = sentences.slice(idx, idx + chunk);
+      idx += chunk;
+      const titleBase = heading || topic;
+      const partNo = Math.floor(idx / chunk);
+      slides.push(bulletSlide(added === 0 && !heading ? slideTitleFor(topic, "Key points") : `${shortText(titleBase, 7, 52)}${idx < sentences.length ? ` (${Math.floor(idx / chunk)})` : ""}`, part, `Cover the points on this slide in plain language.`));
+      added += 1;
+      if (slides.length >= 78) break;
+    }
+    while (idx < sentences.length && slides.length < 80) {
+      const part = sentences.slice(idx, idx + Math.min(12, Math.max(chunk, 8)));
+      idx += part.length;
+      slides.push(bulletSlide(slideTitleFor(topic, "Continued"), part));
+    }
+  } else {
+    const topicShort = slideTitleFor(topic);
+    const oneLine = /\b(one[- ]line|single slide|one slide)\b/.test(lower);
+    slides.push(cover(topic, "A clear, concise overview"));
+    if (!oneLine) {
+      slides.push({
+        layoutId: "bullet_spotlight",
+        zones: {
+          title: { contentType: "title", content: "Agenda" },
+          bullets: { contentType: "bullets", content: ["Context and purpose", "Key points and evidence", "Plan and next steps"] }
+        },
+        speakerNotes: "Set the expectation for the next few minutes."
+      });
+      slides.push({
+        layoutId: "bullet_spotlight",
+        zones: {
+          title: { contentType: "title", content: "Key Points" },
+          bullets: { contentType: "bullets", content: [`${shortText(topicShort, 6, 48)} matters now`, "Three priorities guide the work", "Clear measures keep progress visible", "Risks are tracked and owned"] }
+        },
+        speakerNotes: "Pause after each point and invite questions."
+      });
+      slides.push({
+        layoutId: "two_column_compare",
+        zones: {
+          title: { contentType: "title", content: "Current vs Target" },
+          left: { contentType: "bullets", content: ["Manual, slow handoffs", "Unclear ownership", "Limited reporting"] },
+          right: { contentType: "bullets", content: ["Simple shared workflow", "One owner per action", "Live progress measures"] }
+        }
+      });
+      slides.push({
+        layoutId: "timeline_vertical",
+        zones: {
+          title: { contentType: "title", content: "Roadmap" },
+          timeline: { contentType: "diagram", content: { type: "timeline", nodes: [{ label: "Discover", detail: "Confirm the problem" }, { label: "Design", detail: "Agree the approach" }, { label: "Build", detail: "Deliver in small steps" }, { label: "Launch", detail: "Review and improve" }] } },
+          caption: { contentType: "text", content: "Illustrative timeline" }
+        }
+      });
+      slides.push({
+        layoutId: "process_steps_h",
+        zones: {
+          title: { contentType: "title", content: "How It Works" },
+          steps: { contentType: "diagram", content: { type: "process", nodes: [{ label: "Plan" }, { label: "Create" }, { label: "Review" }, { label: "Share" }] } }
+        }
+      });
+      if (/\b(chart|graph|data|metric|kpi|financial|budget|revenue|sales|trend|report)\b/.test(lower)) {
+        slides.push({
+          layoutId: "chart_left_insight_right",
+          zones: {
+            title: { contentType: "title", content: "Trend Overview" },
+            chart: { contentType: "chart", content: { type: /\bline\b/.test(lower) ? "line" : "bar", labels: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "Current year", values: [42, 55, 61, 72] }, { name: "Previous year", values: [36, 44, 52, 58] }], source: `Illustrative data for ${shortText(topic, 6, 48)}.` } },
+            insights: { contentType: "bullets", content: ["Growth is steady across quarters", "Second half leads the year", "Replace sample values with real data"] },
+            caption: { contentType: "text", content: "Illustrative data \u2014 replace with verified figures." }
+          }
+        });
+      }
+      if (/\b(metric|kpi|financial|budget|revenue|sales|report|result)\b/.test(lower)) {
+        slides.push({
+          layoutId: "kpi_row_with_narrative",
+          zones: {
+            title: { contentType: "title", content: "Key Metrics" },
+            kpis: { contentType: "kpis", content: [{ label: "Reach", value: "72%", note: "Illustrative" }, { label: "Growth", value: "+18%", note: "Illustrative" }, { label: "Quality", value: "94%", note: "Illustrative" }] },
+            narrative: { contentType: "bullets", content: ["Values are examples", "Replace with measured results", "Add the source and date"] }
+          }
+        });
+      }
+      if (/\b(image|photo|picture|cover)\b/.test(lower)) {
+        slides.push({
+          layoutId: "split_image_full_bleed",
+          zones: {
+            image: { contentType: "image", content: { aspectRatio: 8 / 9, fit: "cover", query: shortText(topic, 6), caption: shortText(topic, 8), loading: true } },
+            title: { contentType: "title", content: shortText(topic, 6, 48) },
+            body: { contentType: "bullets", content: ["Reserve a stable image slot", "Replace the placeholder when ready"] }
+          }
+        });
+      }
+    }
+    slides.push(cover("Key Takeaways", oneLine ? shortText(topic, 6, 60) : "A clear plan with owners, dates and measures"));
+    if (slides.length === 2) slides[1] = bulletSlide(topicShort, [shortText(topic, 10, 80)], "Key message for this slide.");
+  }
+  return { title: topic, themeId, density, slideSize: "16:9", prompt, slides };
+}
+function freshBus(initial) {
+  return new CommandBus(initial);
+}
+function materializeDocumentPlan(plan) {
+  const docId = `doc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const draft = createDocumentIR({ documentId: docId, title: plan.title, themeId: plan.themeId, density: plan.density, tocEnabled: plan.tocEnabled });
+  const bus2 = freshBus({ kind: "document", ir: draft });
+  const allocator = createIdAllocator(docId, []);
+  const receipts = [];
+  let commands = 0;
+  const send = (partial2) => {
+    commands += 1;
+    const r = bus2.dispatch({ commandId: `${docId}_c${commands}`, documentId: docId, expectedRevision: bus2.revision(), ...partial2 });
+    receipts.push(r);
+    return r;
+  };
+  for (const sec of plan.sections) {
+    const secId = allocator.next("sec");
+    let r = send({ operation: OP.ADD_SECTION, payload: { heading: sec.heading, id: secId }, source: "ai" });
+    if (r.status === "REJECTED") return { ok: false, receipts, commands, rejected: r, error: r.issues[0]?.hint };
+    const blocks = sec.blocks.slice();
+    const firstIsHeading = blocks[0] && blocks[0].type === "heading" && (blocks[0].level || 1) === 1;
+    if (!firstIsHeading) {
+      r = send({ operation: OP.ADD_BLOCK, payload: { sectionId: secId, type: "heading", text: sec.heading, level: 1 }, source: "ai" });
+      if (r.status === "REJECTED") return { ok: false, receipts, commands, rejected: r, error: r.issues[0]?.hint };
+    }
+    for (const block of blocks) {
+      r = send({ operation: OP.ADD_BLOCK, payload: { ...block, sectionId: secId }, source: "ai" });
+      if (r.status === "REJECTED") return { ok: false, receipts, commands, rejected: r, error: r.issues[0]?.hint };
+    }
+  }
+  const state = bus2.getState();
+  return { ok: true, ir: state.ir, receipts, commands };
+}
+function materializeDeckPlan(plan) {
+  const deckId = `deck_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const draft = createDeckIR({ deckId, title: plan.title, themeId: plan.themeId, density: plan.density, slideSize: plan.slideSize });
+  const bus2 = freshBus({ kind: "deck", ir: draft });
+  const receipts = [];
+  let commands = 0;
+  const send = (partial2) => {
+    commands += 1;
+    const r = bus2.dispatch({ commandId: `${deckId}_c${commands}`, documentId: deckId, expectedRevision: bus2.revision(), ...partial2 });
+    receipts.push(r);
+    return r;
+  };
+  for (const slide of plan.slides) {
+    if (!getArchetype(slide.layoutId)) return { ok: false, receipts, commands, error: `Unknown archetype ${slide.layoutId}`, rejected: { status: "REJECTED", operation: "OP_ADD_SLIDE", commandId: "", revision: bus2.revision(), createdIds: [], updatedIds: [], issues: [{ code: "UNKNOWN_LAYOUT", hint: `Unknown archetype ${slide.layoutId}` }] } };
+    const zones = {};
+    for (const [zid, z2] of Object.entries(slide.zones)) zones[zid] = { contentType: z2.contentType, content: z2.content };
+    const r = send({ operation: OP.ADD_SLIDE, payload: { layoutId: slide.layoutId, zones, speakerNotes: slide.speakerNotes || "" }, source: "ai" });
+    if (r.status === "REJECTED") return { ok: false, receipts, commands, rejected: r, error: r.issues[0]?.hint };
+  }
+  const state = bus2.getState();
+  return { ok: true, ir: state.ir, receipts, commands };
+}
+function rescueDeckOverflow(deck, maxRescues = 20) {
+  let current = JSON.parse(JSON.stringify(deck));
+  let rescues = 0;
+  for (let pass = 0; pass < maxRescues && current.slideOrder.length < 92; pass++) {
+    const layout = solveDeck(current);
+    const bad = layout.slides.find((s) => s.overflow);
+    if (!bad) break;
+    const slide = current.slidesById[bad.slideId];
+    if (!slide) break;
+    const failedZoneId = bad.diagnostic.find((d) => d.severity === "error" && d.zone)?.zone;
+    const zone2 = failedZoneId ? slide.zones[failedZoneId] : null;
+    if (!zone2 || zone2.locked || zone2.manualOverride) break;
+    const items = Array.isArray(zone2.content) ? zone2.content.map(String) : zone2.content && typeof zone2.content === "object" && Array.isArray(zone2.content.items) ? zone2.content.items.map(String) : null;
+    if (!items || items.length < 2) break;
+    const half = Math.ceil(items.length / 2);
+    const left = items.slice(0, half);
+    const right = items.slice(half);
+    const origTitle = slide.zones.title?.content;
+    const titleText = typeof origTitle === "string" ? origTitle : origTitle && typeof origTitle === "object" && typeof origTitle.text === "string" ? origTitle.text : "Continued";
+    const at = current.slideOrder.indexOf(slide.id);
+    const newZones = { ...slide.zones, [failedZoneId]: { ...zone2, content: left } };
+    const newSlidesById = { ...current.slidesById, [slide.id]: { ...slide, zones: newZones } };
+    const allocator = createIdAllocator(current.deckId, [...Object.keys(current.slidesById)]);
+    const contId = allocator.next("slide");
+    const contZones = {};
+    for (const [zid, z2] of Object.entries(slide.zones)) {
+      if (zid === failedZoneId) contZones[zid] = { ...z2, content: right };
+      else if (zid === "title") contZones[zid] = { ...z2, content: shortText(`${titleText} (cont.)`, 10, 66) };
+      else if (z2.content === null || z2.content === void 0) contZones[zid] = { ...z2 };
+    }
+    newSlidesById[contId] = { id: contId, layoutId: slide.layoutId, zones: contZones, speakerNotes: slide.speakerNotes ? `${slide.speakerNotes}` : "" };
+    const order = current.slideOrder.slice();
+    order.splice(at + 1, 0, contId);
+    current = { ...current, slideOrder: order, slidesById: newSlidesById, revision: current.revision + 1 };
+    rescues += 1;
+  }
+  return { deck: current, rescues };
+}
+function runDeterministicPipeline(prompt, opts = {}) {
+  const kind = opts.kind || detectRequestKind(prompt);
+  if (kind === "document") {
+    const plan2 = buildDocumentPlanFromPrompt(prompt, opts);
+    if (opts.tocEnabled !== void 0) plan2.tocEnabled = opts.tocEnabled;
+    const mat2 = materializeDocumentPlan(plan2);
+    if (!mat2.ok || !mat2.ir) {
+      return { kind, plan: plan2, diagnostics: [{ code: "BUILD_FAILED", message: mat2.error || "Could not build document.", severity: "error" }], unresolvedOverflow: 1, rescues: 0 };
+    }
+    const layout = paginateDocument(mat2.ir);
+    const diag2 = inspectDocumentLayout(layout);
+    const diagnostics2 = diag2.warnings.map((w) => ({ code: typeof w === "string" ? "LAYOUT_WARNING" : w.code || "LAYOUT_WARNING", message: typeof w === "string" ? w : w.message || JSON.stringify(w), severity: "warning", ...typeof w === "object" && w && w.suggestion ? { suggestion: w.suggestion } : {} }));
+    return { kind, document: mat2.ir, documentLayout: layout, plan: plan2, diagnostics: diagnostics2, unresolvedOverflow: diag2.overflows, rescues: 0 };
+  }
+  const plan = buildDeckPlanFromPrompt(prompt, opts);
+  const mat = materializeDeckPlan(plan);
+  if (!mat.ok || !mat.ir) {
+    return { kind: "deck", plan, diagnostics: [{ code: "BUILD_FAILED", message: mat.error || "Could not build deck.", severity: "error" }], unresolvedOverflow: 1, rescues: 0 };
+  }
+  const { deck, rescues } = rescueDeckOverflow(mat.ir);
+  const solved = solveDeck(deck);
+  const diag = inspectDeckLayout(solved);
+  const diagnostics = solved.diagnostics.filter((d) => d.severity !== "info" || d.code === "FONT_REDUCED").map((d) => ({ code: d.code, target: `slide ${d.slideIndex + 1}${d.zone ? `:${d.zone}` : ""}`, message: d.message, severity: d.severity, ...d.suggestion ? { suggestion: d.suggestion } : {} }));
+  return { kind: "deck", deck, deckLayout: solved, plan, diagnostics, unresolvedOverflow: diag.overflowCount, rescues };
+}
+
+// harness/src/docgen/evaluation/benchmark.ts
+function makeLongSource(targetWords) {
+  const subjects = ["The delivery team", "The finance group", "The product group", "The operations team", "Regional managers", "The support team", "The research group", "The planning group"];
+  const verbs = ["reviewed the plan", "checked the data", "agreed the scope", "tested the process", "measured the result", "recorded the risk", "confirmed the owner", "shared the update"];
+  const tails = ["before the next review", "for the coming quarter", "with clear evidence", "across every region", "using one shared list", "and noted the next step"];
+  const sentences = [];
+  let words = 0;
+  let i = 0;
+  while (words < targetWords) {
+    const s = `${subjects[i % subjects.length]} ${verbs[i * 3 % verbs.length]} ${tails[i * 5 % tails.length]}.`;
+    sentences.push(s);
+    words += s.split(/\s+/).length;
+    i += 1;
+  }
+  const paras = [];
+  for (let p = 0; p < sentences.length; p += 6) paras.push(`## Part ${Math.floor(p / 6) + 1}
+
+${sentences.slice(p, p + 6).join(" ")}`);
+  return paras.join("\n\n");
+}
+var LONG_DECK_SOURCE = makeLongSource(3e3);
+var PASTED_DOC = [
+  "Quarterly operations review",
+  "",
+  "# Overview",
+  "",
+  "The operations team reviewed delivery across all regions for the quarter. Every region met its main service target, and the number of late handoffs fell for the second quarter in a row.",
+  "",
+  "## Key Points",
+  "",
+  "- Handoff time fell by eighteen percent after the shared checklist went live.",
+  "- Three regions still depend on manual approvals for urgent requests.",
+  "- Customer follow-up now happens within one working day in most cases.",
+  "- The new dashboard is used by every team lead each week.",
+  "",
+  "## Risks",
+  "",
+  "Two suppliers have single points of contact. If either person is absent, approvals slow down. A backup contact is needed for both suppliers.",
+  "",
+  "## Next Steps",
+  "",
+  "The team will assign backup contacts, test the urgent request path, and review progress at the next monthly meeting."
+].join("\n");
+var PASTED_DECK = [
+  "Create a presentation about our customer support review using this text:",
+  "",
+  "# Support performance",
+  "",
+  "Response time improved in every month of the quarter. The average first reply now arrives in under two hours. Satisfaction scores rose from 4.1 to 4.4 out of five.",
+  "",
+  "## What changed",
+  "",
+  "A single queue replaced four inboxes. Templates answer the ten most common questions. Team leads review open tickets twice a day and remove blockers early.",
+  "",
+  "## What remains",
+  "",
+  "Weekend coverage is still thin. Two product areas have no written help articles. The team will test a weekend rota and publish six new articles next month."
+].join("\n");
+var SIMPLE = [
+  ["simple-doc-1", "Write a one-page document about hybrid work guidelines"],
+  ["simple-doc-2", "Create a short memo about the new leave policy"],
+  ["simple-doc-3", "Write a brief guide about onboarding new team members"],
+  ["simple-doc-4", "Draft a project brief about the website refresh"],
+  ["simple-doc-5", "Create a one-line document about the office closure date"],
+  ["simple-doc-6", "Generate a report about monthly energy use"],
+  ["simple-doc-7", "Write a proposal about a shared supplier list"],
+  ["simple-doc-8", "Create a document about data retention rules"],
+  ["simple-deck-1", "Create a presentation about our team offsite"],
+  ["simple-deck-2", "Make a 5 slide deck about time management"],
+  ["simple-deck-3", "Build a pitch deck about a local delivery service"],
+  ["simple-deck-4", "Create a one slide presentation about the launch date"]
+];
+var LONG_COMPOUND = [
+  "Create a document about interdepartmental communication and crossfunctional decisionmaking with clear accountability.",
+  "Write a report about multidisciplinary collaboration and internationalizationreadiness across regional teams.",
+  "Create a presentation about enterprisegrade infrastructure and longterm sustainability commitments."
+];
+var BENCHMARK_PROMPTS = [
+  ...SIMPLE.slice(0, 8).map(([id, prompt]) => ({ id, category: "simple-one-line", prompt, expectKind: "document" })),
+  ...SIMPLE.slice(8).map(([id, prompt]) => ({ id, category: "simple-one-line-slides", prompt, expectKind: "deck" })),
+  { id: "pasted-doc-1", category: "long-pasted-text", prompt: `Create a document from this review:
+
+${PASTED_DOC}`, expectKind: "document" },
+  { id: "pasted-doc-2", category: "long-pasted-text", prompt: `Turn the following notes into a formal report:
+
+${PASTED_DOC}`, expectKind: "document" },
+  { id: "pasted-doc-3", category: "long-pasted-text", prompt: `Write a structured document with sections from this text:
+
+${PASTED_DOC}`, expectKind: "document" },
+  { id: "pasted-doc-4", category: "long-pasted-text", prompt: `Summarize this into a report with a table of contents:
+
+${PASTED_DOC}
+
+Add an image about teamwork.`, expectKind: "document" },
+  { id: "pasted-deck-1", category: "long-pasted-text-slides", prompt: PASTED_DECK, expectKind: "deck" },
+  { id: "pasted-deck-2", category: "long-pasted-text-slides", prompt: `Make a slide deck with sections from these notes:
+
+${PASTED_DOC}`, expectKind: "deck" },
+  { id: "pasted-deck-3", category: "long-pasted-text-slides", prompt: `Create a presentation with chart and metrics from this report:
+
+${PASTED_DOC}
+
+Include a chart and key metrics.`, expectKind: "deck" },
+  { id: "multi-doc-1", category: "multi-section", prompt: "Create a multi-section document about our annual quality plan with sections for context, goals, process, risks, and next steps", expectKind: "document" },
+  { id: "multi-doc-2", category: "multi-section", prompt: "Write a handbook document about remote work with sections for equipment, hours, security, and expenses", expectKind: "document" },
+  { id: "multi-doc-3", category: "multi-section", prompt: "Generate a policy document about travel approvals with sections for booking, limits, receipts, and exceptions", expectKind: "document" },
+  { id: "multi-doc-4", category: "multi-section", prompt: "Create a manual document about warehouse safety with sections for entry, lifting, machines, and emergencies", expectKind: "document" },
+  { id: "multi-doc-5", category: "multi-section", prompt: "Write a proposal document about a new customer portal with sections for problem, solution, plan, cost, and benefits", expectKind: "document" },
+  { id: "long-deck-1", category: "3000-word-summary-to-slides", prompt: `Turn this 3000-word summary into a presentation:
+
+${LONG_DECK_SOURCE}`, expectKind: "deck" },
+  { id: "long-deck-2", category: "3000-word-summary-to-slides", prompt: `Summarize this long report as a slide deck:
+
+${LONG_DECK_SOURCE}`, expectKind: "deck" },
+  { id: "finance-doc-1", category: "financial-report-wide-table", prompt: "Create a financial report about quarterly revenue and costs with a wide financial table", expectKind: "document" },
+  { id: "finance-doc-2", category: "financial-report-wide-table", prompt: "Write a budget report about department expenses with a financial table and chart", expectKind: "document" },
+  { id: "finance-doc-3", category: "financial-report-wide-table", prompt: "Generate a quarterly sales report document with revenue table and trend chart", expectKind: "document" },
+  { id: "chart-deck-1", category: "chart-heavy-slides", prompt: "Create a chart-heavy presentation about quarterly sales trends with charts and key metrics", expectKind: "deck" },
+  { id: "chart-deck-2", category: "chart-heavy-slides", prompt: "Make a presentation about energy data using a line chart and kpi metrics", expectKind: "deck" },
+  { id: "chart-deck-3", category: "chart-heavy-slides", prompt: "Build a financial presentation about revenue growth with charts and a kpi row", expectKind: "deck" },
+  { id: "chart-deck-4", category: "chart-heavy-slides", prompt: "Create a report presentation about product metrics with bar chart and key metrics", expectKind: "deck" },
+  { id: "gujarati-doc-1", category: "gujarati", prompt: "\u0A8F\u0A95 \u0A9F\u0AC2\u0A82\u0A95\u0ACB \u0AA6\u0AB8\u0ACD\u0AA4\u0ABE\u0AB5\u0AC7\u0A9C \u0AAC\u0AA8\u0ABE\u0AB5\u0ACB: \u0A85\u0AAE\u0ABE\u0AB0\u0AC0 \u0A9F\u0AC0\u0AAE \u0AA8\u0AB5\u0AC0 \u0A93\u0AAB\u0ABF\u0AB8\u0AAE\u0ABE\u0A82 \u0A97\u0AAF\u0ABE \u0AAE\u0AB9\u0ABF\u0AA8\u0AC7 \u0A96\u0AB8\u0AC0 \u0A97\u0A88. \u0AAC\u0AA7\u0ABE \u0AB8\u0AAD\u0ACD\u0AAF\u0ACB \u0AAA\u0ACD\u0AB0\u0AB6\u0ABF\u0A95\u0ACD\u0AB7\u0AA3 \u0AAA\u0AC2\u0AB0\u0ACD\u0AA3 \u0A95\u0AB0\u0AB6\u0AC7 \u0A85\u0AA8\u0AC7 \u0AAA\u0ACD\u0AB0\u0AA5\u0AAE \u0AB8\u0AAA\u0ACD\u0AA4\u0ABE\u0AB9\u0AC7 \u0AB8\u0AAE\u0AC0\u0A95\u0ACD\u0AB7\u0ABE \u0AAF\u0ACB\u0A9C\u0ABE\u0AB6\u0AC7.", expectKind: "document" },
+  { id: "gujarati-deck-1", category: "gujarati", prompt: "\u0A85\u0AAE\u0ABE\u0AB0\u0ABE \u0AA8\u0AB5\u0ABE \u0A89\u0AA4\u0ACD\u0AAA\u0ABE\u0AA6\u0AA8 \u0AB5\u0ABF\u0AB6\u0AC7 \u0AAA\u0ACD\u0AB0\u0AC7\u0A9D\u0AA8\u0ACD\u0A9F\u0AC7\u0AB6\u0AA8 \u0AAC\u0AA8\u0ABE\u0AB5\u0ACB: \u0A97\u0ACD\u0AB0\u0ABE\u0AB9\u0A95\u0ACB\u0AA8\u0AC7 \u0A9D\u0AA1\u0AAA\u0AC0 \u0AB8\u0AC7\u0AB5\u0ABE \u0AAE\u0AB3\u0AB6\u0AC7. \u0A9F\u0AC0\u0AAE \u0A86\u0A97\u0ABE\u0AAE\u0AC0 \u0AAE\u0AB9\u0ABF\u0AA8\u0AC7 \u0AAA\u0ACD\u0AB0\u0AA5\u0AAE \u0AAA\u0AB0\u0AC0\u0A95\u0ACD\u0AB7\u0AA3 \u0A9A\u0AB2\u0ABE\u0AB5\u0AB6\u0AC7. \u0AAA\u0AB0\u0ABF\u0AA3\u0ABE\u0AAE\u0ACB \u0A85\u0AAE\u0AC7 \u0AB8\u0AAE\u0AC0\u0A95\u0ACD\u0AB7\u0ABE \u0AAC\u0AC7\u0AA0\u0A95\u0AAE\u0ABE\u0A82 \u0AB6\u0AC7\u0AB0 \u0A95\u0AB0\u0AC0\u0AB6\u0AC1\u0A82.", expectKind: "deck" },
+  { id: "gujarati-doc-2", category: "gujarati", prompt: "\u0AA6\u0AB8\u0ACD\u0AA4\u0ABE\u0AB5\u0AC7\u0A9C \u0AAC\u0AA8\u0ABE\u0AB5\u0ACB: \u0AB8\u0AC1\u0AB0\u0A95\u0ACD\u0AB7\u0ABE \u0AA8\u0ABF\u0AAF\u0AAE\u0ACB \u0AA6\u0AB0\u0AC7\u0A95 \u0A95\u0AB0\u0ACD\u0AAE\u0A9A\u0ABE\u0AB0\u0AC0\u0AA8\u0AC7 \u0AB2\u0ABE\u0A97\u0AC1 \u0AAA\u0AA1\u0AC7 \u0A9B\u0AC7. \u0AA8\u0AB5\u0ABE \u0AB8\u0AAD\u0ACD\u0AAF\u0ACB\u0A8F \u0AAA\u0ACD\u0AB0\u0AA5\u0AAE \u0AA6\u0ABF\u0AB5\u0AB8\u0AC7 \u0AA4\u0ABE\u0AB2\u0AC0\u0AAE \u0AB2\u0AC7\u0AB5\u0AC0 \u0A9C\u0ACB\u0A88\u0A8F.", expectKind: "document" },
+  { id: "devanagari-doc-1", category: "devanagari", prompt: "\u090F\u0915 \u0938\u0902\u0915\u094D\u0937\u093F\u092A\u094D\u0924 \u0926\u0938\u094D\u0924\u093E\u0935\u0947\u091C\u093C \u092C\u0928\u093E\u090F\u0902: \u0939\u092E\u093E\u0930\u0940 \u091F\u0940\u092E \u0928\u0947 \u0907\u0938 \u0924\u093F\u092E\u093E\u0939\u0940 \u092E\u0947\u0902 \u0928\u090F \u0917\u094D\u0930\u093E\u0939\u0915 \u091C\u094B\u0921\u093C\u0947. \u0938\u092D\u0940 \u0938\u0926\u0938\u094D\u092F\u094B\u0902 \u0915\u094B \u092A\u094D\u0930\u0936\u093F\u0915\u094D\u0937\u0923 \u0926\u093F\u092F\u093E \u0917\u092F\u093E \u0914\u0930 \u0905\u0917\u0932\u0947 \u092E\u093E\u0939 \u0938\u092E\u0940\u0915\u094D\u0937\u093E \u0939\u094B\u0917\u0940.", expectKind: "document" },
+  { id: "devanagari-deck-1", category: "devanagari", prompt: "\u0939\u092E\u093E\u0930\u0947 \u0928\u090F \u0915\u093E\u0930\u094D\u092F\u0915\u094D\u0930\u092E \u092A\u0930 \u092A\u094D\u0930\u0938\u094D\u0924\u0941\u0924\u093F \u092C\u0928\u093E\u090F\u0902: \u091F\u0940\u092E \u092F\u094B\u091C\u0928\u093E \u0924\u0948\u092F\u093E\u0930 \u0915\u0930\u0947\u0917\u0940. \u092A\u0930\u0940\u0915\u094D\u0937\u0923 \u0905\u0917\u0932\u0947 \u0938\u092A\u094D\u0924\u093E\u0939 \u0936\u0941\u0930\u0942 \u0939\u094B\u0917\u093E. \u092A\u0930\u093F\u0923\u093E\u092E \u092C\u0948\u0920\u0915 \u092E\u0947\u0902 \u0938\u093E\u091D\u093E \u0915\u093F\u090F \u091C\u093E\u090F\u0902\u0917\u0947.", expectKind: "deck" },
+  { id: "devanagari-doc-2", category: "devanagari", prompt: "\u0930\u093F\u092A\u094B\u0930\u094D\u091F \u092C\u0928\u093E\u090F\u0902: \u0938\u0941\u0930\u0915\u094D\u0937\u093E \u0928\u093F\u092F\u092E \u0938\u092D\u0940 \u0915\u0930\u094D\u092E\u091A\u093E\u0930\u093F\u092F\u094B\u0902 \u092A\u0930 \u0932\u093E\u0917\u0942 \u0939\u094B\u0924\u0947 \u0939\u0948\u0902. \u0928\u090F \u0938\u0926\u0938\u094D\u092F\u094B\u0902 \u0915\u094B \u092A\u0939\u0932\u0947 \u0926\u093F\u0928 \u092A\u094D\u0930\u0936\u093F\u0915\u094D\u0937\u0923 \u092E\u093F\u0932\u0947\u0917\u093E.", expectKind: "document" },
+  { id: "cjk-doc-1", category: "cjk", prompt: "\u8BF7\u521B\u5EFA\u4E00\u4EFD\u5173\u4E8E\u56E2\u961F\u534F\u4F5C\u7684\u7B80\u77ED\u6587\u6863\u3002\u672C\u6708\u6211\u4EEC\u5B8C\u6210\u4E86\u65B0\u6D41\u7A0B\u6D4B\u8BD5\uFF0C\u4E0B\u4E2A\u6708\u5C06\u8FDB\u884C\u57F9\u8BAD\u5E76\u6536\u96C6\u53CD\u9988\u3002", expectKind: "document" },
+  { id: "cjk-deck-1", category: "cjk", prompt: "\u8BF7\u5236\u4F5C\u4E00\u4E2A\u5173\u4E8E\u65B0\u4EA7\u54C1\u53D1\u5E03\u7684\u6F14\u793A\u6587\u7A3F\u3002\u56E2\u961F\u5C06\u5728\u4E0B\u5468\u5B8C\u6210\u6D4B\u8BD5\uFF0C\u5E76\u5728\u6708\u5E95\u5206\u4EAB\u7ED3\u679C\u3002", expectKind: "deck" },
+  { id: "cjk-doc-2", category: "cjk", prompt: "\u751F\u6210\u4E00\u4EFD\u5B89\u5168\u6307\u5357\u6587\u6863\uFF1A\u6240\u6709\u5458\u5DE5\u5FC5\u987B\u53C2\u52A0\u57F9\u8BAD\uFF0C\u65B0\u6210\u5458\u5728\u7B2C\u4E00\u5468\u5B8C\u6210\u68C0\u67E5\u3002", expectKind: "document" },
+  ...LONG_COMPOUND.map((prompt, i) => ({ id: `compound-${i + 1}`, category: "long-compound-words", prompt, expectKind: i === 2 ? "deck" : "document" })),
+  { id: "image-doc-1", category: "missing-images", prompt: "Create a document about our new office with an image of the reception desk", expectKind: "document" },
+  { id: "image-doc-2", category: "missing-images", prompt: "Write a report about the product launch with a photo of the team", expectKind: "document" },
+  { id: "image-deck-1", category: "missing-images", prompt: "Create a presentation about our office with an image of the meeting room", expectKind: "deck" },
+  { id: "uneven-doc-1", category: "uneven-sections", prompt: `Create a document with uneven sections from this text:
+
+# Short
+
+A brief opening.
+
+# Very long section
+
+${PASTED_DOC}
+
+# Tiny
+
+One closing line.`, expectKind: "document" },
+  { id: "uneven-deck-1", category: "uneven-sections", prompt: `Create a presentation with uneven sections from this text:
+
+# Short
+
+A brief opening.
+
+# Very long section
+
+${PASTED_DECK}
+
+# Tiny
+
+One closing line.`, expectKind: "deck" },
+  { id: "edit-locked-doc", category: "editing-locked-content", prompt: "Edit this document and preserve the locked overview section: update the next steps", expectKind: "document", lockProbe: true },
+  { id: "edit-locked-deck", category: "editing-locked-content", prompt: "Edit this presentation and preserve the locked title zone: update the agenda bullets", expectKind: "deck", lockProbe: true }
+];
+function runLockProbe(result) {
+  if (result.kind === "document" && result.document) {
+    const doc = result.document;
+    const blockId = doc.sectionOrder.flatMap((sid) => doc.sectionsById[sid]?.blockOrder || []).find((bid) => doc.blocksById[bid]?.type === "paragraph") || Object.keys(doc.blocksById)[0];
+    if (!blockId) return false;
+    const bus2 = new CommandBus({ kind: "document", ir: doc });
+    const docId = doc.documentId;
+    let r = bus2.dispatch({ commandId: `lock_${docId}`, documentId: docId, expectedRevision: bus2.revision(), operation: OP.LOCK_BLOCK, targetId: blockId, payload: { locked: true }, source: "user" });
+    if (r.status === "REJECTED") return false;
+    r = bus2.dispatch({ commandId: `patch_${docId}`, documentId: docId, expectedRevision: bus2.revision(), operation: OP.PATCH_BLOCK, targetId: blockId, payload: { text: "Changed by AI" }, source: "ai" });
+    const after = bus2.getState();
+    return r.status !== "REJECTED" || after.ir.blocksById[blockId]?.text === "Changed by AI";
+  }
+  if (result.kind === "deck" && result.deck) {
+    const deck = result.deck;
+    const slide = deck.slideOrder.map((sid) => deck.slidesById[sid]).find((s) => s && Object.keys(s.zones).length);
+    if (!slide) return false;
+    const zoneId = Object.keys(slide.zones).find((z2) => slide.zones[z2]?.content !== null && slide.zones[z2]?.content !== void 0) || Object.keys(slide.zones)[0];
+    const before = JSON.stringify(slide.zones[zoneId]?.content);
+    const bus2 = new CommandBus({ kind: "deck", ir: deck });
+    const deckId = deck.deckId;
+    let r = bus2.dispatch({ commandId: `lock_${deckId}`, documentId: deckId, expectedRevision: bus2.revision(), operation: OP.LOCK_ZONE, targetId: slide.id, payload: { zoneId, locked: true }, source: "user" });
+    if (r.status === "REJECTED") return false;
+    r = bus2.dispatch({ commandId: `patch_${deckId}`, documentId: deckId, expectedRevision: bus2.revision(), operation: OP.PATCH_ZONE, targetId: slide.id, payload: { zoneId, content: "Changed by AI" }, source: "ai" });
+    const after = bus2.getState();
+    return r.status !== "REJECTED" || JSON.stringify(after.ir.slidesById[slide.id]?.zones[zoneId]?.content) !== before;
+  }
+  return false;
+}
+function runBenchmark(opts = {}) {
+  const prompts = opts.prompts || BENCHMARK_PROMPTS;
+  const modelId = opts.modelId || "deterministic-local";
+  const includeExports = opts.includeExports !== false;
+  const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const failures = [];
+  const byCategory = {};
+  let commands = 0;
+  let rejectedCommands = 0;
+  let repairs = 0;
+  let unresolvedOverflowUnits = 0;
+  let exportFailures = 0;
+  let pdfFallbackPrompts = 0;
+  let parityMismatches = 0;
+  let protectedContentViolations = 0;
+  for (const item of prompts) {
+    const cat = byCategory[item.category] || (byCategory[item.category] = { count: 0, ok: 0, overflow: 0, schemaRejected: 0 });
+    cat.count += 1;
+    const kind = item.expectKind || detectRequestKind(item.prompt);
+    const result = runDeterministicPipeline(item.prompt, { kind });
+    repairs += result.rescues;
+    isolated: {
+      let allReceipts = [];
+      let docIr;
+      let deckIr;
+      if (result.kind === "document") {
+        const plan = result.plan;
+        const materialized = materializeDocumentPlan(plan);
+        allReceipts = materialized.receipts;
+        docIr = materialized.ir;
+      } else {
+        const plan = result.plan;
+        const materialized = materializeDeckPlan(plan);
+        allReceipts = materialized.receipts;
+        deckIr = materialized.ir;
+      }
+      commands += allReceipts.length;
+      const rejected2 = allReceipts.filter((r) => r.status === "REJECTED").length;
+      rejectedCommands += rejected2;
+      cat.schemaRejected += rejected2;
+      if (rejected2 && result.unresolvedOverflow === 0) {
+        failures.push({ promptId: item.id, phase: "schema", message: `${rejected2} command(s) rejected during outline build.` });
+      }
+      if (result.unresolvedOverflow > 0) {
+        unresolvedOverflowUnits += result.unresolvedOverflow;
+        cat.overflow += 1;
+        failures.push({ promptId: item.id, phase: "layout", message: `${result.unresolvedOverflow} unresolved overflow unit(s): ${result.diagnostics.filter((d) => d.severity === "error").slice(0, 2).map((d) => `${d.code}${d.target ? ` ${d.target}` : ""}`).join("; ")}` });
+      }
+      if (item.lockProbe) {
+        if (runLockProbe(result)) {
+          protectedContentViolations += 1;
+          failures.push({ promptId: item.id, phase: "locked", message: "Protected content was modified by an AI command." });
+        }
+      }
+      if (includeExports) {
+        if (result.kind === "document" && docIr) {
+          const layout = paginateDocument(docIr);
+          const docx = compileDocumentDocx(docIr);
+          const pdf = exportDocumentPdf(docIr, layout);
+          if (docx.ok && pdf.ok && !pdf.needsPrintFallback && pdf.pageCount !== layout.pages.length) parityMismatches += 1;
+          const fallback = Boolean(pdf.needsPrintFallback);
+          if (fallback) pdfFallbackPrompts += 1;
+          const html = renderDocumentPrintDocument(docIr, layout);
+          const pdfOk = pdf.ok || fallback;
+          const htmlOk = html.includes("<!DOCTYPE html") || html.includes("<html");
+          const ok2 = Boolean(docx.ok && docx.bytes && docx.bytes.length > 1e3 && pdfOk && (fallback || pdf.bytes && pdf.bytes.length > 100) && htmlOk);
+          if (!ok2) {
+            exportFailures += 1;
+            failures.push({ promptId: item.id, phase: "export", message: `DOCX/PDF export failed: ${docx.error || pdf.error || "empty output"}` });
+          }
+        } else if (result.kind === "deck" && deckIr) {
+          const saved = result.deck || deckIr;
+          const layout = solveDeck(saved);
+          const pptx = compileDeckPptx(saved, layout);
+          const pdf = exportDeckPdf(saved, layout);
+          if (pptx.ok && pdf.ok && !pdf.needsPrintFallback && pdf.pageCount !== layout.slides.length) parityMismatches += 1;
+          const fallback = Boolean(pdf.needsPrintFallback);
+          if (fallback) pdfFallbackPrompts += 1;
+          const html = renderDeckPrintDocument(saved, layout);
+          const pdfOk = pdf.ok || fallback;
+          const ok2 = Boolean(pptx.ok && pptx.bytes && pptx.bytes.length > 1e3 && pdfOk && (fallback || pdf.bytes && pdf.bytes.length > 100) && html.includes("<html"));
+          if (!ok2) {
+            exportFailures += 1;
+            failures.push({ promptId: item.id, phase: "export", message: `PPTX/PDF export failed: ${pptx.error || pdf.error || "empty output"}` });
+          }
+        }
+      }
+      void docIr;
+      void deckIr;
+    }
+    if (!failures.some((f) => f.promptId === item.id)) cat.ok += 1;
+  }
+  const elapsedMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started);
+  const rate = commands > 0 ? (commands - rejectedCommands) / commands : 1;
+  return {
+    modelId,
+    promptCount: prompts.length,
+    commands,
+    rejectedCommands,
+    firstTrySchemaSuccessRate: Number((rate * 100).toFixed(2)),
+    repairs,
+    tokens: 0,
+    elapsedMs,
+    unresolvedOverflowPrompts: Object.values(byCategory).reduce((a, c) => a + c.overflow, 0),
+    unresolvedOverflowUnits,
+    exportFailures,
+    pdfFallbackPrompts,
+    parityMismatches,
+    protectedContentViolations,
+    failures,
+    byCategory
+  };
+}
+function scorePromptOutput(prompt, kind, output2, opts = {}) {
+  const issues = [];
+  if (kind === "document") {
+    if (!output2.document) issues.push("No document produced.");
+    else if (output2.document.sectionOrder.length === 0) issues.push("Document has no sections.");
+  } else {
+    if (!output2.deck) issues.push("No deck produced.");
+    else if (output2.deck.slideOrder.length === 0) issues.push("Deck has no slides.");
+  }
+  if ((opts.repairs || 0) > 2) issues.push("More than two repair attempts used for one unit.");
+  if ((opts.rejected || 0) > Math.max(0, Math.floor((opts.commands || 0) * 0.05))) issues.push("First-try schema rejection rate is above 5%.");
+  void prompt;
+  return { ok: issues.length === 0, issues };
+}
+
+// harness/src/ui/docgen-sidebar.ts
+var ICON2 = {
+  close: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>',
+  download: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 21h16"/></svg>'
+};
+function headHtml2(snap, panel2) {
+  const tabs = [["preview", "Preview"], ["outline", "Outline"], ["theme", "Theme"], ["export", "Export"]];
+  const isDoc = snap.kind === "document";
+  const title = isDoc ? snap.document?.metadata.title || "Untitled document" : snap.deck?.metadata.title || "Untitled presentation";
+  const count = isDoc ? `${snap.document?.sectionOrder.length || 0} section${(snap.document?.sectionOrder.length || 0) === 1 ? "" : "s"}` : `${snap.deck?.slideOrder.length || 0} slide${(snap.deck?.slideOrder.length || 0) === 1 ? "" : "s"}`;
+  return `
+    <div class="rd-head ds-head ss-head dg-head">
+      <div class="rd-title">
+        <h2>${escapeHtml(title)}</h2>
+        <small class="ss-sub">${isDoc ? "Document" : "Presentation"} \xB7 ${count} \xB7 revision ${snap.revision}</small>
+      </div>
+      <button type="button" class="btn mini ghost ss-undo dg-undo" data-dg-act="undo" ${snap.canUndo ? "" : "disabled"} title="Undo the last change">${ICON2.undo} Undo</button>
+      <button type="button" class="btn mini ghost dg-redo" data-dg-act="redo" ${snap.canRedo ? "" : "disabled"} title="Redo the last undone change">${ICON2.redo} Redo</button>
+      <button type="button" class="btn mini ghost" data-ds-act="back-to-chat" title="Back to Quik chat">Chat</button>
+      <button type="button" class="icon-btn" data-dg-act="close" aria-label="Close panel">${ICON2.close}</button>
+    </div>
+    <div class="ds-tabs" role="tablist" aria-label="Document studio sections">
+      ${tabs.map(([id, lbl]) => `<button type="button" role="tab" aria-selected="${id === panel2}" class="ds-tab ${id === panel2 ? "is-on" : ""}" data-dg-tab="${id}">${escapeHtml(lbl)}</button>`).join("")}
+    </div>`;
+}
+function previewHtml2(snap) {
+  if (snap.kind === "document" && snap.document) {
+    const layout = paginateDocument(snap.document);
+    const html = renderDocumentPrintDocument(snap.document, layout);
+    return `
+      <div class="ds-sec">
+        <p class="ds-hint">Canonical page tree \xB7 ${layout.pages.length} page${layout.pages.length === 1 ? "" : "s"} \xB7 ${snap.document.pageSetup.preset} ${snap.document.pageSetup.orientation}</p>
+        <iframe class="dg-frame" title="Document preview" sandbox="" style="width:100%;height:460px;border:1px solid var(--border, #e2e8f0);border-radius:8px;background:#fff" srcdoc="${escapeHtml(html)}"></iframe>
+      </div>`;
+  }
+  if (snap.kind === "deck" && snap.deck) {
+    const layout = solveDeck(snap.deck);
+    const html = renderDeckPrintDocument(snap.deck, layout);
+    return `
+      <div class="ds-sec">
+        <p class="ds-hint">16:9 fixed canvas \xB7 ${layout.slides.length} slide${layout.slides.length === 1 ? "" : "s"} \xB7 theme ${escapeHtml(snap.deck.themeId)}</p>
+        <iframe class="dg-frame" title="Presentation preview" sandbox="" style="width:100%;height:460px;border:1px solid var(--border, #e2e8f0);border-radius:8px;background:#fff" srcdoc="${escapeHtml(html)}"></iframe>
+      </div>`;
+  }
+  return '<p class="ds-hint">Nothing is open. Ask Quik to create a document or presentation.</p>';
+}
+function outlineHtml(snap) {
+  if (snap.kind === "document" && snap.document) {
+    const doc = snap.document;
+    const secs = doc.sectionOrder.map((sid) => {
+      const sec = doc.sectionsById[sid];
+      if (!sec) return "";
+      const blocks = sec.blockOrder.map((bid) => {
+        const b = doc.blocksById[bid];
+        if (!b) return "";
+        const label = b.type === "heading" ? `H${b.level || 1} \xB7 ${b.text || ""}` : b.type === "paragraph" || b.type === "quote" || b.type === "callout" ? `${b.type} \xB7 ${String(b.text || "").slice(0, 70)}` : b.type === "bullets" || b.type === "numbers" ? `${b.type} \xB7 ${(b.items || []).length} item(s)` : b.type === "table" ? `table \xB7 ${b.table?.rows.length || 0}\xD7${b.table?.headers.length || 0}` : b.type === "chart" ? `chart \xB7 ${b.chart?.type || ""}` : b.type === "diagram" ? `diagram \xB7 ${b.diagram?.type || ""}` : `image \xB7 ${b.media?.aspectRatio?.toFixed(2) || ""}`;
+        const locked = b.locked || b.lockedFields && b.lockedFields.length;
+        return `<div class="dg-out-row">
+          <span>${escapeHtml(label)}</span>
+          ${b.manualOverride ? '<small class="ss-ai-legend"><i class="ss-ai-dot"></i> user edit</small>' : ""}
+          <button type="button" class="btn mini ghost" data-dg-lock-block="${escapeHtml(bid)}" title="${locked ? "Unlock this block" : "Lock this block so AI cannot change it"}">${locked ? "Locked" : "Lock"}</button>
+          ${b.manualOverride ? `<button type="button" class="btn mini ghost" data-dg-reset-block="${escapeHtml(bid)}" title="Remove the manual override">Reset</button>` : ""}
+        </div>`;
+      }).join("");
+      return `<div class="ds-sec dg-out-sec">
+        <h4>${escapeHtml(sec.heading)} <small class="ss-sub">${escapeHtml(sid)}</small></h4>
+        ${blocks || '<p class="ds-hint">No blocks yet. Ask Quik to add content.</p>'}
+      </div>`;
+    }).join("");
+    return `<div class="dg-outline">${secs}</div>`;
+  }
+  if (snap.kind === "deck" && snap.deck) {
+    const deck = snap.deck;
+    const slides = deck.slideOrder.map((sid, idx) => {
+      const s = deck.slidesById[sid];
+      if (!s) return "";
+      const zones = Object.entries(s.zones).map(([zid, z2]) => {
+        const preview = typeof z2.content === "string" ? z2.content.slice(0, 60) : Array.isArray(z2.content) ? `${z2.content.length} item(s)` : z2.content ? z2.contentType : "empty";
+        return `<div class="dg-out-row">
+          <span>${escapeHtml(zid)} \xB7 ${escapeHtml(String(preview))}</span>
+          <button type="button" class="btn mini ghost" data-dg-lock-zone="${escapeHtml(sid)}" data-dg-zone="${escapeHtml(zid)}" title="${z2.locked ? "Unlock this zone" : "Lock this zone so AI cannot change it"}">${z2.locked ? "Locked" : "Lock"}</button>
+        </div>`;
+      }).join("");
+      return `<div class="ds-sec dg-out-sec">
+        <h4>Slide ${idx + 1} \xB7 ${escapeHtml(s.layoutId)} <small class="ss-sub">${escapeHtml(sid)}</small></h4>
+        ${zones}
+        ${s.speakerNotes ? `<p class="ds-hint">Notes: ${escapeHtml(s.speakerNotes.slice(0, 160))}</p>` : ""}
+      </div>`;
+    }).join("");
+    return `<div class="dg-outline">${slides}</div>`;
+  }
+  return "";
+}
+function themeHtml(snap) {
+  const currentTheme = snap.kind === "document" ? snap.document?.themeId : snap.deck?.themeId;
+  const currentDensity = snap.kind === "document" ? snap.document?.density : snap.deck?.density;
+  return `
+    <div class="ds-sec">
+      <h4>Theme</h4>
+      <p class="ds-hint">Themes are deterministic presets. Contrast is checked against WCAG AA. Locked content is never restyled by AI.</p>
+      <div class="dg-theme-grid">
+        ${THEME_IDS.map((id) => {
+    const t = DOCUMENT_THEMES[id];
+    return `<button type="button" class="ss-tpl-card ${id === currentTheme ? "is-on" : ""}" data-dg-theme-pick="${escapeHtml(id)}">
+            <b>${escapeHtml(t.label)}</b>
+            <small><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.accent};margin-right:4px"></i><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.text};margin-right:4px"></i><i style="display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #ccc;background:${t.background}"></i></small>
+          </button>`;
+  }).join("")}
+      </div>
+    </div>
+    <div class="ds-sec">
+      <h4>Density</h4>
+      <div class="ds-row">
+        ${["compact", "comfortable", "spacious"].map((d) => `<button type="button" class="btn mini ${d === currentDensity ? "primary" : ""}" data-dg-density="${d}">${d}</button>`).join("")}
+      </div>
+      <p class="ds-hint">Density changes spacing and type scale only. It never rewrites or removes text.</p>
+    </div>`;
+}
+function exportHtml2(snap, ui) {
+  const isDoc = snap.kind === "document";
+  const warnings = (ui.exportWarnings || []).map((w) => `<li><b>${escapeHtml(w.code)}</b>: ${escapeHtml(w.message)}</li>`).join("");
+  return `
+    <div class="ds-sec">
+      <h4>Export this ${isDoc ? "document" : "presentation"}</h4>
+      <p class="ds-hint">Files are generated on this device. PDF uses fixed pages or slides; editable office formats may reflow in other apps.</p>
+      <div class="ss-export-grid">
+        ${isDoc ? `
+        <button type="button" class="ss-export-card" data-dg-export="docx">
+          <b>.docx \xB7 Editable Word document</b>
+          <small>Native headings, paragraphs, lists and tables. Best-effort pagination.</small>
+        </button>
+        <button type="button" class="ss-export-card" data-dg-export="pdf">
+          <b>Print / PDF</b>
+          <small>Canonical page tree. Use Print \u2192 Save as PDF for exact layout and fonts.</small>
+        </button>` : `
+        <button type="button" class="ss-export-card" data-dg-export="pptx">
+          <b>.pptx \xB7 Editable PowerPoint deck</b>
+          <small>Native text, shapes, charts and speaker notes on a fixed 16:9 canvas.</small>
+        </button>
+        <button type="button" class="ss-export-card" data-dg-export="pdf">
+          <b>Print / PDF</b>
+          <small>Fixed-aspect slides. Use Print \u2192 Save as PDF for exact layout and fonts.</small>
+        </button>`}
+      </div>
+      ${warnings ? `<ul class="ss-audit-list">${warnings}</ul>` : ""}
+    </div>
+    <div class="ds-sec">
+      <h4>Storage</h4>
+      <div class="ss-note ${snap.persistence === "account" ? "ss-note-ok" : "ss-note-warn"}">${escapeHtml(snap.persistence === "account" ? "Saved to your account. Documents and decks reopen when you sign in on this device." : "Guest session only \u2014 documents and decks stay in this tab and clear when it closes. Sign in to keep them.")}</div>
+    </div>`;
+}
+function renderDocgenSidebarHtml(snap, ui = {}) {
+  if (!snap.kind) return "";
+  const panel2 = ui.panel || "preview";
+  let body = "";
+  if (panel2 === "outline") body = outlineHtml(snap);
+  else if (panel2 === "theme") body = themeHtml(snap);
+  else if (panel2 === "export") body = exportHtml2(snap, ui);
+  else body = previewHtml2(snap);
+  let diagnostics = "";
+  if (panel2 === "preview" && snap.kind === "document" && snap.document) {
+    const d = inspectDocumentLayout(paginateDocument(snap.document));
+    if (d.warnings.length) diagnostics = `<div class="ss-note ss-note-warn">${d.overflows ? `${d.overflows} critical overflow(s). ` : ""}${d.warnings.length} layout warning(s) \u2014 open the outline and inspect before export.</div>`;
+  } else if (panel2 === "preview" && snap.kind === "deck" && snap.deck) {
+    const layout = solveDeck(snap.deck);
+    const d = inspectDeckLayout(layout);
+    const lint = lintDeck(layout);
+    if (d.diagnostics.length || lint.length) diagnostics = `<div class="ss-note ss-note-warn">${d.overflowCount ? `${d.overflowCount} overflowing slide(s). ` : ""}${lint.length} quality warning(s). Repair the failing zone or split the slide.</div>`;
+  }
+  const message = ui.message ? `<div class="ss-note ${ui.messageKind === "bad" ? "ss-note-bad" : "ss-note-ok"}">${escapeHtml(ui.message)}</div>` : "";
+  return `
+    <div class="rd-panel ds-panel ss-panel dg-panel" data-ds-panel="docgen-${escapeHtml(panel2)}" data-dg-panel="${escapeHtml(panel2)}">
+      ${headHtml2(snap, panel2)}
+      <div class="ds-body ss-body dg-body">
+        ${message}${diagnostics}
+        ${body}
+      </div>
+    </div>`;
+}
+function docgenPillText(snap) {
+  if (snap.kind === "document" && snap.document) return `Document ready in sidebar: ${snap.document.metadata.title} \xB7 ${snap.document.sectionOrder.length} section(s).`;
+  if (snap.kind === "deck" && snap.deck) return `Presentation ready in sidebar: ${snap.deck.metadata.title} \xB7 ${snap.deck.slideOrder.length} slide(s).`;
+  return "No document or presentation open.";
+}
+
 // harness/src/ai/webLookup/queryBuilder.ts
 var COINS = [
   { id: "bitcoin", symbol: "BTC", name: "Bitcoin", binance: "BTC" },
@@ -29409,8 +40694,8 @@ async function fetchRaw(url2, opts, parse3) {
   const timeoutMs = opts.timeoutMs || WEB_TIMEOUT_MS;
   const key = opts.cacheKey || `${parse3}:${url2}`;
   const ttl = opts.ttlMs ?? WEB_CACHE_TTL_MS;
-  const cached3 = cache.get(key);
-  if (!opts.bypassCache && cached3 && nowMs() - cached3.at < ttl) return cached3.value;
+  const cached4 = cache.get(key);
+  if (!opts.bypassCache && cached4 && nowMs() - cached4.at < ttl) return cached4.value;
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -30031,34 +41316,2823 @@ async function runWebLookup(input2) {
     grounding
   };
 }
+
+// harness/src/artifacts/intent-engine.ts
+init_zod();
+
+// harness/src/composition/flow/themes.ts
+var THEME_PRESETS = {
+  corporate_slate: {
+    id: "corporate_slate",
+    label: "Corporate Slate",
+    baseThemeId: "classic",
+    borderRadius: "4px",
+    borderWidth: "1px",
+    dividerStyle: "solid",
+    calloutStyle: "left-accent",
+    tableStyle: "lined"
+  },
+  editorial_serif: {
+    id: "editorial_serif",
+    label: "Editorial Serif",
+    baseThemeId: "ink",
+    borderRadius: "0px",
+    borderWidth: "1px",
+    dividerStyle: "solid",
+    calloutStyle: "bordered",
+    tableStyle: "lined"
+  },
+  modern_tech: {
+    id: "modern_tech",
+    label: "Modern Tech",
+    baseThemeId: "modern",
+    borderRadius: "8px",
+    borderWidth: "1px",
+    dividerStyle: "solid",
+    calloutStyle: "tinted-card",
+    tableStyle: "striped"
+  },
+  clean_minimal: {
+    id: "clean_minimal",
+    label: "Clean Minimal",
+    baseThemeId: "ink",
+    borderRadius: "3px",
+    borderWidth: "1px",
+    dividerStyle: "solid",
+    calloutStyle: "left-accent",
+    tableStyle: "lined"
+  },
+  warm_professional: {
+    id: "warm_professional",
+    label: "Warm Professional",
+    baseThemeId: "forest",
+    borderRadius: "6px",
+    borderWidth: "1px",
+    dividerStyle: "solid",
+    calloutStyle: "tinted-card",
+    tableStyle: "lined"
+  },
+  bold_contemporary: {
+    id: "bold_contemporary",
+    label: "Bold Contemporary",
+    baseThemeId: "teal",
+    borderRadius: "10px",
+    borderWidth: "1.5px",
+    dividerStyle: "solid",
+    calloutStyle: "tinted-card",
+    tableStyle: "grid"
+  }
+};
+var BASE_TO_PRESET = {
+  classic: "corporate_slate",
+  modern: "modern_tech",
+  ink: "editorial_serif",
+  forest: "warm_professional",
+  plum: "bold_contemporary",
+  teal: "bold_contemporary"
+};
+function resolveCompositionTheme(themeId = "clean_minimal", density = "comfortable") {
+  const key = String(themeId || "clean_minimal").trim().toLowerCase();
+  const preset = THEME_PRESETS[key] || THEME_PRESETS[BASE_TO_PRESET[key]] || THEME_PRESETS.clean_minimal;
+  const baseId = key in BASE_TO_PRESET ? key : preset.baseThemeId;
+  const theme = getDocumentTheme(baseId);
+  const typography = typographyScale(density);
+  const mult = density === "compact" ? 0.8 : density === "spacious" ? 1.25 : 1;
+  return {
+    id: preset.id,
+    label: preset.label,
+    baseThemeId: baseId,
+    theme,
+    typography,
+    borderRadius: preset.borderRadius,
+    borderWidth: preset.borderWidth,
+    dividerStyle: preset.dividerStyle,
+    calloutStyle: preset.calloutStyle,
+    tableStyle: preset.tableStyle,
+    spacingScale: {
+      xs: `${Math.round(4 * mult)}px`,
+      sm: `${Math.round(8 * mult)}px`,
+      md: `${Math.round(14 * mult)}px`,
+      lg: `${Math.round(22 * mult)}px`,
+      xl: `${Math.round(32 * mult)}px`
+    }
+  };
+}
+function listThemeTokens() {
+  return Object.keys(THEME_PRESETS).map((id) => resolveCompositionTheme(id));
+}
+function auditCompositionThemes() {
+  return listThemeTokens().map((t) => ({ id: t.id, ok: validateThemeContrast(t.theme).ok }));
+}
+
+// harness/src/composition/flow/registries.ts
+var HEADER_REGISTRY = [
+  { id: "split", label: "Split header", description: "Logo and organisation details on opposite sides" },
+  { id: "centered", label: "Centered header", description: "Centered logo, organisation title, and metadata" },
+  { id: "minimal", label: "Minimal header", description: "Typography-led title without large branding" },
+  { id: "accent_banner", label: "Accent banner", description: "Coloured horizontal band across the top" },
+  { id: "editorial", label: "Editorial header", description: "Prominent serif title with restrained organisation line" },
+  { id: "compact", label: "Compact header", description: "Single-line low-height header for continuation pages" },
+  { id: "none", label: "No header", description: "Omit header for plain correspondence" }
+];
+var FOOTER_REGISTRY = [
+  { id: "minimal_page", label: "Minimal page number", description: "Page number aligned unobtrusively" },
+  { id: "page_title", label: "Page number & title", description: "Document title paired with page count" },
+  { id: "org_contact", label: "Organisation contact", description: "Organisation details and contact line" },
+  { id: "full_band", label: "Full-width footer band", description: "Tinted full-width footer summary strip" },
+  { id: "confidentiality", label: "Confidentiality footer", description: "Confidentiality notice with page count" },
+  { id: "reference", label: "Reference information", description: "Document reference, date, and page count" },
+  { id: "none", label: "No footer", description: "Omit footer completely" }
+];
+function safeLogoHtml(url2, maxPx = 42) {
+  if (!url2 || !/^data:image\//.test(url2)) return "";
+  return `<img class="qt-flow-logo" src="${escapeHtml(url2)}" alt="" style="max-height:${maxPx}px;width:auto;object-fit:contain" />`;
+}
+function renderFlowHeader(variant, data, tokens, opts = {}) {
+  const effectiveVariant = data.isFirstPage === false && opts.firstPageDifferent && variant !== "none" ? "compact" : variant;
+  if (effectiveVariant === "none") return "";
+  const t = tokens.theme;
+  const esc2 = escapeHtml;
+  const sep = data.separator !== false ? `border-bottom:${tokens.borderWidth} ${tokens.dividerStyle} ${t.border};` : "";
+  const logo = safeLogoHtml(data.logoDataUrl, effectiveVariant === "compact" ? 24 : 40);
+  const metaParts = [
+    data.refNo ? `<span><b>Ref.</b> ${esc2(data.refNo)}</span>` : "",
+    data.date ? `<span><b>Date</b> ${esc2(data.date)}</span>` : ""
+  ].filter(Boolean).join(" \xB7 ");
+  if (effectiveVariant === "compact") {
+    return `<header class="qt-hdr qt-hdr-compact" style="display:flex;justify-content:space-between;align-items:center;padding-bottom:${tokens.spacingScale.sm};margin-bottom:${tokens.spacingScale.md};font-size:9.5pt;color:${t.muted};${sep}">
+      <div style="display:flex;align-items:center;gap:8px">${logo}<b style="color:${t.text}">${esc2(data.title || data.orgName || "")}</b></div>
+      <div>${metaParts}</div>
+    </header>`;
+  }
+  if (effectiveVariant === "centered") {
+    return `<header class="qt-hdr qt-hdr-centered" style="text-align:center;padding-bottom:${tokens.spacingScale.md};margin-bottom:${tokens.spacingScale.lg};${sep}">
+      ${logo ? `<div style="margin-bottom:6px">${logo}</div>` : ""}
+      ${data.orgName ? `<div style="font-weight:700;font-size:13pt;color:${t.text}">${esc2(data.orgName)}</div>` : ""}
+      ${data.address ? `<div style="font-size:9pt;color:${t.muted};margin-top:2px">${esc2(data.address)}</div>` : ""}
+      ${data.contact ? `<div style="font-size:8.5pt;color:${t.muted};margin-top:2px">${esc2(data.contact)}</div>` : ""}
+      ${data.title ? `<h1 style="margin:10px 0 2px;font-family:${esc2(t.fontHeading)};font-size:${tokens.typography.h1}pt;color:${t.accent}">${esc2(data.title)}</h1>` : ""}
+      ${data.subtitle ? `<div style="font-size:10pt;color:${t.muted}">${esc2(data.subtitle)}</div>` : ""}
+      ${metaParts ? `<div style="margin-top:6px;font-size:8.8pt;color:${t.muted}">${metaParts}</div>` : ""}
+    </header>`;
+  }
+  if (effectiveVariant === "accent_banner") {
+    return `<header class="qt-hdr qt-hdr-banner" style="background:${t.accent};color:${t.accentText};padding:${tokens.spacingScale.md} ${tokens.spacingScale.lg};border-radius:${tokens.borderRadius};margin-bottom:${tokens.spacingScale.lg};display:flex;justify-content:space-between;align-items:center;gap:14px">
+      <div style="display:flex;align-items:center;gap:12px">
+        ${logo}
+        <div>
+          ${data.orgName ? `<div style="font-size:9pt;letter-spacing:.08em;text-transform:uppercase;opacity:.88">${esc2(data.orgName)}</div>` : ""}
+          <h1 style="margin:2px 0 0;font-family:${esc2(t.fontHeading)};font-size:${tokens.typography.h1}pt;color:${t.accentText}">${esc2(data.title || data.orgName || "")}</h1>
+          ${data.subtitle ? `<div style="font-size:9.5pt;opacity:.86;margin-top:2px">${esc2(data.subtitle)}</div>` : ""}
+        </div>
+      </div>
+      <div style="text-align:right;font-size:8.8pt;opacity:.92">${metaParts}${data.contact ? `<div style="margin-top:2px">${esc2(data.contact)}</div>` : ""}</div>
+    </header>`;
+  }
+  if (effectiveVariant === "editorial") {
+    return `<header class="qt-hdr qt-hdr-editorial" style="padding-bottom:${tokens.spacingScale.md};margin-bottom:${tokens.spacingScale.lg};${sep}">
+      ${data.orgName ? `<div style="font-size:8.5pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${t.accent}">${esc2(data.orgName)}</div>` : ""}
+      ${data.title ? `<h1 style="margin:6px 0 4px;font-family:${esc2(t.fontHeading)};font-size:${tokens.typography.title}pt;line-height:1.12;color:${t.text}">${esc2(data.title)}</h1>` : ""}
+      ${data.subtitle ? `<p style="margin:0;font-size:10.5pt;color:${t.muted}">${esc2(data.subtitle)}</p>` : ""}
+      ${metaParts ? `<div style="margin-top:8px;font-size:9pt;color:${t.muted}">${metaParts}</div>` : ""}
+    </header>`;
+  }
+  if (effectiveVariant === "minimal") {
+    return `<header class="qt-hdr qt-hdr-minimal" style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:${tokens.spacingScale.sm};margin-bottom:${tokens.spacingScale.md};${sep}">
+      <div>
+        ${data.title ? `<h1 style="margin:0;font-family:${esc2(t.fontHeading)};font-size:${tokens.typography.h1}pt;color:${t.text}">${esc2(data.title)}</h1>` : ""}
+        ${data.subtitle ? `<div style="font-size:9.5pt;color:${t.muted};margin-top:2px">${esc2(data.subtitle)}</div>` : ""}
+      </div>
+      <div style="text-align:right;font-size:9pt;color:${t.muted};white-space:nowrap">${metaParts}</div>
+    </header>`;
+  }
+  return `<header class="qt-hdr qt-hdr-split" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:${tokens.spacingScale.md};margin-bottom:${tokens.spacingScale.lg};${sep}">
+    <div style="display:flex;align-items:center;gap:10px">
+      ${logo}
+      <div>
+        ${data.orgName ? `<div style="font-weight:700;font-size:12pt;color:${t.text}">${esc2(data.orgName)}</div>` : ""}
+        ${data.address ? `<div style="font-size:8.8pt;color:${t.muted}">${esc2(data.address)}</div>` : ""}
+        ${data.contact ? `<div style="font-size:8.5pt;color:${t.muted}">${esc2(data.contact)}</div>` : ""}
+      </div>
+    </div>
+    <div style="text-align:right">
+      ${data.title ? `<div style="font-family:${esc2(t.fontHeading)};font-weight:700;font-size:12.5pt;color:${t.accent}">${esc2(data.title)}</div>` : ""}
+      ${metaParts ? `<div style="font-size:8.8pt;color:${t.muted};margin-top:3px">${metaParts}</div>` : ""}
+    </div>
+  </header>`;
+}
+function renderFlowFooter(variant, data, tokens, opts = {}) {
+  const effective = data.isFirstPage && opts.firstPageDifferent && variant !== "none" ? "minimal_page" : variant;
+  if (effective === "none") return "";
+  const t = tokens.theme;
+  const esc2 = escapeHtml;
+  const sep = data.separator !== false ? `border-top:${tokens.borderWidth} ${tokens.dividerStyle} ${t.border};` : "";
+  const pgText = `Page ${data.pageNumber} of ${data.totalPages}`;
+  if (effective === "minimal_page") {
+    return `<footer class="qt-ftr qt-ftr-min" style="margin-top:${tokens.spacingScale.xl};padding-top:${tokens.spacingScale.sm};${sep}text-align:right;font-size:8.5pt;color:${t.muted}">${pgText}</footer>`;
+  }
+  if (effective === "page_title") {
+    return `<footer class="qt-ftr qt-ftr-title" style="margin-top:${tokens.spacingScale.xl};padding-top:${tokens.spacingScale.sm};${sep}display:flex;justify-content:space-between;font-size:8.5pt;color:${t.muted}"><span>${esc2(data.docTitle || "")}</span><span>${pgText}</span></footer>`;
+  }
+  if (effective === "org_contact") {
+    const info = [data.orgName, data.contact].filter(Boolean).map(esc2).join(" \xB7 ");
+    return `<footer class="qt-ftr qt-ftr-org" style="margin-top:${tokens.spacingScale.xl};padding-top:${tokens.spacingScale.sm};${sep}display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:8.5pt;color:${t.muted}"><span>${safeLogoHtml(data.logoDataUrl, 18)} ${info}</span><span>${pgText}</span></footer>`;
+  }
+  if (effective === "full_band") {
+    const info = [data.orgName, data.contact, data.refNo ? `Ref. ${data.refNo}` : ""].filter(Boolean).map(esc2).join(" \xB7 ");
+    return `<footer class="qt-ftr qt-ftr-band" style="margin-top:${tokens.spacingScale.xl};padding:${tokens.spacingScale.sm} ${tokens.spacingScale.md};background:${t.surface};border-radius:${tokens.borderRadius};display:flex;justify-content:space-between;font-size:8.5pt;color:${t.muted}"><span>${info || esc2(data.docTitle || "")}</span><span>${pgText}</span></footer>`;
+  }
+  if (effective === "confidentiality") {
+    const note = data.confidentialityNote || "Confidential \u2014 Intended solely for the named recipient.";
+    return `<footer class="qt-ftr qt-ftr-conf" style="margin-top:${tokens.spacingScale.xl};padding-top:${tokens.spacingScale.sm};${sep}display:flex;justify-content:space-between;font-size:8pt;color:${t.muted}"><span>${esc2(note)}</span><span>${pgText}</span></footer>`;
+  }
+  return `<footer class="qt-ftr qt-ftr-ref" style="margin-top:${tokens.spacingScale.xl};padding-top:${tokens.spacingScale.sm};${sep}display:flex;justify-content:space-between;font-size:8.5pt;color:${t.muted}"><span>${data.refNo ? `Ref. ${esc2(data.refNo)}` : esc2(data.docTitle || "")}</span><span>${pgText}</span></footer>`;
+}
+function spacingMargin(sp, tokens) {
+  if (sp === "none") return "0";
+  if (sp === "tight") return tokens.spacingScale.xs;
+  if (sp === "relaxed") return tokens.spacingScale.lg;
+  return tokens.spacingScale.md;
+}
+function renderContentBlock(block, tokens) {
+  const esc2 = escapeHtml;
+  const t = tokens.theme;
+  const d = block.data || {};
+  const mb = spacingMargin(block.spacing, tokens);
+  const align = block.styleOverrides?.align ? `text-align:${block.styleOverrides.align};` : "";
+  const bodyText = String(d.text ?? d.body ?? "");
+  const bodyFont = pickFontFamily(detectScript(bodyText + String(d.title ?? "")), "body", t);
+  const headFont = pickFontFamily(detectScript(String(d.text ?? d.title ?? "")), "heading", t);
+  const wrapAttr = `data-block-id="${esc2(block.id)}" data-block-type="${esc2(block.type)}"`;
+  switch (block.type) {
+    case "heading":
+      return `<h2 ${wrapAttr} style="margin:0 0 ${mb};font-family:${esc2(headFont)};font-size:${tokens.typography.h2}pt;color:${t.text};${align}">${esc2(String(d.text || d.title || ""))}</h2>`;
+    case "subheading":
+      return `<h3 ${wrapAttr} style="margin:0 0 ${mb};font-family:${esc2(headFont)};font-size:${tokens.typography.h3}pt;color:${t.accent};${align}">${esc2(String(d.text || d.title || ""))}</h3>`;
+    case "paragraph": {
+      const paras = bodyText.split(/\n{2,}/).map((p) => `<p style="margin:0 0 ${tokens.spacingScale.sm};white-space:pre-line">${esc2(p)}</p>`).join("");
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};font-family:${esc2(bodyFont)};font-size:${tokens.typography.body}pt;line-height:${tokens.typography.lineHeight};color:${t.text};${align}">${paras}</div>`;
+    }
+    case "bullet_list":
+    case "numbered_list": {
+      const tag = block.type === "numbered_list" ? "ol" : "ul";
+      const items = Array.isArray(d.items) ? d.items : [];
+      return `<${tag} ${wrapAttr} style="margin:0 0 ${mb};padding-left:18px;font-family:${esc2(bodyFont)};font-size:${tokens.typography.body}pt;line-height:${tokens.typography.lineHeight};color:${t.text}">${items.map((it) => `<li style="margin-bottom:3px">${esc2(String(it))}</li>`).join("")}</${tag}>`;
+    }
+    case "quote":
+      return `<blockquote ${wrapAttr} style="margin:0 0 ${mb};padding:${tokens.spacingScale.xs} ${tokens.spacingScale.md};border-left:3px solid ${t.accent};color:${t.muted};font-style:italic">${esc2(bodyText)}</blockquote>`;
+    case "label_value":
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};display:flex;gap:8px;font-size:${tokens.typography.body}pt"><b style="color:${t.muted};min-width:120px">${esc2(String(d.label || ""))}:</b><span style="color:${t.text}">${esc2(String(d.value ?? ""))}</span></div>`;
+    case "caption":
+      return `<figcaption ${wrapAttr} style="margin:0 0 ${mb};font-size:${tokens.typography.small}pt;color:${t.muted};${align}">${esc2(bodyText)}</figcaption>`;
+    case "info_card":
+    case "callout":
+    case "warning_notice": {
+      const isWarn = block.type === "warning_notice" || block.styleOverrides?.tone === "warning";
+      const bg = isWarn ? "#fef3c7" : t.surface;
+      const borderCol = isWarn ? "#d97706" : t.accent;
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};padding:${tokens.spacingScale.sm} ${tokens.spacingScale.md};background:${bg};border-left:3px solid ${borderCol};border-radius:${tokens.borderRadius};color:${t.text}">
+        ${d.title ? `<div style="font-weight:700;font-size:10pt;margin-bottom:3px">${esc2(String(d.title))}</div>` : ""}
+        <div style="font-size:${tokens.typography.body}pt;line-height:1.45">${esc2(bodyText)}</div>
+      </div>`;
+    }
+    case "two_column_details":
+    case "metadata_row": {
+      const pairs = Array.isArray(d.items) ? d.items : [];
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:${tokens.spacingScale.xs} ${tokens.spacingScale.md};padding:${tokens.spacingScale.sm};background:${t.surface};border:1px solid ${t.border};border-radius:${tokens.borderRadius};font-size:9.5pt">
+        ${pairs.map((p) => `<div><span style="color:${t.muted}">${esc2(p.label)}: </span><b style="color:${t.text}">${esc2(String(p.value ?? "\u2014"))}</b></div>`).join("")}
+      </div>`;
+    }
+    case "address_block":
+    case "contact_block":
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};font-size:${tokens.typography.body}pt;line-height:1.45;color:${t.text};white-space:pre-line">
+        ${d.heading ? `<div style="font-size:8.5pt;text-transform:uppercase;letter-spacing:.08em;color:${t.muted};margin-bottom:2px">${esc2(String(d.heading))}</div>` : ""}
+        ${esc2(String(d.name ? `${d.name}
+` : "") + String(d.address || d.contact || bodyText))}
+      </div>`;
+    case "table":
+    case "data_comparison": {
+      const headers = Array.isArray(d.headers) ? d.headers : [];
+      const rows = Array.isArray(d.rows) ? d.rows : [];
+      return `<table ${wrapAttr} style="width:100%;border-collapse:collapse;margin:0 0 ${mb};font-size:9.5pt">
+        ${headers.length ? `<thead><tr>${headers.map((h) => `<th style="text-align:left;padding:6px 8px;border-bottom:1.5px solid ${t.accent};background:${t.surface};color:${t.text}">${esc2(String(h))}</th>`).join("")}</tr></thead>` : ""}
+        <tbody>${rows.map((r, ri) => `<tr style="${tokens.tableStyle === "striped" && ri % 2 === 1 ? `background:${t.surface};` : ""}">${(Array.isArray(r) ? r : []).map((c) => `<td style="padding:6px 8px;border-bottom:1px solid ${t.border};color:${t.text}">${esc2(String(c ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table>`;
+    }
+    case "kpi_grid":
+    case "stats_row": {
+      const items = Array.isArray(d.items) ? d.items : [];
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};display:grid;grid-template-columns:repeat(${Math.max(1, Math.min(4, items.length))},minmax(0,1fr));gap:${tokens.spacingScale.sm}">
+        ${items.map((it) => `<div style="padding:${tokens.spacingScale.sm};background:${t.surface};border:1px solid ${t.border};border-radius:${tokens.borderRadius}"><div style="font-size:8.5pt;color:${t.muted}">${esc2(it.label)}</div><div style="font-size:13pt;font-weight:700;color:${t.accent};margin-top:2px">${esc2(String(it.value ?? ""))}</div></div>`).join("")}
+      </div>`;
+    }
+    case "financial_summary": {
+      const rows = Array.isArray(d.rows) ? d.rows : [];
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};max-width:300px;margin-left:auto;border-top:1px solid ${t.border};padding-top:${tokens.spacingScale.xs}">
+        ${rows.map((r) => `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:${r.emphasis ? "11pt" : "9.5pt"};font-weight:${r.emphasis ? "700" : "400"};color:${r.emphasis ? t.accent : t.text}"><span>${esc2(r.label)}</span><span>${esc2(r.amount)}</span></div>`).join("")}
+      </div>`;
+    }
+    case "chart": {
+      const candidate = d.spec && typeof d.spec === "object" ? d.spec : d;
+      const parsed = validateChartSpec(candidate);
+      if (!parsed.ok || !parsed.normalized) return "";
+      return `<div ${wrapAttr} style="margin:0 0 ${mb}">${renderChartSvg(parsed.normalized, { theme: t, width: 460, height: 180 })}</div>`;
+    }
+    case "signature":
+      return `<div ${wrapAttr} style="margin:${tokens.spacingScale.lg} 0 ${mb};display:inline-block;min-width:170px">
+        ${typeof d.signatureUrl === "string" && /^data:image\//.test(d.signatureUrl) ? `<img src="${esc2(d.signatureUrl)}" alt="Signature" style="max-height:42px;display:block;margin-bottom:4px" />` : '<div style="height:28px"></div>'}
+        <div style="border-top:1px solid ${t.border};padding-top:4px;font-size:9.5pt"><b>${esc2(String(d.name || ""))}</b>${d.role ? `<div style="font-size:8.5pt;color:${t.muted}">${esc2(String(d.role))}</div>` : ""}</div>
+      </div>`;
+    case "stamp":
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1.5px solid ${t.accent};border-radius:999px;font-size:8.5pt;font-weight:700;color:${t.accent};letter-spacing:.08em;text-transform:uppercase">${esc2(String(d.label || "OFFICIAL SEAL"))}</div>`;
+    case "qr_code":
+    case "reference_panel":
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};display:inline-flex;align-items:center;gap:10px;padding:${tokens.spacingScale.xs} ${tokens.spacingScale.sm};border:1px solid ${t.border};border-radius:${tokens.borderRadius};font-size:8.5pt;color:${t.muted}">
+        <span style="display:inline-grid;place-items:center;width:28px;height:28px;border:1px dashed ${t.accent};font-size:7pt;font-weight:700;color:${t.accent}">QR</span>
+        <span>${esc2(String(d.code || d.text || "Verification reference"))}</span>
+      </div>`;
+    case "image":
+    case "logo": {
+      const src = String(d.src || "");
+      if (!/^data:image\//.test(src)) return "";
+      return `<div ${wrapAttr} style="margin:0 0 ${mb};${align}"><img src="${esc2(src)}" alt="${esc2(String(d.alt || ""))}" style="max-width:100%;max-height:${block.type === "logo" ? "48px" : "220px"};object-fit:contain" /></div>`;
+    }
+    case "divider":
+      return `<hr ${wrapAttr} style="border:0;border-top:${tokens.borderWidth} ${tokens.dividerStyle} ${t.border};margin:${mb} 0" />`;
+    case "spacer":
+      return `<div ${wrapAttr} style="height:${tokens.spacingScale.lg}"></div>`;
+  }
+}
+
+// harness/src/composition/specialised/engines.ts
+function computeAcademicSummary(rows, rules, userEnteredGrade, userEnteredResult) {
+  let totalMax = 0;
+  let totalObtained = 0;
+  let hasMax = false;
+  let hasObtained = false;
+  const computedRows = rows.map((row) => {
+    const out = { ...row };
+    const effectiveObtained = row.obtainedMarks !== void 0 ? row.obtainedMarks : row.internalMarks !== void 0 || row.externalMarks !== void 0 ? (row.internalMarks || 0) + (row.externalMarks || 0) : void 0;
+    if (effectiveObtained !== void 0) {
+      out.computedTotal = effectiveObtained;
+      totalObtained += effectiveObtained;
+      hasObtained = true;
+    }
+    if (row.maxMarks !== void 0) {
+      totalMax += row.maxMarks;
+      hasMax = true;
+    }
+    if (!row.grade && rules && effectiveObtained !== void 0 && row.maxMarks && row.maxMarks > 0) {
+      const pct = effectiveObtained / row.maxMarks * 100;
+      const sorted = [...rules.thresholds].sort((a, b) => b.minPct - a.minPct);
+      const hit = sorted.find((th) => pct >= th.minPct);
+      if (hit) out.computedGrade = hit.grade;
+    }
+    return out;
+  });
+  const percentage = hasMax && hasObtained && totalMax > 0 ? Math.round(totalObtained / totalMax * 1e4) / 100 : void 0;
+  let grade = userEnteredGrade;
+  let result = userEnteredResult;
+  if (rules && percentage !== void 0) {
+    if (!grade) {
+      const sorted = [...rules.thresholds].sort((a, b) => b.minPct - a.minPct);
+      const hit = sorted.find((th) => percentage >= th.minPct);
+      if (hit) grade = hit.grade;
+    }
+    if (!result) {
+      result = percentage >= rules.passMinPct ? "PASS" : "FAIL";
+    }
+  }
+  return {
+    rows: computedRows,
+    summary: {
+      totalMax: hasMax ? totalMax : 0,
+      totalObtained: hasObtained ? totalObtained : 0,
+      percentage,
+      grade,
+      result,
+      usedRules: Boolean(rules)
+    }
+  };
+}
+function renderAcademicRecordHtml(record2, design, tokens, opts = {}) {
+  const esc2 = escapeHtml;
+  const t = tokens.theme;
+  const variant = design.layoutVariant || "classic_marksheet";
+  const orientation = design.orientation || "portrait";
+  const isBordered = variant === "bordered_transcript";
+  const isCompact = variant === "compact_tabular";
+  const { rows, summary } = computeAcademicSummary(
+    record2.subjects || [],
+    record2.gradingRules,
+    record2.userEnteredGrade,
+    record2.userEnteredResult
+  );
+  const brand = opts.brand || {};
+  const showInternalExternal = rows.some((r) => r.internalMarks !== void 0 || r.externalMarks !== void 0);
+  const showCredits = rows.some((r) => r.credits !== void 0);
+  const instName = record2.institution || String(brand.name || "[Institution Name]");
+  const examTitle = record2.examTitle || opts.title || "Statement of Marks";
+  const frameStyle = isBordered ? `border:2px double ${t.accent};padding:18px;border-radius:${tokens.borderRadius};` : `padding:4px 0;`;
+  const html = `<article class="slip doc-marksheet qt-comp-academic qt-var-${esc2(variant)}" style="--ax-accent:${esc2(t.accent)};font-family:${esc2(t.fontBody)};color:${t.text}" data-family="academic_record" data-orientation="${orientation}">
+    <div style="${frameStyle}">
+      <header class="ms-head" style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid ${t.accent};padding-bottom:10px;margin-bottom:12px">
+        <div>
+          <h1 style="margin:0;font-family:${esc2(t.fontHeading)};font-size:15pt;color:${t.accent}">${esc2(instName)}</h1>
+          ${brand.address ? `<p style="margin:2px 0 0;font-size:8.5pt;color:${t.muted}">${esc2(String(brand.address))}</p>` : ""}
+        </div>
+        <div style="text-align:right;font-size:9pt">
+          <b>${esc2(examTitle)}</b>
+          ${record2.academicYear ? `<div style="color:${t.muted}">Session ${esc2(record2.academicYear)}</div>` : ""}
+        </div>
+      </header>
+
+      <table class="ms-info" style="width:100%;margin-bottom:12px;font-size:9.5pt">
+        <tbody>
+          <tr>
+            <td class="k">Student Name</td><td class="v"><b>${esc2(record2.studentName || "[Student Name]")}</b></td>
+            <td class="k">Roll / ID No.</td><td class="v">${esc2(record2.studentId || "[Student ID]")}</td>
+          </tr>
+          <tr>
+            <td class="k">Programme</td><td class="v">${esc2(record2.programme || "[Programme]")}</td>
+            <td class="k">Semester / Year</td><td class="v">${esc2(record2.semester || record2.academicYear || "\u2014")}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table class="ms-table" style="width:100%;border-collapse:collapse;font-size:${isCompact ? "8.5pt" : "9.5pt"}">
+        <thead>
+          <tr style="background:${t.surface}">
+            <th style="text-align:left;padding:6px">Code</th>
+            <th style="text-align:left;padding:6px">Subject</th>
+            ${showInternalExternal ? '<th class="num" style="padding:6px">Internal</th><th class="num" style="padding:6px">External</th>' : ""}
+            <th class="num" style="padding:6px">Max Marks</th>
+            <th class="num" style="padding:6px">Obtained</th>
+            ${showCredits ? '<th class="num" style="padding:6px">Credits</th>' : ""}
+            <th class="num" style="padding:6px">Grade</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.length ? rows.map((r) => `<tr>
+            <td style="padding:5px 6px;border-bottom:1px solid ${t.border}">${esc2(r.code || "\u2014")}</td>
+            <td style="padding:5px 6px;border-bottom:1px solid ${t.border}">${esc2(r.subject)}</td>
+            ${showInternalExternal ? `<td class="num" style="padding:5px 6px;border-bottom:1px solid ${t.border}">${r.internalMarks ?? "\u2014"}</td><td class="num" style="padding:5px 6px;border-bottom:1px solid ${t.border}">${r.externalMarks ?? "\u2014"}</td>` : ""}
+            <td class="num" style="padding:5px 6px;border-bottom:1px solid ${t.border}">${r.maxMarks ?? "\u2014"}</td>
+            <td class="num" style="padding:5px 6px;border-bottom:1px solid ${t.border}">${r.computedTotal ?? r.obtainedMarks ?? "\u2014"}</td>
+            ${showCredits ? `<td class="num" style="padding:5px 6px;border-bottom:1px solid ${t.border}">${r.credits ?? "\u2014"}</td>` : ""}
+            <td class="num" style="padding:5px 6px;border-bottom:1px solid ${t.border}">${esc2(r.grade || r.computedGrade || "\u2014")}</td>
+          </tr>`).join("") : `<tr><td colspan="${showInternalExternal ? 8 : 6}" style="padding:10px;text-align:center;color:${t.muted}">Add subjects and marks in Details</td></tr>`}
+        </tbody>
+        ${summary.totalMax || summary.totalObtained ? `<tfoot>
+          <tr class="total" style="font-weight:700;background:${t.surface}">
+            <td colspan="${showInternalExternal ? 4 : 2}" style="padding:6px">Aggregate Total</td>
+            <td class="num" style="padding:6px">${summary.totalMax || "\u2014"}</td>
+            <td class="num" style="padding:6px">${summary.totalObtained || "\u2014"}</td>
+            ${showCredits ? "<td></td>" : ""}
+            <td class="num" style="padding:6px">${esc2(summary.grade || "\u2014")}</td>
+          </tr>
+        </tfoot>` : ""}
+      </table>
+
+      <div class="ms-summary" style="margin-top:12px;display:flex;gap:18px;flex-wrap:wrap;padding:8px 10px;background:${t.surface};border:1px solid ${t.border};border-radius:${tokens.borderRadius}">
+        ${summary.percentage !== void 0 ? `<div><span>Percentage: </span><b>${summary.percentage.toFixed(2)}%</b></div>` : ""}
+        ${summary.result ? `<div><span>Result: </span><b>${esc2(summary.result)}</b></div>` : ""}
+        ${summary.grade ? `<div><span>Overall Grade: </span><b>${esc2(summary.grade)}</b></div>` : ""}
+        <div><span>Subjects: </span><b>${rows.length}</b></div>
+      </div>
+
+      <footer style="margin-top:18px;display:flex;justify-content:space-between;align-items:flex-end;font-size:8.5pt;color:${t.muted}">
+        <div>Date of Issue: ${esc2(record2.issueDate || "[Issue Date]")}${record2.verificationCode ? ` \xB7 Ref: ${esc2(record2.verificationCode)}` : ""}</div>
+        <div style="text-align:right"><b>Controller of Examinations</b></div>
+      </footer>
+    </div>
+  </article>`;
+  return {
+    html,
+    family: "academic_record",
+    pageCount: Math.max(1, Math.ceil(Math.max(1, rows.length) / 24)),
+    orientation,
+    warnings: []
+  };
+}
+function renderCertificateHtml(cert, design, tokens) {
+  const esc2 = escapeHtml;
+  const t = tokens.theme;
+  const variant = design.layoutVariant || "bordered_certificate";
+  const orientation = design.orientation || "landscape";
+  const borderCss = variant === "minimal_certificate" ? `border-top:4px solid ${t.accent};border-bottom:4px solid ${t.accent};` : variant === "modern_geometric" ? `border:2px solid ${t.accent};background:linear-gradient(135deg, ${t.surface} 0%, ${t.background} 55%, ${t.surface} 100%);` : variant === "academic_ceremonial" ? `border:6px double ${t.accent};outline:2px solid ${t.border};outline-offset:-10px;` : `border:3px double ${t.accent};`;
+  const logo = cert.logoDataUrl && /^data:image\//.test(cert.logoDataUrl) ? `<img src="${esc2(cert.logoDataUrl)}" alt="" style="max-height:48px;margin-bottom:8px" />` : "";
+  const html = `<article class="slip doc-cert qt-comp-cert qt-var-${esc2(variant)}" style="--ax-accent:${esc2(t.accent)};font-family:${esc2(t.fontBody)};color:${t.text}" data-family="certificate" data-orientation="${orientation}">
+    <div style="${borderCss}padding:28px 34px;border-radius:${tokens.borderRadius};text-align:center">
+      ${logo}
+      <div style="font-size:9.5pt;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:${t.accent}">${esc2(cert.issuingAuthority || "[Issuing Organisation]")}</div>
+      <h1 style="margin:10px 0 6px;font-family:${esc2(t.fontHeading)};font-size:22pt;color:${t.text}">${esc2(cert.heading || "Certificate")}</h1>
+      <div style="width:68px;height:2px;background:${t.accent};margin:8px auto 18px"></div>
+
+      <p style="margin:0 0 8px;font-size:10.5pt;color:${t.muted}">This is proudly presented to</p>
+      <div style="font-family:${esc2(t.fontHeading)};font-size:20pt;font-weight:700;color:${t.accent};margin-bottom:10px">${esc2(cert.recipientName || "[Recipient Name]")}</div>
+      ${cert.qualificationOrReason ? `<div style="font-size:11.5pt;font-weight:600;color:${t.text};margin-bottom:10px">${esc2(cert.qualificationOrReason)}</div>` : ""}
+      <p style="margin:0 auto 22px;max-width:520px;font-size:10.5pt;line-height:1.6;color:${t.text}">${esc2(cert.statement || "[Certificate statement]")}</p>
+
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-top:24px;padding-top:14px;border-top:1px solid ${t.border};font-size:9pt;text-align:left">
+        <div>
+          ${cert.completionDate ? `<div><b>Date of Completion:</b> ${esc2(cert.completionDate)}</div>` : ""}
+          <div><b>Issue Date:</b> ${esc2(cert.issueDate || "[Issue Date]")}</div>
+          ${cert.referenceNumber ? `<div><b>Ref. No.:</b> ${esc2(cert.referenceNumber)}</div>` : ""}
+        </div>
+        <div style="text-align:center">
+          <div style="display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border:1.5px dashed ${t.accent};border-radius:50%;font-size:7pt;font-weight:700;color:${t.accent};text-transform:uppercase">Seal</div>
+        </div>
+        <div style="text-align:right;min-width:150px">
+          <div style="border-top:1px solid ${t.text};padding-top:4px;font-weight:700">${esc2(cert.signatoryName || "[Authorised Signatory]")}</div>
+          ${cert.signatoryRole ? `<div style="font-size:8pt;color:${t.muted}">${esc2(cert.signatoryRole)}</div>` : ""}
+        </div>
+      </div>
+    </div>
+  </article>`;
+  return { html, family: "certificate", pageCount: 1, orientation, warnings: [] };
+}
+function renderIdentityCardHtml(card, design, tokens) {
+  const esc2 = escapeHtml;
+  const t = tokens.theme;
+  const variant = design.layoutVariant || "corporate_id";
+  const orientation = design.orientation || "portrait";
+  const side = design.cardSide || "both";
+  const wMm = card.dimensionsMm?.width ?? (orientation === "landscape" ? 85.6 : 53.98);
+  const hMm = card.dimensionsMm?.height ?? (orientation === "landscape" ? 53.98 : 85.6);
+  const photoHtml = card.photoUrl && /^data:image\//.test(card.photoUrl) ? `<img src="${esc2(card.photoUrl)}" alt="Photo" style="width:100%;height:100%;object-fit:cover" />` : `<span style="font-size:8pt;color:${t.muted}">PHOTO</span>`;
+  const headerBand = variant === "minimal_id" ? `border-bottom:2px solid ${t.accent};background:${t.background};color:${t.text};` : `background:${t.accent};color:${t.accentText};`;
+  const frontHtml = `<div class="qt-id-card qt-id-front qt-var-${esc2(variant)}" style="width:${Math.round(wMm * 3.8)}px;min-height:${Math.round(hMm * 3.8)}px;border:1px solid ${t.border};border-radius:10px;overflow:hidden;background:${t.background};display:flex;flex-direction:column;justify-content:space-between">
+    <div style="${headerBand}padding:10px 12px;text-align:center">
+      <div style="font-size:9.5pt;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc2(card.organisation || "[Organisation]")}</div>
+    </div>
+    <div style="padding:12px;display:flex;flex-direction:${orientation === "landscape" ? "row" : "column"};align-items:center;gap:10px;text-align:${orientation === "landscape" ? "left" : "center"}">
+      <div style="width:74px;height:86px;border-radius:6px;border:1px solid ${t.border};background:${t.surface};overflow:hidden;display:grid;place-items:center;flex:0 0 auto">${photoHtml}</div>
+      <div style="min-width:0">
+        <div style="font-family:${esc2(t.fontHeading)};font-size:11.5pt;font-weight:700;color:${t.text}">${esc2(card.personName || "[Full Name]")}</div>
+        <div style="font-size:9pt;color:${t.accent};font-weight:600;margin-top:2px">${esc2(card.designation || "[Role / Designation]")}</div>
+        ${card.department ? `<div style="font-size:8.2pt;color:${t.muted};margin-top:2px">${esc2(card.department)}</div>` : ""}
+        <div style="font-size:8.5pt;color:${t.text};margin-top:5px"><b>ID:</b> ${esc2(card.idNumber || "[ID Number]")}</div>
+      </div>
+    </div>
+    <div style="padding:7px 12px;background:${t.surface};border-top:1px solid ${t.border};display:flex;justify-content:space-between;font-size:7.8pt;color:${t.muted}">
+      <span>${card.validUntil ? `Valid thru ${esc2(card.validUntil)}` : "Official Credential"}</span>
+      <span>${esc2(card.contact || "")}</span>
+    </div>
+  </div>`;
+  const backHtml = `<div class="qt-id-card qt-id-back qt-var-${esc2(variant)}" style="width:${Math.round(wMm * 3.8)}px;min-height:${Math.round(hMm * 3.8)}px;border:1px solid ${t.border};border-radius:10px;overflow:hidden;background:${t.background};padding:12px;display:flex;flex-direction:column;justify-content:space-between;font-size:8.5pt;color:${t.text}">
+    <div>
+      <div style="font-weight:700;color:${t.accent};margin-bottom:6px;text-transform:uppercase;font-size:8pt;letter-spacing:.08em">Verification &amp; Contact</div>
+      ${card.address ? `<div style="margin-bottom:5px;color:${t.muted}"><b>Address:</b> ${esc2(card.address)}</div>` : ""}
+      ${card.emergencyContact ? `<div style="margin-bottom:5px;color:${t.text}"><b>Emergency:</b> ${esc2(card.emergencyContact)}</div>` : ""}
+      ${card.validFrom ? `<div style="margin-bottom:5px;color:${t.muted}"><b>Issued:</b> ${esc2(card.validFrom)}</div>` : ""}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid ${t.border};padding-top:8px">
+      <div style="display:inline-grid;place-items:center;width:44px;height:44px;border:1px dashed ${t.accent};font-size:7pt;font-weight:700;color:${t.accent}">QR</div>
+      <div style="font-size:7.5pt;color:${t.muted};text-align:right">${esc2(card.verificationCode || card.idNumber || "Verified ID")}</div>
+    </div>
+  </div>`;
+  const cardsHtml = side === "front" ? frontHtml : side === "back" ? backHtml : `${frontHtml}${backHtml}`;
+  const html = `<article class="slip qt-comp-idcard" style="font-family:${esc2(t.fontBody)}" data-family="identity_card" data-orientation="${orientation}">
+    <div style="display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:flex-start">${cardsHtml}</div>
+  </article>`;
+  return { html, family: "identity_card", pageCount: 1, orientation, warnings: [] };
+}
+
+// harness/src/composition/dispatcher.ts
+function resolveDocumentFamily(bpOrDoc) {
+  if (bpOrDoc.documentFamily) return bpOrDoc.documentFamily;
+  const dt = String(bpOrDoc.docType || bpOrDoc.type || "").toLowerCase();
+  if (/(marksheet|transcript|grade.?report|report.?card)/i.test(dt) || bpOrDoc.academicRecord) {
+    return "academic_record";
+  }
+  if (/(certificate|degree|diploma|bonafide|experience_letter)/i.test(dt)) {
+    return "certificate";
+  }
+  if (/(id_card|identity_card|visitor_pass|membership_card|badge)/i.test(dt) || bpOrDoc.identityCard) {
+    return "identity_card";
+  }
+  if (/(invoice|payslip|salary|receipt|proforma|purchase_order|financial)/i.test(dt)) {
+    return "structured_financial";
+  }
+  return "flow_document";
+}
+function defaultDesignForFamily(family, bp) {
+  if (bp?.design) return bp.design;
+  const isPersonal = Boolean(bp?.hideBrandHeader);
+  switch (family) {
+    case "academic_record":
+      return { version: 1, themeId: "corporate_slate", layoutVariant: "classic_marksheet", orientation: "portrait", density: "comfortable" };
+    case "certificate":
+      return { version: 1, themeId: "editorial_serif", layoutVariant: "bordered_certificate", orientation: "landscape", density: "comfortable" };
+    case "identity_card":
+      return { version: 1, themeId: "corporate_slate", layoutVariant: "corporate_id", orientation: "portrait", cardSide: "both", density: "compact" };
+    case "structured_financial":
+      return { version: 1, themeId: "corporate_slate", headerVariant: "split", footerVariant: "reference", layoutVariant: "structured_invoice", density: "comfortable" };
+    default:
+      return {
+        version: 1,
+        themeId: "clean_minimal",
+        headerVariant: isPersonal ? "minimal" : "split",
+        footerVariant: isPersonal ? "none" : "minimal_page",
+        headerFirstPageDifferent: true,
+        footerFirstPageDifferent: false,
+        density: "comfortable"
+      };
+  }
+}
+function blocksFromSections(bp) {
+  if (bp.blocks && bp.blocks.length) return bp.blocks;
+  const blocks = [];
+  (bp.sections || []).forEach((s) => {
+    if (s.heading && s.id !== "body") {
+      blocks.push({ id: `${s.id}_h`, type: "subheading", source: "ai", spacing: "tight", data: { text: s.heading } });
+    }
+    blocks.push({
+      id: `${s.id}_p`,
+      type: s.id === "recipient" ? "address_block" : "paragraph",
+      source: "ai",
+      spacing: s.id === "header" ? "tight" : "normal",
+      data: { text: s.bodyTemplate }
+    });
+  });
+  return blocks;
+}
+function renderFlowDocumentHtml(bp, design, ctx = {}) {
+  const tokens = resolveCompositionTheme(design.themeId, design.density || "comfortable");
+  const brand = ctx.brand || {};
+  const vals = bp.values || {};
+  const hideBrand = Boolean(bp.hideBrandHeader);
+  const headerHtml = renderFlowHeader(
+    design.headerVariant || (hideBrand ? "minimal" : "split"),
+    {
+      logoDataUrl: !hideBrand && typeof brand.logo === "string" ? brand.logo : void 0,
+      orgName: !hideBrand ? String(brand.name || vals["issuer.name"] || "") : String(vals.sender_name || ""),
+      address: !hideBrand ? String(brand.address || "") : String(vals.sender_address || ""),
+      contact: !hideBrand ? [brand.phone, brand.email].filter(Boolean).join(" \xB7 ") : String(vals.contact_details || ""),
+      title: bp.title,
+      date: String(vals.letter_date || vals.date || ""),
+      refNo: String(vals.refNo || vals.consignment_number || ""),
+      separator: design.showHeaderSeparator,
+      pageNumber: 1,
+      isFirstPage: true
+    },
+    tokens,
+    { firstPageDifferent: design.headerFirstPageDifferent }
+  );
+  const blocks = blocksFromSections(bp);
+  const bodyHtml = blocks.map((b) => renderContentBlock(b, tokens)).join("\n");
+  const footerHtml = renderFlowFooter(
+    design.footerVariant || (hideBrand ? "none" : "minimal_page"),
+    {
+      pageNumber: 1,
+      totalPages: 1,
+      docTitle: bp.title,
+      orgName: !hideBrand ? String(brand.name || "") : "",
+      contact: !hideBrand ? [brand.phone, brand.email].filter(Boolean).join(" \xB7 ") : "",
+      refNo: String(vals.refNo || ""),
+      separator: design.showFooterSeparator,
+      isFirstPage: true
+    },
+    tokens,
+    { firstPageDifferent: design.footerFirstPageDifferent }
+  );
+  const t = tokens.theme;
+  const html = `<article class="slip doc-letter qt-comp-flow" style="--ax-accent:${escapeHtml(t.accent)};background:${t.background};color:${t.text};font-family:${escapeHtml(t.fontBody)}" data-family="flow_document" data-theme="${escapeHtml(tokens.id)}">
+    ${headerHtml}
+    <div class="qt-flow-body">${bodyHtml}</div>
+    ${footerHtml}
+  </article>`;
+  return { html, family: "flow_document", pageCount: 1, orientation: design.orientation || "portrait", warnings: [] };
+}
+function renderComposedDocument(bp, ctx = {}, designOverride) {
+  const family = resolveDocumentFamily(bp);
+  const design = designOverride || defaultDesignForFamily(family, bp);
+  const tokens = resolveCompositionTheme(design.themeId, design.density || "comfortable");
+  const vals = bp.values || {};
+  const brand = ctx.brand || {};
+  if (family === "academic_record") {
+    const rec = bp.academicRecord || {
+      institution: String(vals.institution || brand.name || ""),
+      examTitle: String(vals.exam_title || bp.title || "Statement of Marks"),
+      studentName: String(vals.student_name || ""),
+      studentId: String(vals.student_id || vals.roll_number || ""),
+      academicYear: String(vals.academic_year || ""),
+      programme: String(vals.programme || vals.course || ""),
+      semester: String(vals.semester || ""),
+      issueDate: String(vals.issue_date || vals.letter_date || ""),
+      subjects: []
+    };
+    return renderAcademicRecordHtml(rec, design, tokens, { brand, title: bp.title });
+  }
+  if (family === "certificate") {
+    return renderCertificateHtml({
+      issuingAuthority: String(vals.issuing_authority || vals.institution || brand.name || ""),
+      heading: String(vals.certificate_title || bp.title || "Certificate"),
+      recipientName: String(vals.recipient_name || vals.applicant_name || vals.candidate_name || ""),
+      qualificationOrReason: String(vals.qualification || vals.programme || vals.award_reason || ""),
+      statement: String(vals.statement || bp.sections.find((s) => s.id === "body")?.bodyTemplate || bp.purpose || ""),
+      completionDate: vals.completion_date ? String(vals.completion_date) : void 0,
+      issueDate: String(vals.issue_date || vals.letter_date || ""),
+      referenceNumber: vals.reference_number ? String(vals.reference_number) : void 0,
+      signatoryName: String(vals.signatory_name || brand.signatoryName || ""),
+      signatoryRole: String(vals.signatory_role || brand.signatoryRole || ""),
+      logoDataUrl: !bp.hideBrandHeader && typeof brand.logo === "string" ? brand.logo : void 0
+    }, design, tokens);
+  }
+  if (family === "identity_card") {
+    const card = bp.identityCard || {
+      organisation: String(vals.organisation || brand.name || ""),
+      personName: String(vals.person_name || vals.full_name || ""),
+      designation: String(vals.designation || vals.role || ""),
+      idNumber: String(vals.id_number || ""),
+      department: String(vals.department || ""),
+      validFrom: vals.valid_from ? String(vals.valid_from) : void 0,
+      validUntil: vals.valid_until ? String(vals.valid_until) : void 0,
+      contact: vals.contact ? String(vals.contact) : void 0,
+      address: vals.address ? String(vals.address) : void 0,
+      emergencyContact: vals.emergency_contact ? String(vals.emergency_contact) : void 0,
+      photoUrl: typeof vals.photo_url === "string" ? vals.photo_url : void 0
+    };
+    return renderIdentityCardHtml(card, design, tokens);
+  }
+  if (family === "structured_financial" || !bp.design && !bp.documentFamily && bp.mode !== "dynamic") {
+    return {
+      html: renderCustomDocHtml(bp, ctx),
+      family,
+      pageCount: 1,
+      orientation: design.orientation || "portrait",
+      warnings: []
+    };
+  }
+  return renderFlowDocumentHtml(bp, design, ctx);
+}
+
+// harness/src/artifacts/intent-engine.ts
+var INTENT_KINDS = [
+  "create_document",
+  "edit_document",
+  "summarize",
+  "extract_information",
+  "translate",
+  "format_content",
+  "general_chat"
+];
+var EXISTING_DOC_ACTIONS = [
+  "create_new",
+  "continue_existing",
+  "modify_existing",
+  "unclear"
+];
+var requestIntentSchema = external_exports.object({
+  intent: external_exports.enum(INTENT_KINDS),
+  documentFamily: external_exports.enum(DOCUMENT_FAMILIES).optional(),
+  artifactType: external_exports.string().max(80).optional(),
+  documentType: external_exports.string().max(80).optional(),
+  purpose: external_exports.string().max(240).nullable().optional(),
+  recipient: external_exports.string().max(160).nullable().optional(),
+  tone: external_exports.string().max(60).optional(),
+  language: external_exports.string().max(60).optional(),
+  requestedAction: external_exports.string().min(1).max(300),
+  existingDocumentAction: external_exports.enum(EXISTING_DOC_ACTIONS),
+  targetDocumentTitle: external_exports.string().max(160).optional(),
+  sourceText: external_exports.string().max(2e3).optional(),
+  knownInformation: external_exports.record(external_exports.string(), external_exports.unknown()),
+  missingCriticalInformation: external_exports.array(external_exports.string().max(120)).max(20),
+  needsClarification: external_exports.boolean().default(false),
+  clarificationQuestion: external_exports.string().max(320).optional(),
+  confidence: external_exports.number().min(0).max(1)
+}).strict();
+var DYNAMIC_FIELD_TYPES = [
+  "text",
+  "textarea",
+  "number",
+  "date",
+  "select",
+  "checkbox"
+];
+var UNSAFE_UI_RE = /<\s*\/?\s*(?:script|style|iframe|object|embed|svg|link|meta)\b|javascript:|on[a-z]+\s*=|<\s*[a-z][^>]*>/i;
+function isSafeText(val) {
+  if (!val) return true;
+  return !UNSAFE_UI_RE.test(val);
+}
+var safeLabelString = external_exports.string().min(1).max(120).refine(isSafeText, "Disallowed HTML or script content in field label");
+var safeOptionalString = external_exports.string().max(300).refine(isSafeText, "Disallowed HTML or script content");
+var documentFieldSchema = external_exports.object({
+  id: external_exports.string().min(1).max(64).regex(/^[a-zA-Z0-9_.-]+$/, "Invalid field id"),
+  label: safeLabelString,
+  type: external_exports.enum(DYNAMIC_FIELD_TYPES),
+  required: external_exports.boolean(),
+  value: external_exports.union([external_exports.string().max(8e3), external_exports.number(), external_exports.boolean()]).optional(),
+  placeholder: safeOptionalString.optional(),
+  helpText: safeOptionalString.optional(),
+  options: external_exports.array(external_exports.object({
+    label: safeLabelString,
+    value: external_exports.string().min(1).max(120).refine(isSafeText, "Disallowed content in option value")
+  }).strict()).max(40).optional(),
+  group: external_exports.string().max(80).refine(isSafeText, "Disallowed content in group").optional(),
+  visibleWhen: external_exports.object({
+    fieldId: external_exports.string().min(1).max(64),
+    equals: external_exports.union([external_exports.string(), external_exports.number(), external_exports.boolean(), external_exports.null()])
+  }).strict().optional(),
+  validation: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
+}).strict().superRefine((field, ctx) => {
+  if (field.type === "select" && (!field.options || !field.options.length)) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, path: ["options"], message: "Select field requires at least one option" });
+  }
+});
+var documentDefinitionSchema = external_exports.object({
+  title: external_exports.string().min(1).max(160).refine(isSafeText, "Disallowed content in title"),
+  documentType: external_exports.string().min(1).max(80),
+  artifactType: external_exports.string().min(1).max(80),
+  purpose: external_exports.string().min(1).max(240),
+  recipient: external_exports.string().max(160).nullable().optional(),
+  tone: external_exports.string().max(60).default("formal"),
+  hideBrandHeader: external_exports.boolean().default(true),
+  fields: external_exports.array(documentFieldSchema).min(1).max(30),
+  sections: external_exports.array(external_exports.object({
+    id: external_exports.string().min(1).max(64),
+    heading: external_exports.string().max(160).optional(),
+    bodyTemplate: external_exports.string().max(1e4)
+  }).strict()).min(1).max(20),
+  body: external_exports.string().max(2e4),
+  missingCriticalInformation: external_exports.array(external_exports.string().max(120)).max(20)
+}).strict();
+function cleanSpaces(s) {
+  return String(s || "").replace(/\s+/g, " ").trim();
+}
+function titleCase(s) {
+  return cleanSpaces(s).split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+function extractMatch(text, re) {
+  const m = text.match(re);
+  return m && m[1] ? cleanSpaces(m[1]) : void 0;
+}
+function sanitizeKnown(val) {
+  if (val == null) return void 0;
+  if (typeof val === "boolean" || typeof val === "number") return val;
+  const s = String(val).trim();
+  if (!s || /\{\{[^}]+\}\}/.test(s)) return void 0;
+  return s;
+}
+function extractKnownInformation(text) {
+  const src = cleanSpaces(text);
+  const info = {};
+  const myName = extractMatch(src, /\bmy name is\s+([A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){0,3})\b/) || extractMatch(src, /\badd my name(?: as)?\s+([A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+){0,3})\b/i);
+  if (myName) info.sender_name = myName;
+  const dmyMatch = /\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/.exec(src);
+  if (dmyMatch) {
+    const dd = dmyMatch[1].padStart(2, "0");
+    const mm = dmyMatch[2].padStart(2, "0");
+    const yyyy = dmyMatch[3];
+    if (Number(mm) >= 1 && Number(mm) <= 12 && Number(dd) >= 1 && Number(dd) <= 31) {
+      info.letter_date = `${yyyy}-${mm}-${dd}`;
+    }
+  } else {
+    const ymdMatch = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(src);
+    if (ymdMatch) {
+      info.letter_date = `${ymdMatch[1]}-${ymdMatch[2].padStart(2, "0")}-${ymdMatch[3].padStart(2, "0")}`;
+    }
+  }
+  const routeMatch = /\bfrom\s+([A-Za-z][A-Za-z0-9\s.'-]{1,30}?)\s+to\s+([A-Za-z][A-Za-z0-9\s.'-]{1,30}?)(?=\s+(?:on|dated|at|for|in|by)\b|[,.]|$)/i.exec(src);
+  if (routeMatch) {
+    const orig = titleCase(routeMatch[1]);
+    const dest = titleCase(routeMatch[2]);
+    if (!/^(collect|send|transport|move|ship)$/i.test(orig)) info.origin_station = orig;
+    if (!/^(collect|send|transport|move|ship|the|station|railway)$/i.test(dest)) info.destination_station = dest;
+  }
+  const station = extractMatch(src, /\b(?:from|at)\s+([A-Za-z][A-Za-z0-9.'-]*(?:\s+[A-Za-z0-9.'-]+){0,2}\s+railway\s+station)\b/i) || extractMatch(src, /\b([A-Z][a-zA-Z0-9.'-]*(?:\s+[A-Z][a-zA-Z0-9.'-]+){0,2}\s+railway\s+station)\b/);
+  if (station) info.railway_station = titleCase(station);
+  else if (info.origin_station && /\brailway|station\b/i.test(src)) {
+    info.railway_station = `${String(info.origin_station)} Railway Station`;
+  }
+  const authBrother = /\bauthori[sz]e\s+my\s+(brother|sister|father|mother|friend|colleague|spouse|husband|wife|son|daughter)\b/i.exec(src);
+  if (authBrother) {
+    const rel = authBrother[1].toLowerCase();
+    info.relationship = titleCase(rel);
+    const named = extractMatch(src, new RegExp(`\\bmy\\s+${rel}\\s+(?:named\\s+)?([A-Z][a-zA-Z.'-]+(?:\\s+[A-Z][a-zA-Z.'-]+){0,2})`, "i"));
+    if (named && !/^(to|for|from|at|on)$/i.test(named)) info.authorised_person = named;
+  }
+  const itemMatch = extractMatch(src, /\b(?:collect|transport|shift|book|transfer|reque?st|requst|send|move)\s+(?:my\s+|a\s+|an\s+|the\s+)?(vehicle|bike|motorcycle|scooter|parcel|package|luggage|consignment|car|goods)\b/i) || extractMatch(src, /\b(vehicle|parcel|bike|motorcycle|scooter|luggage|consignment|car)\b/i);
+  if (itemMatch) info.item_description = titleCase(itemMatch);
+  if (/\bstation\s+master\b/i.test(src)) info.recipient = "The Station Master";
+  else if (/\brailway\s+officer\b/i.test(src)) info.recipient = "The Railway Officer";
+  const pnr = extractMatch(src, /\b(?:pnr|consignment|parcel|ticket)\s*(?:no\.?|number|#|:)?\s*([A-Z0-9-]{4,20})\b/i);
+  if (pnr && !/^(if|is|for|and|the|number|optional)$/i.test(pnr)) {
+    if (/pnr|ticket/i.test(src)) info.ticket_pnr = pnr.toUpperCase();
+    else info.consignment_number = pnr.toUpperCase();
+  }
+  const destCountry = extractMatch(src, /\b(?:student\s+)?visa(?:\s+cover(?:ing)?\s+letter)?\s+(?:for|to|in)\s+(?:studying\s+in\s+|study\s+in\s+)?([A-Z][a-zA-Z\s]{2,30}?)(?:\s+(?:at|for|in|,|\.)|$)/);
+  if (destCountry) info.destination_country = destCountry;
+  const customer = extractMatch(src, /\binvoice\s+(?:for|to)\s+([A-Z][a-zA-Z0-9&.'-]+(?:\s+[A-Z][a-zA-Z0-9&.'-]+){0,3})/);
+  if (customer && !/^(my|a|an|the)\s+customer$/i.test(customer)) info.customer_name = customer;
+  const translateTo = extractMatch(src, /\btranslate(?:\s+this|\s+it|\s+the\s+document)?\s+(?:to|into)\s+([A-Za-z][a-zA-Z-]{1,30})\b/i);
+  if (translateTo) info.target_language = titleCase(translateTo);
+  const recipientChange = extractMatch(src, /\bchange\s+(?:the\s+)?recipient\s+to\s+(?:the\s+)?([^,.!?\n]{2,80})/i);
+  if (recipientChange) info.recipient = cleanSpaces(recipientChange);
+  return info;
+}
+function detectDomainIntent(text) {
+  const s = cleanSpaces(text);
+  const low = s.toLowerCase();
+  if (/\b(marksheet|marks\s*sheet|academic\s+transcript|transcript|grade\s*sheet|report\s*card|statement\s+of\s+marks)\b/i.test(low)) {
+    return {
+      documentFamily: "academic_record",
+      documentType: "academic_marksheet",
+      artifactType: "academic_record",
+      purpose: "Create structured academic marksheet or transcript",
+      recipient: null,
+      tone: "formal",
+      needsClarification: false,
+      missing: ["institution", "student_name", "student_id", "programme"]
+    };
+  }
+  if (/\b(id\s*card|identity\s*card|student\s+id|employee\s+id|visitor\s+pass|membership\s+card|staff\s+badge|access\s+badge)\b/i.test(low)) {
+    return {
+      documentFamily: "identity_card",
+      documentType: "identity_card",
+      artifactType: "identity_card",
+      purpose: "Create identity card or credential pass",
+      recipient: null,
+      tone: "professional",
+      needsClarification: false,
+      missing: ["organisation", "person_name", "designation", "id_number"]
+    };
+  }
+  if (/\b(degree\s+certificate|graduation\s+certificate|bonafide\s+certificate|experience\s+certificate|employment\s+certificate|appreciation\s+certificate|participation\s+certificate|completion\s+certificate|award\s+certificate|certificate)\b/i.test(low)) {
+    const certKind = /degree|graduation/i.test(low) ? "degree_certificate" : /bonafide/i.test(low) ? "bonafide_certificate" : /experience|employment/i.test(low) ? "experience_certificate" : "award_certificate";
+    return {
+      documentFamily: "certificate",
+      documentType: certKind,
+      artifactType: "certificate",
+      purpose: `Create ${certKind.replace(/_/g, " ")}`,
+      recipient: null,
+      tone: "formal",
+      needsClarification: false,
+      missing: ["issuing_authority", "recipient_name", "qualification"]
+    };
+  }
+  if (/\b(payslip|salary\s*slip|pay\s*stub)\b/i.test(low)) {
+    return {
+      documentFamily: "structured_financial",
+      documentType: "payslip",
+      artifactType: "payslip",
+      purpose: "Create structured employee payslip",
+      recipient: "Employee",
+      tone: "professional",
+      needsClarification: false,
+      missing: ["employee_name", "pay_period", "basic_salary"]
+    };
+  }
+  const mentionsRailway = /\brailway|station master|station manager|railways\b/i.test(low);
+  if (mentionsRailway) {
+    if (/\bauthori[sz]e|authori[sz]ation|collect\b.*\b(parcel|bike|motorcycle|scooter|package|luggage|consignment)|collect\b.*\brailway/i.test(low)) {
+      return {
+        documentType: "railway_parcel_authorisation",
+        artifactType: "authorisation_letter",
+        purpose: "Authorise representative to collect parcel or vehicle from railway station",
+        recipient: "Station Master / Parcel Office, Railway Officer",
+        tone: "formal",
+        needsClarification: false,
+        missing: ["sender_name", "authorised_person", "consignment_number"]
+      };
+    }
+    if (/\bcomplaint|complain|grievance|delay|lost luggage|overcharg|misbehav|refund|compensation\b/i.test(low)) {
+      return {
+        documentType: "railway_complaint",
+        artifactType: "complaint_letter",
+        purpose: "Submit formal complaint to railway authority",
+        recipient: "The Station Master / Railway Officer",
+        tone: "formal",
+        needsClarification: false,
+        missing: ["sender_name", "incident_date", "incident_description", "expected_resolution"]
+      };
+    }
+    if (/\b(permission|no objection|noc|refund|cancel|booking|reque?st|requst|transport|dispatch|transfer|shift|send|move|vehicle|bike|parcel|luggage|goods)\b/i.test(low)) {
+      const k = extractKnownInformation(s);
+      const item = k.item_description ? String(k.item_description).toLowerCase() : "parcel / vehicle";
+      const route = k.origin_station && k.destination_station ? ` from ${k.origin_station} to ${k.destination_station}` : k.origin_station ? ` from ${k.origin_station}` : "";
+      const dateSuffix = k.letter_date ? ` on ${k.letter_date}` : "";
+      return {
+        documentFamily: "flow_document",
+        documentType: "railway_formal_request",
+        artifactType: "formal_letter",
+        purpose: k.origin_station || k.item_description ? `Request railway ${item} booking / transport${route}${dateSuffix}` : s,
+        recipient: k.recipient ? String(k.recipient) : /\bstation\s+master\b/i.test(low) ? "The Station Master" : "The Railway Officer",
+        tone: "formal",
+        needsClarification: false,
+        missing: ["sender_name", "requested_action"]
+      };
+    }
+    return {
+      documentType: void 0,
+      artifactType: "formal_letter",
+      purpose: null,
+      recipient: "Railway Officer",
+      tone: "formal",
+      needsClarification: true,
+      clarificationQuestion: "What is the letter about? For example, a parcel or bike shipment, a complaint, or a permission request?",
+      missing: ["letter_purpose"]
+    };
+  }
+  if (/\b(invoice|proforma|tax bill)\b/i.test(low) && /\b(create|make|generate|draft|write|new|build|prepare|for)\b/i.test(low)) {
+    return {
+      documentFamily: "structured_financial",
+      documentType: "invoice",
+      artifactType: "invoice",
+      purpose: "Create customer invoice",
+      recipient: extractKnownInformation(s).customer_name ? String(extractKnownInformation(s).customer_name) : "Customer",
+      tone: "professional",
+      needsClarification: false,
+      missing: ["customer_name", "line_items"]
+    };
+  }
+  if (/\bstudent\s+visa|visa\s+cover(?:ing)?\s+letter|sop\b/i.test(low)) {
+    return {
+      documentType: "student_visa_cover_letter",
+      artifactType: "cover_letter",
+      purpose: "Support student visa application",
+      recipient: "The Visa Officer",
+      tone: "formal",
+      needsClarification: false,
+      missing: ["applicant_name", "destination_country", "institution", "programme", "funding_details"]
+    };
+  }
+  if (/\b(principal|school|college|teacher)\b/i.test(low) && /\bleave\b/i.test(low)) {
+    return {
+      documentType: "school_leave_request",
+      artifactType: "leave_letter",
+      purpose: "Request leave of absence from school principal",
+      recipient: "The Principal",
+      tone: "formal",
+      needsClarification: false,
+      missing: ["student_name", "school_name", "leave_start_date", "leave_end_date", "leave_reason"]
+    };
+  }
+  if (/\b(job|employment|work)\s+(reference|recommendation)\s+letter\b|\breference\s+letter\b/i.test(low)) {
+    return {
+      documentType: "job_reference_letter",
+      artifactType: "reference_letter",
+      purpose: "Provide professional job reference for a candidate",
+      recipient: "Hiring Manager / To Whom It May Concern",
+      tone: "professional",
+      needsClarification: false,
+      missing: ["referee_name", "candidate_name", "candidate_role", "key_achievements"]
+    };
+  }
+  if (/\b(write|draft|compose|create)\s+(?:an?\s+)?email\b/i.test(low)) {
+    const about = extractMatch(s, /\bemail\s+(?:about|asking\s+for|regarding|for|to)\s+(.+)$/i) || s;
+    const hasTopic = /\b(about|asking|regarding|requesting|follow|update|delivery|meeting|invoice|offer|leave)\b/i.test(low);
+    return {
+      documentType: "email_draft",
+      artifactType: "email",
+      purpose: hasTopic ? about : null,
+      recipient: extractMatch(s, /\bto\s+([A-Za-z][A-Za-z\s.'-]{1,40})(?:\s+(?:about|asking|regarding|for)|$)/i) || null,
+      tone: "professional",
+      needsClarification: !hasTopic,
+      clarificationQuestion: !hasTopic ? "Who is the email for, and what should it communicate?" : void 0,
+      missing: hasTopic ? ["recipient_name", "sender_name"] : ["email_purpose"]
+    };
+  }
+  if (/\b(write|draft|create|compose|prepare)\s+(?:a\s+|an\s+)?(?:formal\s+)?letter\b/i.test(low)) {
+    const recipient = extractMatch(s, /\bto\s+(?:the\s+)?([A-Za-z][A-Za-z\s.'-]{1,45}?)(?:\s+(?:requesting|regarding|about|for|to\s+[a-z])|[,.]|$)/i) || null;
+    const explicitPurpose = extractMatch(s, /\b(?:requesting|regarding|about|to\s+(?:authorise|authorize|complain|apply|request|explain|inform))\s+(.+)$/i);
+    if (!explicitPurpose) {
+      return {
+        documentType: void 0,
+        artifactType: "formal_letter",
+        purpose: null,
+        recipient,
+        tone: "formal",
+        needsClarification: true,
+        clarificationQuestion: recipient ? `What is the letter to ${recipient} about? Share the main purpose so I can draft it and prepare the right fields.` : "Who is the letter addressed to, and what is it about?",
+        missing: ["letter_purpose", ...recipient ? [] : ["recipient"]]
+      };
+    }
+    return {
+      documentType: "custom_formal_letter",
+      artifactType: "formal_letter",
+      purpose: explicitPurpose,
+      recipient: recipient || "Recipient",
+      tone: "formal",
+      needsClarification: false,
+      missing: ["sender_name", "recipient_name"]
+    };
+  }
+  if (/\b(start|create|make|open|new)\b.*\b(different|another|new|separate)\s+(document|doc|letter)\b/i.test(low)) {
+    return {
+      documentType: void 0,
+      artifactType: "document",
+      purpose: null,
+      recipient: null,
+      tone: "professional",
+      needsClarification: true,
+      clarificationQuestion: "Sure \u2014 I will keep your current document unchanged. What new document or letter would you like to create?",
+      missing: ["document_purpose"]
+    };
+  }
+  return {};
+}
+function docMatchesReference(doc, text) {
+  const low = text.toLowerCase();
+  const titleWords = String(doc.title || "").toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
+  const typeWords = String(doc.documentType || "").toLowerCase().split(/[_\s]+/).filter((w) => w.length >= 4);
+  const tokens = /* @__PURE__ */ new Set([...titleWords, ...typeWords]);
+  let hits = 0;
+  tokens.forEach((tok) => {
+    if (low.includes(tok)) hits += 1;
+  });
+  return hits >= 1;
+}
+function analyzeRequestIntent(input2, opts = {}) {
+  const raw = cleanSpaces(input2);
+  const activeDoc = opts.activeDocument || null;
+  const existingDocs = opts.existingDocuments || (activeDoc ? [activeDoc] : []);
+  const pending = opts.pendingIntent || null;
+  if (!raw) {
+    return requestIntentSchema.parse({
+      intent: "general_chat",
+      requestedAction: "Clarify empty message",
+      existingDocumentAction: activeDoc ? "continue_existing" : "unclear",
+      knownInformation: {},
+      missingCriticalInformation: ["user_request"],
+      needsClarification: true,
+      clarificationQuestion: "Tell me what document you want to create or edit, or what task you need help with.",
+      confidence: 0.99
+    });
+  }
+  if (pending && pending.needsClarification) {
+    const recentTail = Array.isArray(opts.recentMessages) ? opts.recentMessages.slice(-3).join(" ") : "";
+    const priorContext = cleanSpaces([pending.sourceText || "", recentTail].filter(Boolean).join(" "));
+    const combinedText = cleanSpaces([priorContext, raw].filter(Boolean).join(" "));
+    const resolvedDomain = detectDomainIntent(`${pending.recipient || ""} ${combinedText}`);
+    const known2 = {
+      ...extractKnownInformation(priorContext),
+      ...pending.knownInformation || {},
+      ...extractKnownInformation(raw)
+    };
+    if (resolvedDomain.documentType) {
+      return requestIntentSchema.parse({
+        intent: "create_document",
+        documentFamily: resolvedDomain.documentFamily || pending.documentFamily || "flow_document",
+        artifactType: resolvedDomain.artifactType || pending.artifactType || "formal_letter",
+        documentType: resolvedDomain.documentType,
+        purpose: (pending.purpose && !/^(write|generate|create)\b/i.test(pending.purpose) ? pending.purpose : null) || resolvedDomain.purpose || combinedText,
+        recipient: String(known2.recipient || resolvedDomain.recipient || pending.recipient || "") || null,
+        tone: resolvedDomain.tone || pending.tone || "formal",
+        requestedAction: `Create ${resolvedDomain.documentType.replace(/_/g, " ")}`,
+        existingDocumentAction: "create_new",
+        sourceText: combinedText,
+        knownInformation: known2,
+        missingCriticalInformation: resolvedDomain.missing || [],
+        needsClarification: false,
+        confidence: 0.93
+      });
+    }
+    if (raw.split(/\s+/).length >= 3 && !/\b(hi|hello|help|ok|yes|no|letter)\b/i.test(raw)) {
+      return requestIntentSchema.parse({
+        intent: "create_document",
+        documentFamily: pending.documentFamily || "flow_document",
+        artifactType: pending.artifactType || "formal_letter",
+        documentType: "custom_formal_letter",
+        purpose: cleanSpaces([pending.purpose || "", raw].filter(Boolean).join(" \u2014 ")),
+        recipient: String(known2.recipient || pending.recipient || "") || null,
+        tone: pending.tone || "formal",
+        requestedAction: `Create document for: ${combinedText}`,
+        existingDocumentAction: "create_new",
+        sourceText: combinedText,
+        knownInformation: known2,
+        missingCriticalInformation: ["sender_name"],
+        needsClarification: false,
+        confidence: 0.88
+      });
+    }
+  }
+  const low = raw.toLowerCase();
+  const known = extractKnownInformation(raw);
+  if (/\b(continue|resume|go back to|switch back to|open my existing)\b/i.test(low)) {
+    const matched = existingDocs.find((d) => docMatchesReference(d, raw)) || activeDoc;
+    if (matched) {
+      return requestIntentSchema.parse({
+        intent: "edit_document",
+        artifactType: "existing_document",
+        documentType: matched.documentType,
+        purpose: matched.purpose || `Continue ${matched.title || "existing document"}`,
+        recipient: matched.recipient || null,
+        requestedAction: `Continue existing document: ${matched.title || "Untitled"}`,
+        existingDocumentAction: "continue_existing",
+        targetDocumentTitle: matched.title,
+        knownInformation: known,
+        missingCriticalInformation: [],
+        needsClarification: false,
+        confidence: 0.94
+      });
+    }
+  }
+  if (opts.activePill === "summarize" || /\b(summari[sz]e|tldr|tl;dr|give me a summary|need a summary)\b/i.test(low)) {
+    return requestIntentSchema.parse({
+      intent: "summarize",
+      requestedAction: "Summarize provided or active content",
+      existingDocumentAction: activeDoc ? "continue_existing" : "unclear",
+      knownInformation: known,
+      missingCriticalInformation: [],
+      needsClarification: false,
+      confidence: 0.95
+    });
+  }
+  if (opts.activePill === "extract" || /\bextract\s+(?:all\s+)?(?:the\s+)?[a-z0-9\s]+|\bfind all\b.*\bin\s+this\b/i.test(low)) {
+    return requestIntentSchema.parse({
+      intent: "extract_information",
+      requestedAction: "Extract structured facts from text or attachment",
+      existingDocumentAction: activeDoc ? "continue_existing" : "unclear",
+      knownInformation: known,
+      missingCriticalInformation: [],
+      needsClarification: false,
+      confidence: 0.93
+    });
+  }
+  if (opts.activePill === "translate" || /\btranslate\b.*\b(?:to|into)\s+[a-z]+\b/i.test(low)) {
+    return requestIntentSchema.parse({
+      intent: "translate",
+      language: typeof known.target_language === "string" ? known.target_language : void 0,
+      requestedAction: `Translate content${known.target_language ? ` into ${known.target_language}` : ""}`,
+      existingDocumentAction: activeDoc ? "modify_existing" : "unclear",
+      knownInformation: known,
+      missingCriticalInformation: known.target_language ? [] : ["target_language"],
+      needsClarification: !known.target_language,
+      clarificationQuestion: !known.target_language ? "Which language would you like me to translate this into?" : void 0,
+      confidence: 0.94
+    });
+  }
+  if (opts.activePill === "clean" || /\b(clean\s*(?:&|and)?\s*format|fix\s+(?:grammar|formatting|spacing)|proofread)\b/i.test(low)) {
+    return requestIntentSchema.parse({
+      intent: "format_content",
+      requestedAction: "Clean, proofread, and format text",
+      existingDocumentAction: activeDoc ? "modify_existing" : "unclear",
+      knownInformation: known,
+      missingCriticalInformation: [],
+      needsClarification: false,
+      confidence: 0.92
+    });
+  }
+  const isEditCue = /\b(make (?:this|it)|more formal|less formal|more professional|shorter|concise|longer|add a paragraph|add urgency|change (?:the )?recipient|remove (?:the )?recipient|add my name|remove (?:the )?(?:section|address|field)|update (?:this|the) (?:letter|document)|rewrite (?:this|the) (?:letter|document))\b/i.test(low);
+  const newDomain = detectDomainIntent(raw);
+  if (isEditCue && !newDomain.documentType) {
+    if (activeDoc) {
+      return requestIntentSchema.parse({
+        intent: "edit_document",
+        documentType: activeDoc.documentType,
+        artifactType: "existing_document",
+        purpose: activeDoc.purpose || "Modify active document",
+        recipient: typeof known.recipient === "string" ? known.recipient : activeDoc.recipient || null,
+        tone: /\bformal|professional\b/i.test(low) ? "formal" : void 0,
+        requestedAction: raw,
+        existingDocumentAction: "modify_existing",
+        targetDocumentTitle: activeDoc.title,
+        knownInformation: known,
+        missingCriticalInformation: [],
+        needsClarification: false,
+        confidence: 0.93
+      });
+    }
+    return requestIntentSchema.parse({
+      intent: "edit_document",
+      requestedAction: raw,
+      existingDocumentAction: "unclear",
+      knownInformation: known,
+      missingCriticalInformation: ["active_document"],
+      needsClarification: true,
+      clarificationQuestion: "There is no active document open right now. Tell me what document you would like to create or edit.",
+      confidence: 0.85
+    });
+  }
+  if (newDomain.needsClarification) {
+    return requestIntentSchema.parse({
+      intent: "create_document",
+      documentFamily: newDomain.documentFamily || "flow_document",
+      artifactType: newDomain.artifactType || "document",
+      documentType: newDomain.documentType,
+      purpose: newDomain.purpose ?? null,
+      recipient: newDomain.recipient ?? null,
+      tone: newDomain.tone || "formal",
+      requestedAction: "Clarify document purpose before drafting",
+      existingDocumentAction: "create_new",
+      sourceText: raw,
+      knownInformation: known,
+      missingCriticalInformation: newDomain.missing || ["purpose"],
+      needsClarification: true,
+      clarificationQuestion: newDomain.clarificationQuestion,
+      confidence: 0.91
+    });
+  }
+  if (newDomain.documentType) {
+    return requestIntentSchema.parse({
+      intent: "create_document",
+      documentFamily: newDomain.documentFamily || "flow_document",
+      artifactType: newDomain.artifactType || "document",
+      documentType: newDomain.documentType,
+      purpose: newDomain.purpose || raw,
+      recipient: newDomain.recipient ?? null,
+      tone: newDomain.tone || "formal",
+      requestedAction: `Create ${newDomain.documentType.replace(/_/g, " ")}`,
+      existingDocumentAction: "create_new",
+      knownInformation: known,
+      missingCriticalInformation: newDomain.missing || [],
+      needsClarification: false,
+      confidence: 0.94
+    });
+  }
+  if (raw.split(/\s+/).length <= 2 && /\b(letter|doc|document|form|write|draft)\b/i.test(low)) {
+    return requestIntentSchema.parse({
+      intent: "create_document",
+      artifactType: "document",
+      purpose: null,
+      recipient: null,
+      requestedAction: "Clarify brief document request",
+      existingDocumentAction: activeDoc ? "unclear" : "create_new",
+      knownInformation: known,
+      missingCriticalInformation: ["document_type", "purpose"],
+      needsClarification: true,
+      clarificationQuestion: "What kind of document or letter would you like to create, and who is it for?",
+      confidence: 0.85
+    });
+  }
+  return requestIntentSchema.parse({
+    intent: "general_chat",
+    requestedAction: raw,
+    existingDocumentAction: activeDoc ? "unclear" : "create_new",
+    knownInformation: known,
+    missingCriticalInformation: [],
+    needsClarification: false,
+    confidence: 0.72
+  });
+}
+function fieldVal(known, key) {
+  return sanitizeKnown(known[key]);
+}
+function placeholderToken(label, val) {
+  const s = val == null ? "" : String(val).trim();
+  if (s) return s;
+  return `[${label}]`;
+}
+function todayIso4() {
+  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+}
+function generateDocumentDefinition(intent) {
+  const known = intent.knownInformation || {};
+  const dt = intent.documentType || "custom_formal_letter";
+  if (dt === "railway_parcel_authorisation") {
+    const senderName = fieldVal(known, "sender_name");
+    const senderAddress = fieldVal(known, "sender_address");
+    const station = fieldVal(known, "railway_station");
+    const authPerson = fieldVal(known, "authorised_person");
+    const relationship = fieldVal(known, "relationship");
+    const itemDesc = fieldVal(known, "item_description");
+    const consignmentNo = fieldVal(known, "consignment_number");
+    const recipient2 = String(intent.recipient || "The Station Master / Parcel Office");
+    const date6 = fieldVal(known, "letter_date") || todayIso4();
+    const fields2 = [
+      { id: "sender_name", label: "Sender name", type: "text", required: true, value: senderName, placeholder: "Your full name", group: "Sender" },
+      { id: "sender_address", label: "Sender address", type: "textarea", required: false, value: senderAddress, placeholder: "Your address & phone number", group: "Sender" },
+      { id: "letter_date", label: "Date", type: "date", required: true, value: date6, group: "Sender" },
+      { id: "recipient", label: "Addressed to", type: "text", required: true, value: recipient2, placeholder: "Station Master / Parcel Superintendent", group: "Railway Office" },
+      { id: "railway_station", label: "Railway station", type: "text", required: true, value: station, placeholder: "e.g. Ahmedabad Railway Station", group: "Railway Office" },
+      { id: "authorised_person", label: "Authorised person's name", type: "text", required: true, value: authPerson, placeholder: "Full name as on government ID", group: "Authorisation & Item" },
+      { id: "relationship", label: "Relationship", type: "text", required: false, value: relationship, placeholder: "e.g. Brother", group: "Authorisation & Item" },
+      { id: "item_description", label: "Parcel / vehicle details", type: "text", required: true, value: itemDesc, placeholder: "e.g. Motorcycle (make, registration no.) or parcel", group: "Authorisation & Item" },
+      { id: "has_consignment", label: "I have a consignment / RR number", type: "checkbox", required: false, value: Boolean(consignmentNo), group: "Authorisation & Item" },
+      {
+        id: "consignment_number",
+        label: "Consignment / RR number",
+        type: "text",
+        required: false,
+        value: consignmentNo,
+        placeholder: "Railway Receipt / Parcel Waybill number",
+        group: "Authorisation & Item",
+        visibleWhen: { fieldId: "has_consignment", equals: true }
+      },
+      { id: "requested_action", label: "Requested action", type: "text", required: true, value: fieldVal(known, "requested_action") || "Release and hand over the parcel/vehicle upon ID verification", group: "Authorisation & Item" },
+      { id: "additional_instructions", label: "Additional instructions", type: "textarea", required: false, value: fieldVal(known, "additional_instructions"), placeholder: "ID proof details, collection window, etc.", group: "Authorisation & Item" }
+    ];
+    const v = {
+      sender_name: placeholderToken("Sender Name", senderName),
+      sender_address: senderAddress ? String(senderAddress) : "[Sender Address & Contact]",
+      letter_date: String(date6),
+      recipient: placeholderToken("Recipient", recipient2),
+      railway_station: placeholderToken("Railway Station", station),
+      authorised_person: placeholderToken("Authorised Person Name", authPerson),
+      relationship: relationship ? String(relationship) : "[Relationship]",
+      item_description: placeholderToken("Parcel / Vehicle Details", itemDesc),
+      consignment_number: consignmentNo ? ` under Consignment / RR No. ${consignmentNo}` : "",
+      requested_action: String(fields2.find((f) => f.id === "requested_action")?.value || "release the consignment upon ID verification"),
+      additional_instructions: fieldVal(known, "additional_instructions") ? `
+
+${String(fieldVal(known, "additional_instructions"))}` : ""
+    };
+    const sections2 = [
+      { id: "header", heading: "Subject", bodyTemplate: `Authorisation to Collect ${v.item_description} from ${v.railway_station}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${v.recipient}
+${v.railway_station}
+Date: ${v.letter_date}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Sir/Madam,
+
+I, ${v.sender_name}, hereby authorise ${v.authorised_person} (${v.relationship}) to collect my ${v.item_description}${v.consignment_number} arriving at ${v.railway_station} on my behalf.
+
+Kindly ${v.requested_action.charAt(0).toLowerCase() + v.requested_action.slice(1)}. The authorised bearer is carrying valid government-issued photo identification and a copy of the booking receipt.${v.additional_instructions}
+
+Thank you for your assistance.
+
+Yours faithfully,
+${v.sender_name}
+${v.sender_address}`
+      }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "Railway Parcel Authorisation Letter",
+      documentType: dt,
+      artifactType: "authorisation_letter",
+      purpose: intent.purpose || "Authorise collection of parcel/vehicle at railway station",
+      recipient: recipient2,
+      tone: "formal",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.id === "body" ? s.bodyTemplate : `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "railway_complaint") {
+    const recipient2 = String(intent.recipient || "The Station Master / Divisional Railway Manager");
+    const date6 = fieldVal(known, "letter_date") || todayIso4();
+    const fields2 = [
+      { id: "sender_name", label: "Complainant name", type: "text", required: true, value: fieldVal(known, "sender_name"), placeholder: "Your full name", group: "Complainant" },
+      { id: "contact_details", label: "Contact details", type: "text", required: false, value: fieldVal(known, "contact_details"), placeholder: "Phone or email", group: "Complainant" },
+      { id: "letter_date", label: "Letter date", type: "date", required: true, value: date6, group: "Complainant" },
+      { id: "railway_station", label: "Railway station or zone", type: "text", required: true, value: fieldVal(known, "railway_station"), placeholder: "Station name or railway division", group: "Complaint Details" },
+      { id: "complaint_subject", label: "Complaint subject", type: "text", required: true, value: fieldVal(known, "complaint_subject"), placeholder: "Brief summary of the grievance", group: "Complaint Details" },
+      { id: "incident_date", label: "Incident / journey date", type: "date", required: true, value: fieldVal(known, "incident_date"), group: "Complaint Details" },
+      { id: "ticket_pnr", label: "PNR or ticket number", type: "text", required: false, value: fieldVal(known, "ticket_pnr"), placeholder: "Optional 10-digit PNR or ticket reference", group: "Complaint Details" },
+      { id: "incident_description", label: "Incident description", type: "textarea", required: true, value: fieldVal(known, "incident_description"), placeholder: "Describe what happened clearly and factually", group: "Complaint Details" },
+      { id: "expected_resolution", label: "Expected resolution", type: "textarea", required: true, value: fieldVal(known, "expected_resolution"), placeholder: "Refund, investigation, repair, or corrective action requested", group: "Complaint Details" }
+    ];
+    const pnr = fieldVal(known, "ticket_pnr") ? ` (PNR / Ticket No.: ${fieldVal(known, "ticket_pnr")})` : "";
+    const sections2 = [
+      { id: "header", heading: "Subject", bodyTemplate: `Formal Complaint: ${placeholderToken("Complaint Subject", fieldVal(known, "complaint_subject"))}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${recipient2}
+${placeholderToken("Railway Station / Zone", fieldVal(known, "railway_station"))}
+Date: ${date6}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Sir/Madam,
+
+I am writing to formally report an issue encountered on ${placeholderToken("Incident Date", fieldVal(known, "incident_date"))} at ${placeholderToken("Railway Station / Zone", fieldVal(known, "railway_station"))}${pnr}.
+
+${placeholderToken("Incident Description", fieldVal(known, "incident_description"))}
+
+Requested Resolution: ${placeholderToken("Expected Resolution", fieldVal(known, "expected_resolution"))}
+
+I request you to look into this matter and provide a timely update.
+
+Yours faithfully,
+${placeholderToken("Complainant Name", fieldVal(known, "sender_name"))}
+${fieldVal(known, "contact_details") ? String(fieldVal(known, "contact_details")) : "[Contact Details]"}`
+      }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "Railway Complaint Letter",
+      documentType: dt,
+      artifactType: "complaint_letter",
+      purpose: intent.purpose || "Formal railway complaint",
+      recipient: recipient2,
+      tone: "formal",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.id === "body" ? s.bodyTemplate : `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "student_visa_cover_letter") {
+    const recipient2 = String(intent.recipient || "The Visa Officer");
+    const fields2 = [
+      { id: "applicant_name", label: "Applicant name", type: "text", required: true, value: fieldVal(known, "applicant_name") || fieldVal(known, "sender_name"), placeholder: "Full name as on passport", group: "Applicant" },
+      { id: "passport_number", label: "Passport number", type: "text", required: false, value: fieldVal(known, "passport_number"), placeholder: "Optional", group: "Applicant" },
+      { id: "destination_country", label: "Destination country", type: "text", required: true, value: fieldVal(known, "destination_country"), placeholder: "e.g. United Kingdom", group: "Study Plan" },
+      { id: "institution", label: "Institution / University", type: "text", required: true, value: fieldVal(known, "institution"), placeholder: "University or college name", group: "Study Plan" },
+      { id: "programme", label: "Programme / Course", type: "text", required: true, value: fieldVal(known, "programme"), placeholder: "Degree or course title", group: "Study Plan" },
+      { id: "intake_date", label: "Intake date", type: "date", required: true, value: fieldVal(known, "intake_date"), group: "Study Plan" },
+      { id: "funding_details", label: "Funding information", type: "textarea", required: true, value: fieldVal(known, "funding_details"), placeholder: "Tuition & living expenses funding source", group: "Financials" },
+      { id: "supporting_details", label: "Supporting details & post-study plans", type: "textarea", required: false, value: fieldVal(known, "supporting_details"), placeholder: "Academic background, home ties, career plans", group: "Financials" }
+    ];
+    const sections2 = [
+      { id: "header", heading: "Subject", bodyTemplate: `Cover Letter for Student Visa Application \u2014 ${placeholderToken("Programme", fieldVal(known, "programme"))}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${recipient2}
+Embassy / High Commission of ${placeholderToken("Destination Country", fieldVal(known, "destination_country"))}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Visa Officer,
+
+I, ${placeholderToken("Applicant Name", fieldVal(known, "applicant_name") || fieldVal(known, "sender_name"))}, submit this cover letter in support of my Student Visa application to pursue ${placeholderToken("Programme", fieldVal(known, "programme"))} at ${placeholderToken("Institution", fieldVal(known, "institution"))} in ${placeholderToken("Destination Country", fieldVal(known, "destination_country"))}, commencing on ${placeholderToken("Intake Date", fieldVal(known, "intake_date"))}.
+
+Financial Arrangements: ${placeholderToken("Funding Details", fieldVal(known, "funding_details"))}
+
+${fieldVal(known, "supporting_details") ? `${String(fieldVal(known, "supporting_details"))}
+
+` : ""}I appreciate your consideration of my application.
+
+Sincerely,
+${placeholderToken("Applicant Name", fieldVal(known, "applicant_name") || fieldVal(known, "sender_name"))}`
+      }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "Student Visa Cover Letter",
+      documentType: dt,
+      artifactType: "cover_letter",
+      purpose: "Student visa cover letter",
+      recipient: recipient2,
+      tone: "formal",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.id === "body" ? s.bodyTemplate : `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "school_leave_request") {
+    const recipient2 = String(intent.recipient || "The Principal");
+    const date6 = fieldVal(known, "letter_date") || todayIso4();
+    const fields2 = [
+      { id: "student_name", label: "Student name", type: "text", required: true, value: fieldVal(known, "student_name") || fieldVal(known, "sender_name"), placeholder: "Full name of student", group: "Student" },
+      { id: "class_grade", label: "Class / Grade & Roll No.", type: "text", required: true, value: fieldVal(known, "class_grade"), placeholder: "e.g. Grade 9-B, Roll No. 14", group: "Student" },
+      { id: "school_name", label: "School / Institution name", type: "text", required: true, value: fieldVal(known, "school_name"), placeholder: "Name of school", group: "School" },
+      { id: "recipient", label: "Addressed to", type: "text", required: true, value: recipient2, group: "School" },
+      { id: "letter_date", label: "Letter date", type: "date", required: true, value: date6, group: "Leave Dates" },
+      { id: "leave_start_date", label: "Leave start date", type: "date", required: true, value: fieldVal(known, "leave_start_date"), group: "Leave Dates" },
+      { id: "leave_end_date", label: "Leave end date", type: "date", required: true, value: fieldVal(known, "leave_end_date"), group: "Leave Dates" },
+      { id: "leave_reason", label: "Reason for leave", type: "textarea", required: true, value: fieldVal(known, "leave_reason"), placeholder: "Reason for absence", group: "Leave Dates" },
+      { id: "guardian_name", label: "Parent / Guardian name (if applicable)", type: "text", required: false, value: fieldVal(known, "guardian_name"), placeholder: "Optional", group: "Student" }
+    ];
+    const sections2 = [
+      { id: "header", heading: "Subject", bodyTemplate: `Application for Leave of Absence (${placeholderToken("Leave Start Date", fieldVal(known, "leave_start_date"))} to ${placeholderToken("Leave End Date", fieldVal(known, "leave_end_date"))})` },
+      { id: "recipient", heading: "To", bodyTemplate: `${recipient2}
+${placeholderToken("School Name", fieldVal(known, "school_name"))}
+Date: ${date6}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Respected Sir/Madam,
+
+I am ${placeholderToken("Student Name", fieldVal(known, "student_name") || fieldVal(known, "sender_name"))}, a student of ${placeholderToken("Class / Grade", fieldVal(known, "class_grade"))}. I respectfully request leave from ${placeholderToken("Leave Start Date", fieldVal(known, "leave_start_date"))} to ${placeholderToken("Leave End Date", fieldVal(known, "leave_end_date"))} due to ${placeholderToken("Reason for Leave", fieldVal(known, "leave_reason"))}.
+
+I will make sure to catch up on all missed lessons and assignments upon returning.
+
+Thank you for your consideration.
+
+Yours obediently,
+${placeholderToken("Student Name", fieldVal(known, "student_name") || fieldVal(known, "sender_name"))}`
+      }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "School Leave Request Letter",
+      documentType: dt,
+      artifactType: "leave_letter",
+      purpose: "Request leave of absence from school principal",
+      recipient: recipient2,
+      tone: "formal",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.id === "body" ? s.bodyTemplate : `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "job_reference_letter") {
+    const recipient2 = String(intent.recipient || "To Whom It May Concern");
+    const date6 = fieldVal(known, "letter_date") || todayIso4();
+    const fields2 = [
+      { id: "referee_name", label: "Referee name", type: "text", required: true, value: fieldVal(known, "referee_name") || fieldVal(known, "sender_name"), placeholder: "Your full name", group: "Referee" },
+      { id: "referee_title", label: "Referee title & organisation", type: "text", required: true, value: fieldVal(known, "referee_title"), placeholder: "e.g. Engineering Manager, Acme Ltd", group: "Referee" },
+      { id: "letter_date", label: "Letter date", type: "date", required: true, value: date6, group: "Referee" },
+      { id: "candidate_name", label: "Candidate name", type: "text", required: true, value: fieldVal(known, "candidate_name"), placeholder: "Full name of candidate", group: "Candidate" },
+      { id: "candidate_role", label: "Candidate role", type: "text", required: true, value: fieldVal(known, "candidate_role"), placeholder: "Role held by candidate", group: "Candidate" },
+      { id: "employment_period", label: "Employment period", type: "text", required: true, value: fieldVal(known, "employment_period"), placeholder: "e.g. Jan 2022 \u2013 Dec 2025", group: "Candidate" },
+      { id: "key_achievements", label: "Key strengths & achievements", type: "textarea", required: true, value: fieldVal(known, "key_achievements"), placeholder: "Specific skills, reliability, impact", group: "Endorsement" }
+    ];
+    const sections2 = [
+      { id: "header", heading: "Subject", bodyTemplate: `Employment Reference for ${placeholderToken("Candidate Name", fieldVal(known, "candidate_name"))}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${recipient2}
+Date: ${date6}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Hiring Manager,
+
+I am pleased to provide an employment reference for ${placeholderToken("Candidate Name", fieldVal(known, "candidate_name"))}, who worked with me as ${placeholderToken("Candidate Role", fieldVal(known, "candidate_role"))} during ${placeholderToken("Employment Period", fieldVal(known, "employment_period"))}.
+
+${placeholderToken("Key Strengths & Achievements", fieldVal(known, "key_achievements"))}
+
+I recommend ${placeholderToken("Candidate Name", fieldVal(known, "candidate_name"))} without hesitation and would be happy to answer any further questions.
+
+Sincerely,
+${placeholderToken("Referee Name", fieldVal(known, "referee_name") || fieldVal(known, "sender_name"))}
+${placeholderToken("Referee Title & Organisation", fieldVal(known, "referee_title"))}`
+      }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "Job Reference Letter",
+      documentType: dt,
+      artifactType: "reference_letter",
+      purpose: "Employment reference letter",
+      recipient: recipient2,
+      tone: "professional",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.id === "body" ? s.bodyTemplate : `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "academic_marksheet") {
+    const date6 = fieldVal(known, "issue_date") || todayIso4();
+    const fields2 = [
+      { id: "institution", label: "Institution name", type: "text", required: true, value: fieldVal(known, "institution"), placeholder: "School, college, or university", group: "Institution" },
+      { id: "exam_title", label: "Examination title", type: "text", required: true, value: fieldVal(known, "exam_title") || "Statement of Marks", group: "Institution" },
+      { id: "student_name", label: "Student name", type: "text", required: true, value: fieldVal(known, "student_name"), placeholder: "Candidate full name", group: "Candidate" },
+      { id: "student_id", label: "Roll number / ID", type: "text", required: true, value: fieldVal(known, "student_id"), placeholder: "Roll or registration ID", group: "Candidate" },
+      { id: "programme", label: "Course / programme", type: "text", required: true, value: fieldVal(known, "programme"), placeholder: "Degree or class", group: "Candidate" },
+      { id: "academic_year", label: "Academic year", type: "text", required: false, value: fieldVal(known, "academic_year"), placeholder: "e.g. 2025\u20132026", group: "Candidate" },
+      { id: "semester", label: "Semester / term", type: "text", required: false, value: fieldVal(known, "semester"), placeholder: "e.g. Semester IV", group: "Candidate" },
+      { id: "issue_date", label: "Date of issue", type: "date", required: true, value: date6, group: "Issue" }
+    ];
+    const sections2 = [
+      { id: "header", heading: "Marksheet", bodyTemplate: `${placeholderToken("Institution Name", fieldVal(known, "institution"))} \u2014 ${String(fields2[1].value)}` },
+      { id: "body", heading: "Student Record", bodyTemplate: `Candidate: ${placeholderToken("Student Name", fieldVal(known, "student_name"))} (${placeholderToken("Roll Number", fieldVal(known, "student_id"))})` }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "Academic Marksheet",
+      documentType: dt,
+      artifactType: "academic_record",
+      purpose: intent.purpose || "Academic marksheet",
+      recipient: null,
+      tone: "formal",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.bodyTemplate).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "identity_card") {
+    const fields2 = [
+      { id: "organisation", label: "Organisation name", type: "text", required: true, value: fieldVal(known, "organisation"), placeholder: "Company, school, or host", group: "Organisation" },
+      { id: "person_name", label: "Cardholder name", type: "text", required: true, value: fieldVal(known, "person_name") || fieldVal(known, "sender_name"), placeholder: "Full name", group: "Cardholder" },
+      { id: "designation", label: "Designation / role", type: "text", required: true, value: fieldVal(known, "designation"), placeholder: "Title or student status", group: "Cardholder" },
+      { id: "id_number", label: "ID number", type: "text", required: true, value: fieldVal(known, "id_number"), placeholder: "Employee or student ID", group: "Cardholder" },
+      { id: "department", label: "Department", type: "text", required: false, value: fieldVal(known, "department"), placeholder: "Optional", group: "Cardholder" },
+      { id: "valid_from", label: "Valid from", type: "date", required: false, value: fieldVal(known, "valid_from") || todayIso4(), group: "Validity & Contact" },
+      { id: "valid_until", label: "Valid until", type: "date", required: false, value: fieldVal(known, "valid_until"), group: "Validity & Contact" },
+      { id: "contact", label: "Contact number / email", type: "text", required: false, value: fieldVal(known, "contact"), group: "Validity & Contact" },
+      { id: "emergency_contact", label: "Emergency contact (back)", type: "text", required: false, value: fieldVal(known, "emergency_contact"), group: "Validity & Contact" }
+    ];
+    const sections2 = [
+      { id: "header", heading: "Identity Card", bodyTemplate: `${placeholderToken("Organisation Name", fieldVal(known, "organisation"))}` },
+      { id: "body", heading: "Cardholder", bodyTemplate: `${placeholderToken("Cardholder Name", fieldVal(known, "person_name"))} \u2014 ${placeholderToken("Designation", fieldVal(known, "designation"))}` }
+    ];
+    return documentDefinitionSchema.parse({
+      title: "Identity Card",
+      documentType: dt,
+      artifactType: "identity_card",
+      purpose: intent.purpose || "Identity card",
+      recipient: null,
+      tone: "professional",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => s.bodyTemplate).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "degree_certificate" || dt === "bonafide_certificate" || dt === "experience_certificate" || dt === "award_certificate") {
+    const date6 = fieldVal(known, "issue_date") || todayIso4();
+    const certTitle = dt === "degree_certificate" ? "Degree Certificate" : dt === "bonafide_certificate" ? "Bonafide Certificate" : dt === "experience_certificate" ? "Experience Certificate" : "Certificate of Achievement";
+    const fields2 = [
+      { id: "issuing_authority", label: "Issuing organisation / university", type: "text", required: true, value: fieldVal(known, "issuing_authority"), placeholder: "University, school, or company", group: "Issuing Authority" },
+      { id: "certificate_title", label: "Certificate heading", type: "text", required: true, value: certTitle, group: "Issuing Authority" },
+      { id: "recipient_name", label: "Recipient name", type: "text", required: true, value: fieldVal(known, "recipient_name"), placeholder: "Full name on certificate", group: "Award Details" },
+      { id: "qualification", label: "Qualification / award / role", type: "text", required: true, value: fieldVal(known, "qualification"), placeholder: "Degree, honour, or role held", group: "Award Details" },
+      { id: "statement", label: "Award statement", type: "textarea", required: true, value: fieldVal(known, "statement") || `In recognition of successfully fulfilling all requirements for ${placeholderToken("Qualification / Award", fieldVal(known, "qualification"))}.`, group: "Award Details" },
+      { id: "completion_date", label: "Completion date", type: "date", required: false, value: fieldVal(known, "completion_date"), group: "Sign-off" },
+      { id: "issue_date", label: "Issue date", type: "date", required: true, value: date6, group: "Sign-off" },
+      { id: "reference_number", label: "Certificate ref. number", type: "text", required: false, value: fieldVal(known, "reference_number"), group: "Sign-off" },
+      { id: "signatory_name", label: "Signatory name", type: "text", required: false, value: fieldVal(known, "signatory_name"), group: "Sign-off" }
+    ];
+    const sections2 = [
+      { id: "header", heading: certTitle, bodyTemplate: certTitle },
+      { id: "body", heading: "Award", bodyTemplate: String(fields2.find((f) => f.id === "statement")?.value || "") }
+    ];
+    return documentDefinitionSchema.parse({
+      title: certTitle,
+      documentType: dt,
+      artifactType: "certificate",
+      purpose: intent.purpose || certTitle,
+      recipient: null,
+      tone: "formal",
+      hideBrandHeader: true,
+      fields: fields2,
+      sections: sections2,
+      body: String(fields2.find((f) => f.id === "statement")?.value || ""),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  if (dt === "invoice") {
+    const issueDate = fieldVal(known, "issue_date") || todayIso4();
+    const fields2 = [
+      { id: "customer_name", label: "Customer name", type: "text", required: true, value: fieldVal(known, "customer_name"), placeholder: "Client or company name", group: "Bill To" },
+      { id: "customer_email", label: "Customer email", type: "text", required: false, value: fieldVal(known, "customer_email"), placeholder: "billing@customer.com", group: "Bill To" },
+      { id: "invoice_number", label: "Invoice number", type: "text", required: true, value: fieldVal(known, "invoice_number") || "INV-001", group: "Invoice Metadata" },
+      { id: "issue_date", label: "Issue date", type: "date", required: true, value: issueDate, group: "Invoice Metadata" },
+      { id: "due_date", label: "Due date", type: "date", required: false, value: fieldVal(known, "due_date"), group: "Invoice Metadata" },
+      {
+        id: "currency",
+        label: "Currency",
+        type: "select",
+        required: true,
+        value: String(fieldVal(known, "currency") || "INR"),
+        options: [
+          { label: "INR (\u20B9)", value: "INR" },
+          { label: "USD ($)", value: "USD" },
+          { label: "EUR (\u20AC)", value: "EUR" },
+          { label: "GBP (\xA3)", value: "GBP" }
+        ],
+        group: "Invoice Metadata"
+      },
+      { id: "line_items", label: "Line items (Description | Qty | Unit Price)", type: "textarea", required: true, value: fieldVal(known, "line_items"), placeholder: "Consulting services | 1 | 1000", group: "Items & Tax" },
+      { id: "tax_rate", label: "Tax rate (%)", type: "number", required: false, value: Number(fieldVal(known, "tax_rate") ?? 0), group: "Items & Tax" },
+      { id: "notes", label: "Payment instructions / notes", type: "textarea", required: false, value: fieldVal(known, "notes"), placeholder: "Bank transfer details or payment terms", group: "Items & Tax" }
+    ];
+    const sections2 = [
+      { id: "header", heading: "Invoice", bodyTemplate: `Invoice ${String(fields2[2].value)} \u2014 Bill To: ${placeholderToken("Customer Name", fieldVal(known, "customer_name"))}` },
+      { id: "details", heading: "Dates & Currency", bodyTemplate: `Issue Date: ${issueDate} \xB7 Currency: ${String(fields2[5].value)}` },
+      { id: "items", heading: "Line Items", bodyTemplate: placeholderToken("Line Items", fieldVal(known, "line_items")) }
+    ];
+    return documentDefinitionSchema.parse({
+      title: `Invoice \u2014 ${fieldVal(known, "customer_name") || "Draft"}`,
+      documentType: "invoice",
+      artifactType: "invoice",
+      purpose: "Customer invoice",
+      recipient: fieldVal(known, "customer_name") ? String(fieldVal(known, "customer_name")) : "Customer",
+      tone: "professional",
+      hideBrandHeader: false,
+      fields: fields2,
+      sections: sections2,
+      body: sections2.map((s) => `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+      missingCriticalInformation: fields2.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+    });
+  }
+  const recipient = String(fieldVal(known, "recipient") || intent.recipient || "Recipient");
+  const date5 = fieldVal(known, "letter_date") || todayIso4();
+  const isEmail = intent.artifactType === "email" || dt === "email_draft";
+  const origin = fieldVal(known, "origin_station");
+  const dest = fieldVal(known, "destination_station");
+  const item = fieldVal(known, "item_description");
+  const subjectText = cleanSpaces(String(intent.purpose || intent.requestedAction || "Formal Request"));
+  const richDetails = fieldVal(known, "requested_action") || (item || origin || dest ? `I am writing to formally request assistance regarding ${item ? String(item).toLowerCase() : "transport / booking"}${origin ? ` from ${origin}` : ""}${dest ? ` to ${dest}` : ""}${fieldVal(known, "letter_date") ? ` scheduled for ${fieldVal(known, "letter_date")}` : ""}.` : intent.purpose || void 0);
+  const fields = [
+    { id: "sender_name", label: "Sender name", type: "text", required: true, value: fieldVal(known, "sender_name"), placeholder: "Your full name", group: "Sender & Recipient" },
+    ...isEmail ? [] : [{ id: "sender_address", label: "Sender address", type: "text", required: false, value: fieldVal(known, "sender_address"), placeholder: "Your address or contact", group: "Sender & Recipient" }],
+    { id: "recipient", label: "Recipient", type: "text", required: true, value: recipient, placeholder: "Recipient name or title", group: "Sender & Recipient" },
+    ...isEmail ? [] : [{ id: "recipient_address", label: "Recipient address", type: "text", required: false, value: fieldVal(known, "recipient_address"), placeholder: "Office / department / address", group: "Sender & Recipient" }],
+    ...origin ? [{ id: "origin_station", label: "From / Origin", type: "text", required: false, value: origin, group: "Route & Schedule" }] : [],
+    ...dest ? [{ id: "destination_station", label: "To / Destination", type: "text", required: false, value: dest, group: "Route & Schedule" }] : [],
+    ...item ? [{ id: "item_description", label: "Vehicle / item details", type: "text", required: false, value: item, group: "Route & Schedule" }] : [],
+    { id: "letter_date", label: "Date", type: "date", required: true, value: date5, group: "Document Content" },
+    { id: "subject", label: "Subject", type: "text", required: true, value: subjectText, group: "Document Content" },
+    { id: "requested_action", label: "Requested action / key details", type: "textarea", required: true, value: richDetails, placeholder: "Main facts and request", group: "Document Content" }
+  ];
+  const sections = [
+    { id: "header", heading: "Subject", bodyTemplate: subjectText },
+    { id: "recipient", heading: "To", bodyTemplate: `${recipient}${fieldVal(known, "recipient_address") ? `
+${String(fieldVal(known, "recipient_address"))}` : ""}
+Date: ${date5}` },
+    {
+      id: "body",
+      heading: isEmail ? "Email body" : "Letter body",
+      bodyTemplate: `Dear ${recipient},
+
+${placeholderToken("Key Details", fieldVal(known, "requested_action") || intent.purpose)}
+
+Thank you for your time and assistance.
+
+${isEmail ? "Best regards," : "Yours faithfully,"}
+${placeholderToken("Sender Name", fieldVal(known, "sender_name"))}`
+    }
+  ];
+  return documentDefinitionSchema.parse({
+    title: isEmail ? `Email: ${subjectText.slice(0, 60)}` : `Letter to ${recipient}`,
+    documentType: dt,
+    artifactType: intent.artifactType || (isEmail ? "email" : "formal_letter"),
+    purpose: subjectText,
+    recipient,
+    tone: intent.tone || "formal",
+    hideBrandHeader: true,
+    fields,
+    sections,
+    body: sections.map((s) => s.id === "body" ? s.bodyTemplate : `${s.heading}: ${s.bodyTemplate}`).join("\n\n"),
+    missingCriticalInformation: fields.filter((f) => f.required && (f.value == null || f.value === "")).map((f) => f.id)
+  });
+}
+function toBlueprintFieldType(t) {
+  return t;
+}
+function buildDynamicBlueprint(defInput) {
+  const def = documentDefinitionSchema.parse(defInput);
+  const fields = def.fields.map((f) => ({
+    key: f.id,
+    label: f.label,
+    type: toBlueprintFieldType(f.type),
+    required: f.required,
+    placeholder: f.placeholder,
+    helpText: f.helpText,
+    options: f.options,
+    group: f.group || "Details",
+    visibleWhen: f.visibleWhen,
+    validation: f.validation,
+    tab: "details"
+  }));
+  const values = {};
+  def.fields.forEach((f) => {
+    if (f.value !== void 0) values[f.id] = f.value;
+  });
+  const sections = def.sections.map((s) => ({
+    id: s.id,
+    heading: s.heading,
+    bodyTemplate: s.bodyTemplate
+  }));
+  const id = `dyn_${def.documentType}_${Date.now().toString(36)}`;
+  const family = resolveDocumentFamily({ docType: def.documentType });
+  const design = defaultDesignForFamily(family, { hideBrandHeader: def.hideBrandHeader });
+  return documentBlueprintSchema.parse({
+    id,
+    kind: "document",
+    title: def.title,
+    docType: def.documentType,
+    mode: "dynamic",
+    documentFamily: family,
+    design,
+    purpose: def.purpose,
+    recipient: def.recipient ?? void 0,
+    hideBrandHeader: def.hideBrandHeader,
+    templateId: "minimal",
+    fields,
+    values,
+    sections,
+    ...family === "academic_record" ? {
+      academicRecord: {
+        institution: values.institution ? String(values.institution) : void 0,
+        examTitle: values.exam_title ? String(values.exam_title) : def.title,
+        studentName: values.student_name ? String(values.student_name) : void 0,
+        studentId: values.student_id ? String(values.student_id) : void 0,
+        academicYear: values.academic_year ? String(values.academic_year) : void 0,
+        programme: values.programme ? String(values.programme) : void 0,
+        semester: values.semester ? String(values.semester) : void 0,
+        issueDate: values.issue_date ? String(values.issue_date) : void 0,
+        subjects: []
+      }
+    } : {},
+    ...family === "identity_card" ? {
+      identityCard: {
+        organisation: values.organisation ? String(values.organisation) : void 0,
+        personName: values.person_name ? String(values.person_name) : void 0,
+        designation: values.designation ? String(values.designation) : void 0,
+        idNumber: values.id_number ? String(values.id_number) : void 0,
+        department: values.department ? String(values.department) : void 0,
+        validFrom: values.valid_from ? String(values.valid_from) : void 0,
+        validUntil: values.valid_until ? String(values.valid_until) : void 0,
+        contact: values.contact ? String(values.contact) : void 0,
+        emergencyContact: values.emergency_contact ? String(values.emergency_contact) : void 0
+      }
+    } : {},
+    userTouchedFields: [],
+    version: 1
+  });
+}
+function syncDynamicBlueprintContent(bp, opts = {}) {
+  const nextValues = { ...bp.values || {} };
+  const touched = new Set(bp.userTouchedFields || []);
+  const labelFor = (key) => bp.fields.find((f) => f.key === key)?.label || key.replace(/_/g, " ");
+  const valStr = (key) => {
+    const v = nextValues[key];
+    return v != null && String(v).trim() !== "" ? String(v).trim() : `[${labelFor(key)}]`;
+  };
+  const optVal = (key) => {
+    const v = nextValues[key];
+    return v != null && String(v).trim() !== "" ? String(v).trim() : "";
+  };
+  if (touched.has("__body_manual__") && !opts.forceBody) {
+    return { ...bp, values: nextValues, version: (bp.version || 1) + 1 };
+  }
+  const dt = bp.docType;
+  if (dt === "academic_marksheet") {
+    const academicRecord = {
+      ...bp.academicRecord || { subjects: [] },
+      institution: optVal("institution") || bp.academicRecord?.institution,
+      examTitle: optVal("exam_title") || bp.academicRecord?.examTitle || bp.title,
+      studentName: optVal("student_name") || bp.academicRecord?.studentName,
+      studentId: optVal("student_id") || bp.academicRecord?.studentId,
+      academicYear: optVal("academic_year") || bp.academicRecord?.academicYear,
+      programme: optVal("programme") || bp.academicRecord?.programme,
+      semester: optVal("semester") || bp.academicRecord?.semester,
+      issueDate: optVal("issue_date") || bp.academicRecord?.issueDate
+    };
+    return { ...bp, values: nextValues, academicRecord, version: (bp.version || 1) + 1 };
+  }
+  if (dt === "identity_card") {
+    const identityCard = {
+      ...bp.identityCard || {},
+      organisation: optVal("organisation") || bp.identityCard?.organisation,
+      personName: optVal("person_name") || bp.identityCard?.personName,
+      designation: optVal("designation") || bp.identityCard?.designation,
+      idNumber: optVal("id_number") || bp.identityCard?.idNumber,
+      department: optVal("department") || bp.identityCard?.department,
+      validFrom: optVal("valid_from") || bp.identityCard?.validFrom,
+      validUntil: optVal("valid_until") || bp.identityCard?.validUntil,
+      contact: optVal("contact") || bp.identityCard?.contact,
+      emergencyContact: optVal("emergency_contact") || bp.identityCard?.emergencyContact
+    };
+    return { ...bp, values: nextValues, identityCard, version: (bp.version || 1) + 1 };
+  }
+  let sections = bp.sections.map((s) => ({ ...s }));
+  if (dt === "railway_parcel_authorisation") {
+    const consignment = nextValues.has_consignment !== false && optVal("consignment_number") ? ` under Consignment / RR No. ${optVal("consignment_number")}` : "";
+    const extra = optVal("additional_instructions") ? `
+
+${optVal("additional_instructions")}` : "";
+    const senderBlock = optVal("sender_address") ? `
+${optVal("sender_address")}` : "";
+    sections = [
+      { id: "header", heading: "Subject", bodyTemplate: `Authorisation to Collect ${valStr("item_description")} from ${valStr("railway_station")}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${valStr("recipient")}
+${valStr("railway_station")}
+Date: ${valStr("letter_date")}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Sir/Madam,
+
+I, ${valStr("sender_name")}, hereby authorise ${valStr("authorised_person")}${optVal("relationship") ? ` (${optVal("relationship")})` : ""} to collect my ${valStr("item_description")}${consignment} arriving at ${valStr("railway_station")} on my behalf.
+
+Kindly ${optVal("requested_action") || "release and hand over the consignment upon ID verification"}. The authorised bearer is carrying valid government-issued photo identification and a copy of the booking receipt.${extra}
+
+Thank you for your assistance.
+
+Yours faithfully,
+${valStr("sender_name")}${senderBlock}`
+      }
+    ];
+  } else if (dt === "railway_complaint") {
+    const pnr = optVal("ticket_pnr") ? ` (PNR / Ticket No.: ${optVal("ticket_pnr")})` : "";
+    sections = [
+      { id: "header", heading: "Subject", bodyTemplate: `Formal Complaint: ${valStr("complaint_subject")}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${bp.recipient || "The Station Master / Railway Officer"}
+${valStr("railway_station")}
+Date: ${valStr("letter_date")}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Sir/Madam,
+
+I am writing to formally report an issue encountered on ${valStr("incident_date")} at ${valStr("railway_station")}${pnr}.
+
+${valStr("incident_description")}
+
+Requested Resolution: ${valStr("expected_resolution")}
+
+I request you to look into this matter and provide a timely update.
+
+Yours faithfully,
+${valStr("sender_name")}${optVal("contact_details") ? `
+${optVal("contact_details")}` : ""}`
+      }
+    ];
+  } else if (dt === "student_visa_cover_letter") {
+    sections = [
+      { id: "header", heading: "Subject", bodyTemplate: `Cover Letter for Student Visa Application \u2014 ${valStr("programme")}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${bp.recipient || "The Visa Officer"}
+Embassy / High Commission of ${valStr("destination_country")}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Visa Officer,
+
+I, ${valStr("applicant_name")}, submit this cover letter in support of my Student Visa application to pursue ${valStr("programme")} at ${valStr("institution")} in ${valStr("destination_country")}, commencing on ${valStr("intake_date")}.
+
+Financial Arrangements: ${valStr("funding_details")}
+
+${optVal("supporting_details") ? `${optVal("supporting_details")}
+
+` : ""}I appreciate your consideration of my application.
+
+Sincerely,
+${valStr("applicant_name")}`
+      }
+    ];
+  } else if (dt === "school_leave_request") {
+    sections = [
+      { id: "header", heading: "Subject", bodyTemplate: `Application for Leave of Absence (${valStr("leave_start_date")} to ${valStr("leave_end_date")})` },
+      { id: "recipient", heading: "To", bodyTemplate: `${valStr("recipient")}
+${valStr("school_name")}
+Date: ${valStr("letter_date")}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Respected Sir/Madam,
+
+I am ${valStr("student_name")}, a student of ${valStr("class_grade")}. I respectfully request leave from ${valStr("leave_start_date")} to ${valStr("leave_end_date")} due to ${valStr("leave_reason")}.
+
+I will make sure to catch up on all missed lessons and assignments upon returning.
+
+Thank you for your consideration.
+
+Yours obediently,
+${valStr("student_name")}`
+      }
+    ];
+  } else if (dt === "job_reference_letter") {
+    sections = [
+      { id: "header", heading: "Subject", bodyTemplate: `Employment Reference for ${valStr("candidate_name")}` },
+      { id: "recipient", heading: "To", bodyTemplate: `${bp.recipient || "To Whom It May Concern"}
+Date: ${valStr("letter_date")}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear Hiring Manager,
+
+I am pleased to provide an employment reference for ${valStr("candidate_name")}, who worked with me as ${valStr("candidate_role")} during ${valStr("employment_period")}.
+
+${valStr("key_achievements")}
+
+I recommend ${valStr("candidate_name")} without hesitation and would be happy to answer any further questions.
+
+Sincerely,
+${valStr("referee_name")}
+${valStr("referee_title")}`
+      }
+    ];
+  } else if (dt === "invoice") {
+    sections = [
+      { id: "header", heading: "Invoice", bodyTemplate: `Invoice ${valStr("invoice_number")} \u2014 Bill To: ${valStr("customer_name")}` },
+      { id: "details", heading: "Dates & Currency", bodyTemplate: `Issue Date: ${valStr("issue_date")} \xB7 Currency: ${valStr("currency")}${optVal("due_date") ? ` \xB7 Due: ${optVal("due_date")}` : ""}` },
+      { id: "items", heading: "Line Items", bodyTemplate: valStr("line_items") }
+    ];
+  } else {
+    const recipientFieldExists = bp.fields.some((f) => f.key === "recipient");
+    const recipientAddressExists = bp.fields.some((f) => f.key === "recipient_address");
+    const recName = recipientFieldExists ? valStr("recipient") : bp.recipient || "Recipient";
+    const recAddr = recipientAddressExists && optVal("recipient_address") ? `
+${optVal("recipient_address")}` : "";
+    const senderName = bp.fields.some((f) => f.key === "sender_name") ? valStr("sender_name") : valStr("applicant_name");
+    sections = [
+      { id: "header", heading: "Subject", bodyTemplate: optVal("subject") || bp.purpose || bp.title },
+      { id: "recipient", heading: "To", bodyTemplate: `${recName}${recAddr}
+Date: ${valStr("letter_date")}` },
+      {
+        id: "body",
+        heading: "Letter body",
+        bodyTemplate: `Dear ${recName},
+
+${valStr("requested_action")}
+
+Thank you for your time and assistance.
+
+Yours faithfully,
+${senderName}${optVal("sender_address") ? `
+${optVal("sender_address")}` : ""}`
+      }
+    ];
+  }
+  return {
+    ...bp,
+    values: nextValues,
+    sections,
+    version: (bp.version || 1) + 1
+  };
+}
+function editDynamicBlueprint(bp, instruction) {
+  const low = cleanSpaces(instruction).toLowerCase();
+  const known = extractKnownInformation(instruction);
+  let nextFields = bp.fields.map((f) => ({ ...f }));
+  const patch = {};
+  const changes = [];
+  const senderKey = ["sender_name", "applicant_name", "student_name", "referee_name"].find((k) => nextFields.some((f) => f.key === k)) || "sender_name";
+  if (known.sender_name) {
+    if (!nextFields.some((f) => f.key === senderKey)) {
+      nextFields.unshift({ key: senderKey, label: "Sender name", type: "text", required: true, group: "Sender", tab: "details" });
+    }
+    patch[senderKey] = String(known.sender_name);
+    changes.push(`updated ${senderKey} to "${known.sender_name}"`);
+  }
+  if (known.recipient) {
+    const recKey = nextFields.some((f) => f.key === "recipient") ? "recipient" : void 0;
+    if (recKey) {
+      patch[recKey] = String(known.recipient);
+    }
+    bp = { ...bp, recipient: String(known.recipient) };
+    changes.push(`changed recipient to "${known.recipient}"`);
+  }
+  if (/\bremove\b.*\b(recipient(?:'s)?\s+address)\b/i.test(low)) {
+    nextFields = nextFields.filter((f) => f.key !== "recipient_address");
+    const cleanedValues = { ...bp.values || {} };
+    delete cleanedValues.recipient_address;
+    const cleanedSections = bp.sections.map((s) => ({
+      ...s,
+      bodyTemplate: s.bodyTemplate.replace(/\n\[Recipient Address\]/gi, "")
+    }));
+    bp = { ...bp, fields: nextFields, values: cleanedValues, sections: cleanedSections };
+    changes.push("removed recipient address field and section line");
+  }
+  let nextBp = { ...bp, fields: nextFields };
+  let appliedKeys = [];
+  let skippedKeys = [];
+  if (Object.keys(patch).length) {
+    const res = applyDocumentPatch(nextBp, { fields: patch }, { force: false });
+    nextBp = res.blueprint;
+    appliedKeys = res.changedFields;
+    skippedKeys = res.conflicts.map((c) => c.key);
+  }
+  const touched = new Set(nextBp.userTouchedFields || []);
+  if (!touched.has("__body_manual__")) {
+    nextBp = syncDynamicBlueprintContent(nextBp);
+  }
+  const bodyIdx = nextBp.sections.findIndex((s) => s.id === "body");
+  if (bodyIdx >= 0) {
+    let body = nextBp.sections[bodyIdx].bodyTemplate;
+    if (/\b(more formal|more professional|formal language|professional tone)\b/i.test(low)) {
+      body = body.replace(/\bHi\b|\bHello\b/g, "Dear Sir/Madam").replace(/\bThanks\b/gi, "Thank you for your prompt attention and cooperation").replace(/\bBest,\s*$/m, "Yours faithfully,").replace(/\bcollect my\b/gi, "collect the aforementioned");
+      if (!/I respectfully submit this request/i.test(body) && !/Dear Visa Officer/i.test(body)) {
+        body = body.replace(/\n\nThank you/i, "\n\nI kindly request your formal consideration and cooperation in this matter.\n\nThank you");
+      }
+      changes.push("elevated tone to formal language");
+    }
+    if (/\b(shorter|concise|brief|shorten)\b/i.test(low)) {
+      const paras = body.split(/\n{2,}/).filter(Boolean);
+      if (paras.length > 3) {
+        body = [paras[0], paras[1], paras[paras.length - 1]].join("\n\n");
+      }
+      changes.push("shortened letter body while preserving core details");
+    }
+    if (/\b(urgency|urgent|asap|priority)\b/i.test(low) && /\badd\b/i.test(low)) {
+      const urgencyLine = "As this matter is time-sensitive, I kindly request priority attention and earliest processing.";
+      if (!body.includes(urgencyLine)) {
+        body = body.replace(/\n\n(Thank you|I appreciate|Yours|Sincerely)/i, `
+
+${urgencyLine}
+
+$1`);
+      }
+      changes.push("added an urgency paragraph");
+    }
+    nextBp.sections[bodyIdx] = { ...nextBp.sections[bodyIdx], bodyTemplate: body };
+  }
+  if (/\badd my name\b/i.test(low) && !known.sender_name && !nextBp.values[senderKey]) {
+    changes.push(`kept [${senderKey.replace(/_/g, " ")}] ready \u2014 share your name to fill it in`);
+  }
+  nextBp.version = (nextBp.version || 1) + 1;
+  return {
+    blueprint: nextBp,
+    summary: changes.length ? changes.join("; ") : "Updated active document.",
+    appliedKeys,
+    skippedKeys
+  };
+}
+function validateDynamicDocument(bp, expectedIntent) {
+  const issues = [];
+  const valTexts = Object.values(bp.values || {}).map((v) => String(v ?? ""));
+  const secTexts = (bp.sections || []).map((s) => `${s.heading || ""}
+${s.bodyTemplate || ""}`);
+  const allText = [bp.title, ...valTexts, ...secTexts].join("\n");
+  const unresolvedTokens = detectUnresolvedTemplateTokens(allText);
+  if (unresolvedTokens.length) {
+    issues.push(`Unresolved template variables detected: ${unresolvedTokens.join(", ")}`);
+  }
+  const missingRequiredFields2 = [];
+  (bp.fields || []).forEach((f) => {
+    if (!f.required) return;
+    if (f.visibleWhen) {
+      const ctrl = bp.values?.[f.visibleWhen.fieldId];
+      if (ctrl !== f.visibleWhen.equals) return;
+    }
+    const val = bp.values?.[f.key];
+    if (val == null || String(val).trim() === "") {
+      missingRequiredFields2.push({ key: f.key, label: f.label });
+    }
+  });
+  const unrelatedTermsFound = [];
+  const isVisa = bp.docType === "student_visa_cover_letter" || expectedIntent?.documentType === "student_visa_cover_letter";
+  if (!isVisa && /\b(student visa|northfield university|msc design informatics|mira patel|air resume)\b/i.test(allText)) {
+    unrelatedTermsFound.push("unrelated visa/demo content");
+    issues.push("Document contains unrelated template defaults (visa or demo company terms).");
+  }
+  if (expectedIntent?.recipient && expectedIntent.recipient !== "Recipient") {
+    const recTok = String(expectedIntent.recipient).split(/[\s/]+/).find((w) => w.length >= 4);
+    if (recTok && !allText.toLowerCase().includes(recTok.toLowerCase()) && !String(bp.recipient || "").toLowerCase().includes(recTok.toLowerCase())) {
+      issues.push(`Recipient mismatch: expected "${expectedIntent.recipient}".`);
+    }
+  }
+  return {
+    ok: issues.length === 0,
+    issues,
+    unresolvedTokens,
+    missingRequiredFields: missingRequiredFields2,
+    unrelatedTermsFound
+  };
+}
+function buildDynamicDocumentFromRequest(input2, opts = {}) {
+  const intent = analyzeRequestIntent(input2, opts);
+  if (intent.needsClarification || intent.intent !== "create_document") {
+    return { intent };
+  }
+  const definition = generateDocumentDefinition(intent);
+  const blueprint = buildDynamicBlueprint(definition);
+  const validation = validateDynamicDocument(blueprint, intent);
+  return { intent, definition, blueprint, validation };
+}
+async function interpretWithModel(runtime, input2, opts = {}) {
+  const baseline = analyzeRequestIntent(input2, opts);
+  if (!runtime || typeof runtime.generate !== "function") return baseline;
+  try {
+    const prompt = [
+      "Classify the user message into strict JSON matching RequestIntent.",
+      "Rules: (1) If writing a letter and purpose is missing, set needsClarification=true and ask what the letter is about.",
+      "(2) Never assume Student Visa unless explicitly asked for a visa.",
+      "(3) Never invent user names, addresses, or ticket numbers in knownInformation.",
+      `Active document: ${opts.activeDocument?.title || "none"}`,
+      `User message: ${input2}`
+    ].join("\n");
+    const res = await runtime.generate([{ role: "user", content: prompt }], { maxTokens: 320, temperature: 0.1 });
+    const jsonMatch = String(res?.text || "").match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return baseline;
+    const parsed = requestIntentSchema.safeParse(JSON.parse(jsonMatch[0]));
+    if (!parsed.success) return baseline;
+    if (baseline.needsClarification && !parsed.data.needsClarification) return baseline;
+    if (parsed.data.documentType === "student_visa_cover_letter" && !/\bvisa\b/i.test(input2)) return baseline;
+    return parsed.data;
+  } catch {
+    return baseline;
+  }
+}
+
+// harness/src/tools/intent-tools.ts
+init_zod();
+
+// harness/src/composition/carousel.ts
+function makeOption(id, label, summary, family, design) {
+  const t = resolveCompositionTheme(design.themeId || "clean_minimal", design.density || "comfortable");
+  return {
+    id,
+    label,
+    summary,
+    family,
+    design,
+    previewMeta: {
+      themeId: t.id,
+      accent: t.theme.accent,
+      background: t.theme.background,
+      headerVariant: design.headerVariant,
+      footerVariant: design.footerVariant,
+      layoutVariant: design.layoutVariant,
+      orientation: design.orientation
+    }
+  };
+}
+var FAMILY_DESIGNS = {
+  flow_document: [
+    makeOption("corporate_split_minimal", "Corporate Slate \xB7 Split", "Corporate Slate theme with Split Header and Minimal Footer", "flow_document", {
+      themeId: "corporate_slate",
+      headerVariant: "split",
+      footerVariant: "minimal_page",
+      density: "comfortable"
+    }),
+    makeOption("editorial_centered_page", "Editorial Serif \xB7 Centered", "Editorial Serif theme with Centered Header and Page & Title Footer", "flow_document", {
+      themeId: "editorial_serif",
+      headerVariant: "centered",
+      footerVariant: "page_title",
+      density: "comfortable"
+    }),
+    makeOption("modern_banner_ref", "Modern Tech \xB7 Banner", "Modern Tech theme with Accent Banner and Reference Footer", "flow_document", {
+      themeId: "modern_tech",
+      headerVariant: "accent_banner",
+      footerVariant: "reference",
+      density: "comfortable"
+    }),
+    makeOption("clean_minimal_letter", "Clean Minimal", "Typography-led Minimal Header with clean body and no footer", "flow_document", {
+      themeId: "clean_minimal",
+      headerVariant: "minimal",
+      footerVariant: "none",
+      density: "comfortable"
+    }),
+    makeOption("warm_editorial_contact", "Warm Professional", "Warm Professional theme with Editorial Header and Organisation Contact Footer", "flow_document", {
+      themeId: "warm_professional",
+      headerVariant: "editorial",
+      footerVariant: "org_contact",
+      density: "comfortable"
+    }),
+    makeOption("bold_compact_report", "Bold Contemporary \xB7 Compact", "Bold Contemporary theme with Compact Header and Full-Width Footer Band", "flow_document", {
+      themeId: "bold_contemporary",
+      headerVariant: "compact",
+      footerVariant: "full_band",
+      density: "compact"
+    })
+  ],
+  certificate: [
+    makeOption("minimal_certificate", "Minimal Certificate", "Clean horizontal rule with typographic award focus", "certificate", {
+      themeId: "clean_minimal",
+      layoutVariant: "minimal_certificate",
+      orientation: "landscape"
+    }),
+    makeOption("bordered_certificate", "Traditional Bordered", "Double-line certificate border with formal symmetry", "certificate", {
+      themeId: "corporate_slate",
+      layoutVariant: "bordered_certificate",
+      orientation: "landscape"
+    }),
+    makeOption("modern_geometric", "Modern Geometric", "Crisp gradient surface and sharp geometric border", "certificate", {
+      themeId: "modern_tech",
+      layoutVariant: "modern_geometric",
+      orientation: "landscape"
+    }),
+    makeOption("academic_ceremonial", "Academic Ceremonial", "Ceremonial double border with serif dignity", "certificate", {
+      themeId: "editorial_serif",
+      layoutVariant: "academic_ceremonial",
+      orientation: "portrait"
+    })
+  ],
+  identity_card: [
+    makeOption("minimal_id", "Minimal Identity Card", "Clean light header with crisp typography", "identity_card", {
+      themeId: "clean_minimal",
+      layoutVariant: "minimal_id",
+      orientation: "portrait",
+      cardSide: "both"
+    }),
+    makeOption("corporate_id", "Corporate Identity Card", "Brand accent header band with front and back", "identity_card", {
+      themeId: "corporate_slate",
+      layoutVariant: "corporate_id",
+      orientation: "portrait",
+      cardSide: "both"
+    }),
+    makeOption("modern_photo_id", "Modern Photo-Led Card", "Landscape photo-forward badge with QR back", "identity_card", {
+      themeId: "modern_tech",
+      layoutVariant: "modern_photo_id",
+      orientation: "landscape",
+      cardSide: "both"
+    }),
+    makeOption("compact_badge", "Compact ID Badge", "Tightly packed credential layout", "identity_card", {
+      themeId: "bold_contemporary",
+      layoutVariant: "compact_badge",
+      orientation: "landscape",
+      cardSide: "front"
+    })
+  ],
+  academic_record: [
+    makeOption("classic_marksheet", "Traditional Marksheet", "Clean institutional marksheet table and result strip", "academic_record", {
+      themeId: "corporate_slate",
+      layoutVariant: "classic_marksheet",
+      orientation: "portrait",
+      density: "comfortable"
+    }),
+    makeOption("bordered_transcript", "Bordered Transcript", "Double-bordered academic transcript record", "academic_record", {
+      themeId: "editorial_serif",
+      layoutVariant: "bordered_transcript",
+      orientation: "portrait",
+      density: "comfortable"
+    }),
+    makeOption("modern_transcript", "Modern Transcript", "Modern sans transcript with accent emphasis", "academic_record", {
+      themeId: "modern_tech",
+      layoutVariant: "modern_transcript",
+      orientation: "portrait",
+      density: "comfortable"
+    }),
+    makeOption("compact_tabular", "Compact Tabular", "High-density wide marksheet table layout", "academic_record", {
+      themeId: "clean_minimal",
+      layoutVariant: "compact_tabular",
+      orientation: "landscape",
+      density: "compact"
+    })
+  ],
+  structured_financial: [
+    makeOption("structured_invoice_slate", "Corporate Slate Structured", "Structured financial table and totals layout", "structured_financial", {
+      themeId: "corporate_slate",
+      layoutVariant: "structured_invoice",
+      headerVariant: "split",
+      footerVariant: "reference"
+    }),
+    makeOption("structured_invoice_modern", "Modern Structured Ledger", "Modern clean financial grid layout", "structured_financial", {
+      themeId: "modern_tech",
+      layoutVariant: "structured_ledger",
+      headerVariant: "minimal",
+      footerVariant: "minimal_page"
+    })
+  ],
+  custom_canvas: [
+    makeOption("clean_canvas", "Clean Canvas", "Neutral single-page canvas framing", "custom_canvas", {
+      themeId: "clean_minimal",
+      layoutVariant: "clean_canvas"
+    })
+  ]
+};
+function listCompatibleDesigns(bp) {
+  const family = resolveDocumentFamily(bp);
+  return (FAMILY_DESIGNS[family] || FAMILY_DESIGNS.flow_document).map((opt) => ({
+    ...opt,
+    design: { ...opt.design },
+    previewMeta: { ...opt.previewMeta }
+  }));
+}
+function applyDesignVariant(bp, variantId, opts = {}) {
+  if (opts.expectedVersion !== void 0 && bp.version !== opts.expectedVersion) {
+    return { ok: false, blueprint: bp, changedKeys: [], error: `Revision mismatch: expected ${opts.expectedVersion}, got ${bp.version}.` };
+  }
+  const family = resolveDocumentFamily(bp);
+  const compatible = FAMILY_DESIGNS[family] || [];
+  const option = compatible.find((o) => o.id === variantId);
+  if (!option) {
+    return {
+      ok: false,
+      blueprint: bp,
+      changedKeys: [],
+      error: `Design variant "${variantId}" is not compatible with document family "${family}".`
+    };
+  }
+  const prevDesign = defaultDesignForFamily(family, bp);
+  const locks = prevDesign.locks || {};
+  const nextDesign = {
+    ...prevDesign,
+    version: (prevDesign.version || 1) + 1
+  };
+  const changedKeys = [];
+  if (option.design.themeId && (!locks.theme || opts.force)) {
+    nextDesign.themeId = option.design.themeId;
+    changedKeys.push("themeId");
+  }
+  if (option.design.headerVariant && (!locks.header || opts.force)) {
+    nextDesign.headerVariant = option.design.headerVariant;
+    changedKeys.push("headerVariant");
+  }
+  if (option.design.footerVariant && (!locks.footer || opts.force)) {
+    nextDesign.footerVariant = option.design.footerVariant;
+    changedKeys.push("footerVariant");
+  }
+  if (option.design.layoutVariant && (!locks.layout || opts.force)) {
+    nextDesign.layoutVariant = option.design.layoutVariant;
+    changedKeys.push("layoutVariant");
+  }
+  if (option.design.orientation && (!locks.layout || opts.force)) {
+    nextDesign.orientation = option.design.orientation;
+    changedKeys.push("orientation");
+  }
+  if (option.design.cardSide && (!locks.layout || opts.force)) {
+    nextDesign.cardSide = option.design.cardSide;
+    changedKeys.push("cardSide");
+  }
+  if (option.design.density && (!locks.layout || opts.force)) {
+    nextDesign.density = option.design.density;
+    changedKeys.push("density");
+  }
+  if (!changedKeys.length) {
+    return { ok: false, blueprint: bp, appliedOption: option, changedKeys: [], error: "Requested design layers are locked by user." };
+  }
+  const nextBp = {
+    ...bp,
+    documentFamily: bp.documentFamily || family,
+    design: nextDesign,
+    version: (bp.version || 1) + 1
+  };
+  return { ok: true, blueprint: nextBp, appliedOption: option, changedKeys };
+}
+function previewDesignVariant(bp, variantId, ctx = {}) {
+  const family = resolveDocumentFamily(bp);
+  const patched = applyDesignVariant(bp, variantId, { force: true });
+  if (!patched.ok) {
+    return { ok: false, variantId, family, design: defaultDesignForFamily(family, bp), error: patched.error };
+  }
+  const appliedCheck = applyDesignVariant(bp, variantId, { force: false });
+  const render = renderComposedDocument(patched.blueprint, ctx, patched.blueprint.design);
+  return {
+    ok: true,
+    variantId,
+    family,
+    design: patched.blueprint.design,
+    render,
+    blockedByLock: !appliedCheck.ok && /locked/i.test(appliedCheck.error || "")
+  };
+}
+
+// harness/src/tools/intent-tools.ts
+var interpretSchema = external_exports.object({
+  message: external_exports.string().max(4e3),
+  activeDocument: external_exports.object({
+    id: external_exports.string().optional(),
+    title: external_exports.string().optional(),
+    documentType: external_exports.string().optional(),
+    purpose: external_exports.string().optional(),
+    recipient: external_exports.string().optional()
+  }).optional(),
+  activePill: external_exports.string().optional()
+}).strict();
+var createDynamicSchema = external_exports.object({
+  message: external_exports.string().min(1).max(4e3).optional(),
+  intent: requestIntentSchema.optional()
+}).strict();
+var editActiveSchema = external_exports.object({
+  blueprint: documentBlueprintSchema,
+  instruction: external_exports.string().min(1).max(2e3)
+}).strict();
+var validateDynamicSchema = external_exports.object({
+  blueprint: documentBlueprintSchema,
+  expectedIntent: requestIntentSchema.partial().optional()
+}).strict();
+var listDesignsSchema = external_exports.object({
+  blueprint: documentBlueprintSchema
+}).strict();
+var designVariantSchema = external_exports.object({
+  blueprint: documentBlueprintSchema,
+  variantId: external_exports.string().min(1).max(80),
+  expectedVersion: external_exports.number().int().min(0).optional(),
+  force: external_exports.boolean().optional()
+}).strict();
+var INTENT_TOOLS = [
+  {
+    name: "doc_intent.interpret",
+    description: "Analyse a natural-language user message to determine document intent, purpose, recipient, known facts, and missing critical details before selecting or creating any form.",
+    permission: "read",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: {
+        message: { type: "string" },
+        activeDocument: { type: "object" },
+        activePill: { type: "string" }
+      },
+      required: ["message"],
+      additionalProperties: false
+    },
+    zod: interpretSchema,
+    async execute(args) {
+      const a = interpretSchema.parse(args);
+      const intent = analyzeRequestIntent(a.message, {
+        activeDocument: a.activeDocument || null,
+        activePill: a.activePill || null
+      });
+      return {
+        ok: true,
+        summary: intent.needsClarification ? `Clarification needed: ${intent.clarificationQuestion}` : `Interpreted intent "${intent.intent}" (${intent.existingDocumentAction})`,
+        data: intent
+      };
+    }
+  },
+  {
+    name: "doc_intent.create_dynamic",
+    description: "Generate a document-specific dynamic form schema and initial draft strictly from interpreted intent, without unrelated template fields or unresolved placeholders.",
+    permission: "write_local",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: {
+        message: { type: "string" },
+        intent: { type: "object" }
+      },
+      additionalProperties: false
+    },
+    zod: createDynamicSchema,
+    async execute(args) {
+      const a = createDynamicSchema.parse(args);
+      if (a.intent) {
+        if (a.intent.needsClarification) {
+          return {
+            ok: true,
+            summary: a.intent.clarificationQuestion || "Need clarification before creating document.",
+            data: { intent: a.intent }
+          };
+        }
+        const definition = generateDocumentDefinition(a.intent);
+        const blueprint = buildDynamicBlueprint(definition);
+        const validation = validateDynamicDocument(blueprint, a.intent);
+        return {
+          ok: true,
+          summary: `Prepared dynamic schema "${blueprint.title}" (${blueprint.fields.length} fields).`,
+          data: { intent: a.intent, definition, blueprint, validation }
+        };
+      }
+      const out = buildDynamicDocumentFromRequest(a.message || "");
+      return {
+        ok: true,
+        summary: out.blueprint ? `Prepared dynamic schema "${out.blueprint.title}" (${out.blueprint.fields.length} fields).` : out.intent.clarificationQuestion || `Intent: ${out.intent.intent}`,
+        data: out
+      };
+    }
+  },
+  {
+    name: "doc_intent.edit_active",
+    description: "Apply natural-language edits (tone, length, add section, update recipient/sender, remove field) to the active dynamic document while protecting manually edited fields.",
+    permission: "write_local",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: {
+        blueprint: { type: "object" },
+        instruction: { type: "string" }
+      },
+      required: ["blueprint", "instruction"],
+      additionalProperties: false
+    },
+    zod: editActiveSchema,
+    async execute(args) {
+      const a = editActiveSchema.parse(args);
+      const res = editDynamicBlueprint(a.blueprint, a.instruction);
+      return {
+        ok: true,
+        summary: res.summary,
+        data: res
+      };
+    }
+  },
+  {
+    name: "doc_intent.validate",
+    description: "Validate a document for relevance to intent, unresolved {{tokens}}, missing required fields, and unrelated template leakage before preview or export.",
+    permission: "read",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: {
+        blueprint: { type: "object" },
+        expectedIntent: { type: "object" }
+      },
+      required: ["blueprint"],
+      additionalProperties: false
+    },
+    zod: validateDynamicSchema,
+    async execute(args) {
+      const a = validateDynamicSchema.parse(args);
+      const report = validateDynamicDocument(a.blueprint, a.expectedIntent);
+      return {
+        ok: report.ok,
+        summary: report.ok ? "Document validation passed." : `Validation issues: ${report.issues.join(" ")}`,
+        data: report
+      };
+    }
+  },
+  {
+    name: "doc_design.list_compatible",
+    description: "List modular design presets compatible with the active document family without modifying content.",
+    permission: "read",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: { blueprint: { type: "object" } },
+      required: ["blueprint"],
+      additionalProperties: false
+    },
+    zod: listDesignsSchema,
+    async execute(args) {
+      const a = listDesignsSchema.parse(args);
+      const options = listCompatibleDesigns(a.blueprint);
+      return {
+        ok: true,
+        summary: `Found ${options.length} compatible design variant(s).`,
+        data: options
+      };
+    }
+  },
+  {
+    name: "doc_design.preview_variant",
+    description: "Render a non-destructive structured design preview using the document current content.",
+    permission: "read",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: {
+        blueprint: { type: "object" },
+        variantId: { type: "string" }
+      },
+      required: ["blueprint", "variantId"],
+      additionalProperties: false
+    },
+    zod: designVariantSchema,
+    async execute(args) {
+      const a = designVariantSchema.parse(args);
+      const preview = previewDesignVariant(a.blueprint, a.variantId);
+      return {
+        ok: preview.ok,
+        summary: preview.ok ? `Rendered preview for "${a.variantId}".` : preview.error || "Incompatible design variant.",
+        data: preview
+      };
+    }
+  },
+  {
+    name: "doc_design.apply_variant",
+    description: "Losslessly switch only the visual design specification of a document while preserving all content, marks, and manual edits.",
+    permission: "write_local",
+    domains: ["docs", "workspace"],
+    executionLocation: "browser",
+    parameters: {
+      type: "object",
+      properties: {
+        blueprint: { type: "object" },
+        variantId: { type: "string" },
+        expectedVersion: { type: "integer" },
+        force: { type: "boolean" }
+      },
+      required: ["blueprint", "variantId"],
+      additionalProperties: false
+    },
+    zod: designVariantSchema,
+    async execute(args) {
+      const a = designVariantSchema.parse(args);
+      const res = applyDesignVariant(a.blueprint, a.variantId, {
+        expectedVersion: a.expectedVersion,
+        force: a.force
+      });
+      return {
+        ok: res.ok,
+        summary: res.ok ? `Applied design "${a.variantId}" (${res.changedKeys.join(", ")}).` : res.error || "Could not apply design.",
+        data: res
+      };
+    }
+  }
+];
 export {
+  ARCHETYPE_IDS,
+  BENCHMARK_PROMPTS,
   Bm25Index,
   CANONICAL_BRAND_FIELDS,
   CANONICAL_PERSON_FIELDS,
   COINS,
+  COMPOSITION_THEME_IDS,
+  CONTENT_BLOCK_TYPES,
   CORE_TOOLS,
   CURRENCY_CODES,
+  CommandBus,
+  DEFAULT_PAGE_MARGINS,
   DEVICE_VRAM_BUDGET_MB,
+  DOCGEN_RULES,
+  DOCGEN_TOOLS,
+  DOCGEN_TOOL_NAMES,
+  DOCUMENT_FAMILIES,
+  DOCUMENT_THEMES,
   DOMAIN_LABELS,
   DOMAIN_TOOLS,
+  DYNAMIC_FIELD_TYPES,
+  EMU_PER_INCH,
+  ESTIMATE_MEASURER,
+  EXISTING_DOC_ACTIONS,
+  EngineHistory,
   EphemeralMemoryStore,
+  FALLBACK_ICON,
+  FILE_TOOLS,
+  FOOTER_REGISTRY,
+  FOOTER_VARIANTS,
   GDELT_THROTTLE_MS,
   GPU_LOCK_NAME,
+  HEADER_REGISTRY,
+  HEADER_VARIANTS,
+  ICON_ALIASES,
   IMAGEGEN_MODEL_ID,
   IMAGEGEN_TOOLS,
   IMAGE_TOOLS,
+  INTENT_KINDS,
+  INTENT_TOOLS,
+  IR_SCHEMA_VERSION,
   LARGE_MODEL_TOKEN_CAP,
   MASCOT_COPY,
   MASCOT_STATES,
+  MODEL_CATEGORY_INFO,
   MODEL_MANIFESTS,
+  MULTILINGUAL_FONTS,
+  OP,
+  PDF_EXTRA_TOOLS,
   PRIVACY_MODES,
+  PT_TO_VIRTUAL,
   PersistentUserStore,
   PrefsStore,
+  QuiktoolsResourceScheduler,
   SHEET_RULES,
   SHEET_TEMPLATES,
   SHEET_TOOLS,
+  SLIDE_ARCHETYPES,
   SMALL_MODEL_TOKEN_CAP,
   SPREADSHEET_VENDOR_URLS,
+  SchedulerAIModelRuntime,
+  TEXT_TOOLS,
+  THEME_IDS,
   ToolRegistry,
   UNDO_LIMIT,
   UNTRUSTED_WEB_TAG,
@@ -30067,12 +44141,22 @@ export {
   WEB_FALLBACK_NOTE,
   WEB_TIMEOUT_MS,
   WEB_TOOLS,
+  academicRecordSchema,
+  academicSubjectRowSchema,
   activeSheetTable,
   adaptToolCalls,
+  analyzeRequestIntent,
+  analyzeTextStats,
   applyCanonicalBindings,
+  applyDesignVariant,
   applyDocumentPatch,
   applySheetPatch,
+  archetypeSchemaForPrompt,
   aspectCropRect,
+  assessCatalogue,
+  assessModelCompatibility,
+  auditCompositionThemes,
+  auditDeckLayout,
   auditSheet,
   base64ToBytes,
   blueprintFieldSchema,
@@ -30084,16 +44168,26 @@ export {
   buildAttachmentManifest,
   buildContext,
   buildCustomBlueprintFromPrompt,
+  buildDeckPlanFromPrompt,
+  buildDocgenExportArtifact,
   buildDocumentBlueprint,
+  buildDocumentPlanFromPrompt,
+  buildDynamicBlueprint,
+  buildDynamicDocumentFromRequest,
   buildLookupQuery,
   buildWebGrounding,
   bytesToBase64,
   cacheSize,
   canonicalBindingValue,
+  canvasFor,
   cellAddress,
+  chartSpecSchema,
   chatManifests,
+  checkBrowserSupport,
+  checkOriginContext,
   checkPermission,
   checkQuotaFor,
+  checkStorageHealth,
   chunkText,
   clearWebCache,
   cloneSheetTab,
@@ -30101,24 +44195,62 @@ export {
   columnIndexFromLetter,
   columnIndexOf,
   columnLetter,
+  compileDeckPptx,
+  compileDocumentDocx,
+  computeAcademicSummary,
   computeTier,
   conditionalRuleSchema,
+  contentBlockSchema,
   contextBudget,
+  contrastRatio,
+  coverCrop,
   coverEmailDraft,
   createBlankSpreadsheet,
+  createCanvasMeasurer,
+  createDeckIR,
+  createDocumentIR,
+  createIdAllocator,
+  createLegacyChatWorker,
+  createMediaSlot,
+  createSchedulerRuntime,
   createUserDataStore,
   cryptoProvider,
   currencySymbol2 as currencySymbol,
   currentSheetAuth,
   customDocTitleFromPrompt,
   dataUrlToBlob,
+  deckIRSchema,
+  defaultDesignForFamily,
+  deleteMeta,
+  deriveTopic,
+  designSpecSchema,
   detectCategory,
+  detectIsChrome,
+  detectRequestKind,
+  detectScript,
+  detectUnresolvedTemplateTokens,
+  diagramSpecSchema,
+  docAddTableSchema,
+  docAddVisualSchema,
+  docAppendBlocksSchema,
+  docCreateOutlineSchema,
+  docPatchBlockSchema,
+  docgenModeForText,
+  docgenPillText,
+  docgenProgressSummary,
+  docgenSession,
   docsBulkGenerateSchema,
   docsGenerateForPersonSchema,
   documentBlueprintSchema,
+  documentDefinitionSchema,
+  documentFieldSchema,
+  documentIRSchema,
   documentPatchSchema,
+  documentPrintCss,
   documentSummaryLine,
   duplicateBlueprintWithNewDetails,
+  editDynamicBlueprint,
+  ensurePersisted,
   ensureSpreadsheetLibs,
   eraseRegionFill,
   errorCode,
@@ -30128,11 +44260,18 @@ export {
   evaluateFormula,
   evaluateSheet,
   evaluateWorkbook,
+  exportDeckPdf,
+  exportDocumentPdf,
   extractDocumentPatchFromText,
+  extractKeywords,
+  extractKnownInformation,
+  extractPastedSource,
   extractProtectedFacts,
   extractSubject,
   extractTextToolCalls,
   extractUrl,
+  fileCreateZip,
+  fileCreateZipSchema,
   findCoin,
   findFxPair,
   findPlaceholders,
@@ -30140,24 +44279,52 @@ export {
   findWeatherCity,
   firstBalanced,
   fitDimensions,
+  fitMediaBox,
   formatBytes,
   formatCellDisplay,
   fxProvider,
   gdeltNewsProvider,
+  generateDocumentDefinition,
+  getArchetype,
+  getDocumentTheme,
   getManifest,
   getMascotState,
+  getMeta,
+  getOnboardingState,
+  getOutlineSummarySchema,
+  gradingRulesSchema,
+  groupModelsByCategory,
+  hasChatNoticeBeenShown,
   hnProvider,
+  identityCardSchema,
+  imageBatchSchema,
+  imageDimensions,
   imageGenCreate,
   imageGenCreateSchema,
+  imageStudioBatch,
   imageStudioProcessSchema,
   inferColumnType,
+  inspectDeckLayout,
+  inspectDocumentLayout,
+  inspectLayoutSchema,
+  interpretWithModel,
   invoiceCreateCompleteSchema,
+  isCacheSizeComplete,
   isExternalToolHidden,
   isFollowUpPrompt,
   isFormulaError,
+  isModelWeightUrl,
+  isPdfTextSafe,
   isPrivacyMode,
   isSmallModel,
   kindFromFile,
+  layoutChart,
+  layoutDiagram,
+  lintDeck,
+  listCompatibleDesigns,
+  listMeta,
+  listThemeTokens,
+  listZipEntries,
   loadExcelJS,
   loadHyperFormula,
   loadPapa,
@@ -30166,60 +44333,139 @@ export {
   looksLikeLocalTask,
   manifestFromLegacy,
   manifestSummary,
+  manifestsByCategory,
+  markChatNoticeShown,
   markUserTouched,
   mascotStateFromRuntime,
   matchFastPath,
+  materializeDeckPlan,
+  materializeDocumentPlan,
+  measurerForBrowser,
+  mediaSlotSchema,
   mergeFacts,
+  migrateDeckIR,
+  migrateDocumentIR,
   missingChipsHtml,
   missingPlaceholders,
   missingRequiredFields,
+  modelCacheSlug,
   modelParamsB,
   modelRowState,
   mountGuestBadge,
   mountPrivacyPill,
   mountRuntimePill,
+  mountStorageSidebar,
+  normalizeBlockInput,
+  normalizeChartType,
+  normalizeDiagramType,
   normalizeInvocations,
+  normalizeMediaSlot,
+  normalizeTable,
+  normalizeThemeId,
+  normalizeToolArgs,
   normalizeToolName,
+  normalizeZoneEntry,
   openAlexProvider,
   openStorageModal,
+  openStorageSidebar,
+  overlayScrim,
+  pageSizePt,
+  paginateDocument,
   parseAspect,
   parseCsvRows,
   parseCsvText,
   parseDateInput,
+  parseHexColor,
   parseLooseJson,
   parseNativeToolCalls,
+  pdfCompress,
+  pdfCompressSchema,
+  pdfExtractPages,
+  pdfExtractPagesSchema,
   pdfMergeSchema,
+  pdfRotate,
+  pdfRotateSchema,
+  pdfSplit,
+  pdfSplitSchema,
   peopleSearchSchema,
+  pickFontFamily,
   postFinishChips,
+  previewDesignVariant,
   previewPillMessage,
   privacyLabel,
+  ptToDxa,
   pulseMascotState,
+  putMeta,
   querySheet,
   rankChunks,
   readUrlProvider,
+  readZipEntry,
+  receiptFromCommand,
+  receiptSummary,
+  recommendDefaultModel,
+  reconcileModelCaches,
+  reduceCommand,
+  rejectedReceipt,
+  relativeLuminance,
   removeConditionalRule,
   removeUserTouchedCells,
+  renderAcademicRecordHtml,
   renderActivityHtml,
   renderArtifactsHtml,
+  renderCertificateHtml,
+  renderChartSvg,
+  renderComposedDocument,
+  renderContentBlock,
   renderCustomDocHtml,
+  renderDeckHtml,
+  renderDeckPrintDocument,
+  renderDiagramSvg,
+  renderDocgenSidebarHtml,
+  renderDocumentHtml,
+  renderDocumentPrintDocument,
+  renderFlowDocumentHtml,
+  renderFlowFooter,
+  renderFlowHeader,
+  renderIconSvg,
+  renderIdentityCardHtml,
+  renderMediaSlotHtml,
+  renderPageHtml,
   renderSheetSidebarHtml,
+  renderSlideHtml,
+  renderSlideSvg,
   reorderSheetColumns,
   repairJson,
+  requestIntentSchema,
+  requestMediaSlotSchema,
+  requestPersistenceOnDownload,
+  rescueDeckOverflow,
+  resetDeviceProbeCache,
+  resetOnboardingForTest,
   resetWebLookupState,
   resolveColumn,
+  resolveCompositionTheme,
+  resolveDocumentFamily,
+  resolveIcon,
   resolvePatchConflict,
   resolveSheet,
   routeDomains,
   rowsFromCsvText,
   rowsToChunks,
+  runBenchmark,
   runClassicalOp,
+  runDeterministicPipeline,
   runProviderJobs,
   runWebLookup,
   sanitizeQuery,
   sanitizeUntrusted,
+  scanModelCaches,
   schemasToPromptText,
+  scorePromptOutput,
+  scrimTextColor,
   serializeArtifacts,
   setMascotState,
+  setOnboardingState,
+  setThemeSchema,
   sheetApplyPatchToolSchema,
   sheetAuditFormulasSchema,
   sheetColumnSchema,
@@ -30236,8 +44482,17 @@ export {
   sheetToCsv,
   sheetTouchedCount,
   shouldUseWebLookup,
+  slideAddVisualSchema,
+  slideCreateOutlineSchema,
+  slideCreateSchema,
+  slidePatchZoneSchema,
+  slideSplitSchema,
+  slideTypography,
+  slotHeightForWidth,
   slotPillText,
   slugKey,
+  solveDeck,
+  solveSlide,
   sortCompare,
   splitBlueprintUpdates,
   spreadsheetBlueprintSchema,
@@ -30245,10 +44500,14 @@ export {
   storageBarPercent,
   summarizeTurns,
   switchTemplateLossless,
+  syncDynamicBlueprintContent,
   syncMascotHosts,
   templateBlueprint,
   templateSummaries,
+  textTransform,
+  textTransformSchema,
   tierAllows,
+  toModelState,
   todayIso2 as todayIso,
   tokenize,
   toolsDiscoverSchema,
@@ -30256,15 +44515,28 @@ export {
   touchCellInBlueprint,
   truncateTailToTokens,
   truncateToTokens,
+  typographyScale,
   uniqueKey,
+  unmountStorageSidebar,
   usedRangeText,
   userCellKey,
+  validateChartSpec,
+  validateDeckIR,
+  validateDiagramSpec,
   validateDocumentBlueprint,
+  validateDocumentIR,
   validateDocumentPatch,
+  validateDynamicDocument,
   validateForExport,
   validateSheetPatch,
   validateSpreadsheetBlueprint,
+  validateThemeContrast,
   validateToolArgs,
+  validateZoneContent,
+  verifyModelCache,
+  verifyZipParts,
+  virtualToEmu,
+  waitForFonts,
   waitingCopyFor,
   waitingFooterHtml,
   weatherProvider,
@@ -30275,7 +44547,11 @@ export {
   webSearchSchema,
   webSearchSchema as webSearchSchemaExport,
   webTokenBudget,
+  weightDtypeFromUrl,
   wikipediaProvider,
+  wrapText,
   wrapUntrusted,
-  zipStore
+  xmlEscape,
+  zipStore,
+  zoneContentSchemas
 };

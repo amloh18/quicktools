@@ -8,16 +8,18 @@
 import type { ArtifactCard, AttachmentRecord } from '../types';
 import type { ToolContext } from './runtime';
 import type { ToolDef, ToolResult } from './types';
-import type { ImageProcessArgs } from './schemas';
-import { imageStudioProcessSchema } from './schemas';
+import type { ImageBatchArgs, ImageProcessArgs } from './schemas';
+import { imageBatchSchema, imageStudioProcessSchema } from './schemas';
 import { aspectCropRect, fitDimensions } from '../context/attachment-utils';
-import { base64ToBytes, blobToDataUrl, bytesToBase64, dataUrlToBlob, newId } from '../util/misc';
+import { base64ToBytes, blobToDataUrl, bytesToBase64, bytesToDataUrl, dataUrlToBlob, newId, safeFileName, zipStore } from '../util/misc';
 
 const OP_LABELS: Record<ImageProcessArgs['op'], string> = {
   crop: 'Crop',
   resize: 'Resize',
   stitch: 'Stitch',
   compress: 'Compress',
+  convert: 'Convert format',
+  thumbnail: 'Thumbnail',
   strip_metadata: 'Strip metadata',
   remove_bg: 'Remove background',
   erase_object: 'Erase object',
@@ -295,6 +297,37 @@ export async function runClassicalOp(op: ImageProcessArgs['op'], sources: Blob[]
         note: `${Math.max(1, Math.round(blob.size / 1024))} KB · quality ${Math.round(quality * 100)}%`,
       };
     }
+    if (op === 'convert' || op === 'thumbnail') {
+      const fmt = (args.format || (op === 'thumbnail' ? 'webp' : 'webp')).toLowerCase();
+      const mime = fmt === 'jpg' || fmt === 'jpeg' ? 'image/jpeg' : fmt === 'png' ? 'image/png' : 'image/webp';
+      let outW = W;
+      let outH = H;
+      if (op === 'thumbnail' && !args.width && !args.height) {
+        const fit = fitDimensions(W, H, 320, 320, true);
+        outW = fit.width;
+        outH = fit.height;
+      } else if (args.width || args.height) {
+        const fit = fitDimensions(W, H, args.width || undefined, args.height || undefined, true);
+        outW = fit.width;
+        outH = fit.height;
+      }
+      const canvas = makeCanvas(outW, outH);
+      const g = ctx2d(canvas);
+      if (mime === 'image/jpeg') {
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, outW, outH);
+      }
+      drawFitted(g, source, outW, outH, 0, 0);
+      const quality = Math.max(0.1, Math.min(1, args.quality ?? 0.88));
+      const blob = await canvasToBlob(canvas, mime, mime === 'image/png' ? undefined : quality);
+      return {
+        blob,
+        width: outW,
+        height: outH,
+        mime,
+        note: `${fmt.toUpperCase()} · ${outW}×${outH}`,
+      };
+    }
     if (op === 'strip_metadata') {
       // Redrawing on a fresh canvas drops EXIF, GPS, XMP and comments.
       const canvas = makeCanvas(W, H);
@@ -480,22 +513,118 @@ export async function imageStudioProcess(args: ImageProcessArgs, ctx: ToolContex
   }
 }
 
+export async function imageStudioBatch(args: ImageBatchArgs, ctx: ToolContext): Promise<ToolResult> {
+  const images = ctx.attachments.filter((a) => a.manifest.kind === 'image' && a.file);
+  const selected = args.attachmentIds && args.attachmentIds.length
+    ? args.attachmentIds.map((id) => images.find((a) => a.manifest.id === id || a.manifest.name === id)).filter((a): a is AttachmentRecord => Boolean(a))
+    : images;
+  if (!selected.length) {
+    return { ok: false, summary: 'No images are attached. Attach one or more images first.', error: 'no_images' };
+  }
+  const fmt = (args.format || 'webp').toLowerCase();
+  const mime = fmt === 'jpg' || fmt === 'jpeg' ? 'image/jpeg' : fmt === 'png' ? 'image/png' : 'image/webp';
+  const ext = fmt === 'jpg' || fmt === 'jpeg' ? 'jpg' : fmt === 'png' ? 'png' : 'webp';
+  const quality = Math.max(0.1, Math.min(1, args.quality ?? 0.86));
+  const createZip = args.createZip !== false && (selected.length > 1 || Boolean(args.createZip));
+  const zipEntries: Array<{ name: string; data: Uint8Array }> = [];
+  const artifacts: ArtifactCard[] = [];
+  const used = new Set<string>();
+
+  for (const att of selected) {
+    const bmp = await loadBitmap(att.file!);
+    try {
+      const W = bmp.width;
+      const H = bmp.height;
+      let outW = W;
+      let outH = H;
+      if (args.width || args.height) {
+        const fit = fitDimensions(W, H, args.width || undefined, args.height || undefined, true);
+        outW = fit.width;
+        outH = fit.height;
+      }
+      const canvas = makeCanvas(outW, outH);
+      const g = ctx2d(canvas);
+      if (mime === 'image/jpeg') {
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, outW, outH);
+      }
+      drawFitted(g, bmp.source, outW, outH, 0, 0);
+      let blob = await canvasToBlob(canvas, mime, mime === 'image/png' ? undefined : quality);
+      if (args.maxKB && blob.size > args.maxKB * 1024 && mime !== 'image/png') {
+        let lo = 0.25; let hi = quality;
+        for (let i = 0; i < 5; i++) {
+          const mid = (lo + hi) / 2;
+          const attempt = await canvasToBlob(canvas, mime, mid);
+          if (attempt.size <= args.maxKB * 1024) { blob = attempt; lo = mid; } else { hi = mid; }
+        }
+      }
+      const stem = safeFileName((att.manifest.name || 'image').replace(/\.[^.]+$/, '') || 'image');
+      let outName = `${stem}.${ext}`;
+      if (used.has(outName)) outName = `${stem}-${zipEntries.length + 1}.${ext}`;
+      used.add(outName);
+      zipEntries.push({ name: outName, data: new Uint8Array(await blob.arrayBuffer()) });
+      if (!createZip && artifacts.length < 6) {
+        artifacts.push({
+          id: newId('art_img'),
+          kind: 'image',
+          title: outName,
+          subtitle: `${outW}×${outH} · ${Math.max(1, Math.round(blob.size / 1024))} KB`,
+          downloadName: outName,
+          mime,
+          dataUrl: blob.size <= 3_500_000 ? await blobToDataUrl(blob) : undefined,
+        });
+      }
+    } finally {
+      bmp.close();
+    }
+  }
+
+  ctx.onStep?.({ label: `Processed ${zipEntries.length} image(s) to ${ext.toUpperCase()}`, status: 'done' });
+  if (createZip) {
+    const zip = zipStore(zipEntries);
+    const zipFile = safeFileName((args.zipName || `images-${ext}-${zipEntries.length}`).replace(/\.zip$/i, '')) + '.zip';
+    artifacts.push({
+      id: newId('art_img_zip'),
+      kind: 'zip',
+      title: `Batch images (${zipEntries.length} ${ext.toUpperCase()})`,
+      subtitle: `${Math.max(1, Math.round(zip.length / 1024))} KB · ZIP`,
+      downloadName: zipFile,
+      mime: 'application/zip',
+      dataUrl: bytesToDataUrl(zip, 'application/zip'),
+    });
+    return {
+      ok: true,
+      summary: `Converted and processed ${zipEntries.length} image(s) to ${ext.toUpperCase()}${args.width || args.height ? ` (${args.width || 'auto'}×${args.height || 'auto'})` : ''} locally and packed them into "${zipFile}".`,
+      data: { count: zipEntries.length, format: ext, zipBytes: zip.length, downloadName: zipFile },
+      artifacts,
+    };
+  }
+  return {
+    ok: true,
+    summary: `Processed ${zipEntries.length} image(s) to ${ext.toUpperCase()} locally.`,
+    data: { count: zipEntries.length, format: ext },
+    artifacts,
+  };
+}
+
 export const IMAGE_TOOLS: ToolDef[] = [
   {
     name: 'image_studio.process',
-    description: 'Edit an attached image locally without changing the original. Ops: crop (aspect "16:9" or region), resize (width/height), stitch (two or more images, horizontal/vertical), compress (quality or maxKB), strip_metadata (remove EXIF/GPS), erase_object (region to fill), remove_bg (local AI background removal), upscale (local 2x AI upscale). Returns an image artifact for preview and download.',
+    description: 'Edit an attached image locally without changing the original. Ops: crop (aspect "16:9" or region), resize (width/height), convert (format webp/jpeg/png with optional width/height), thumbnail (320px WebP or custom size), stitch (two or more images, horizontal/vertical), compress (quality or maxKB), strip_metadata (remove EXIF/GPS), erase_object (region to fill), remove_bg (local AI background removal), upscale (local 2x AI upscale). Returns an image artifact for preview and download.',
     permission: 'write_local',
+    executionLocation: 'browser',
     domains: ['image_studio'],
     parameters: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['crop', 'resize', 'stitch', 'compress', 'strip_metadata', 'remove_bg', 'erase_object', 'upscale'] },
+        op: { type: 'string', enum: ['crop', 'resize', 'stitch', 'compress', 'convert', 'thumbnail', 'strip_metadata', 'remove_bg', 'erase_object', 'upscale'] },
         attachmentId: { type: 'string' },
         attachmentIds: { type: 'array', items: { type: 'string' } },
         width: { type: 'integer' },
         height: { type: 'integer' },
         aspect: { type: 'string', description: 'Width:height ratio, for example 16:9 or 1:1' },
-        quality: { type: 'number', description: 'JPEG quality 0.1-1' },
+        format: { type: 'string', enum: ['png', 'jpeg', 'jpg', 'webp'], description: 'Output image format for convert/thumbnail' },
+        quality: { type: 'number', description: 'Quality 0.1-1' },
         maxKB: { type: 'integer', description: 'Target maximum file size in KB' },
         region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } }, required: ['x', 'y', 'w', 'h'] },
         direction: { type: 'string', enum: ['horizontal', 'vertical'] },
@@ -505,9 +634,35 @@ export const IMAGE_TOOLS: ToolDef[] = [
     },
     zod: imageStudioProcessSchema,
     composite: true,
-    aliases: ['remove background', 'crop image', 'resize image', 'compress image', 'upscale image', 'stitch images', 'erase object', 'strip exif'],
+    aliases: ['remove background', 'crop image', 'resize image', 'compress image', 'convert image', 'webp', 'thumbnail', 'upscale image', 'stitch images', 'erase object', 'strip exif'],
     pipeline: ['Check attached image', 'Process on this device', 'Create preview + download card'],
     execute: (args, ctx) => imageStudioProcess(args as ImageProcessArgs, ctx),
+  },
+  {
+    name: 'image_studio.batch',
+    description: 'Batch process multiple attached images locally in the browser: resize, convert format (webp/jpeg/png), compress, and pack into a downloadable ZIP.',
+    permission: 'write_local',
+    executionLocation: 'browser',
+    domains: ['image_studio'],
+    composite: true,
+    aliases: ['batch images', 'convert images to webp', 'resize images zip'],
+    pipeline: ['Process each image in browser', 'Optional ZIP packaging', 'Return artifact'],
+    parameters: {
+      type: 'object',
+      properties: {
+        attachmentIds: { type: 'array', items: { type: 'string' }, description: 'Optional image attachment ids/names (defaults to all attached images)' },
+        format: { type: 'string', enum: ['png', 'jpeg', 'jpg', 'webp'], description: 'Target image format (default webp)' },
+        width: { type: 'integer', description: 'Target max width in pixels' },
+        height: { type: 'integer', description: 'Target max height in pixels' },
+        quality: { type: 'number', description: 'Quality 0.1-1' },
+        maxKB: { type: 'integer', description: 'Optional max KB per image' },
+        createZip: { type: 'boolean', description: 'Pack outputs into a ZIP file (default true for multiple images)' },
+        zipName: { type: 'string', description: 'Optional ZIP filename' },
+      },
+      additionalProperties: false,
+    },
+    zod: imageBatchSchema,
+    execute: (args, ctx) => imageStudioBatch(args as ImageBatchArgs, ctx),
   },
 ];
 

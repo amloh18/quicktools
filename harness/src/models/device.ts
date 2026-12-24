@@ -18,7 +18,15 @@ export interface DeviceCapabilities {
 }
 
 let cached: DeviceCapabilities | null = null;
-let persistRequest: Promise<boolean> | null = null;
+let persistGranted: boolean | null = null;
+let persistInFlight: Promise<boolean> | null = null;
+
+/** Allow resetting cached persistence state in tests or after origin changes. */
+export function resetDeviceProbeCache(): void {
+  cached = null;
+  persistGranted = null;
+  persistInFlight = null;
+}
 
 export function computeTier(input: { hasWebGpu: boolean; hasF16: boolean; maxBufferMB: number; cores: number; ramGB: number | null }): DeviceTier {
   if (!input.hasWebGpu) return 'low';
@@ -90,24 +98,36 @@ export async function probeDevice(force = false): Promise<DeviceCapabilities> {
   return cached;
 }
 
-/** Ask the browser for persistent storage once, on the first model install. */
+/** Ask the browser for persistent storage after an explicit user action (such as downloading a model).
+    Retries cleanly if a prior attempt was not granted or storage state changed. */
 export function ensurePersisted(): Promise<boolean> {
-  if (persistRequest) return persistRequest;
-  persistRequest = (async () => {
+  if (persistGranted === true) return Promise.resolve(true);
+  if (persistInFlight) return persistInFlight;
+  persistInFlight = (async () => {
     try {
+      if (navigator.storage && typeof navigator.storage.persisted === 'function') {
+        const already = await navigator.storage.persisted();
+        if (already) {
+          persistGranted = true;
+          if (cached) cached.persisted = true;
+          return true;
+        }
+      }
       if (navigator.storage && typeof navigator.storage.persist === 'function') {
-        const already = typeof navigator.storage.persisted === 'function' ? await navigator.storage.persisted() : false;
-        if (already) return true;
-        const ok = await navigator.storage.persist();
-        if (cached) cached.persisted = Boolean(ok);
-        return Boolean(ok);
+        const ok = Boolean(await navigator.storage.persist());
+        persistGranted = ok;
+        if (cached) cached.persisted = ok;
+        return ok;
       }
     } catch {
       /* ignore */
     }
+    persistGranted = false;
     return false;
-  })();
-  return persistRequest;
+  })().finally(() => {
+    persistInFlight = null;
+  });
+  return persistInFlight;
 }
 
 export async function refreshStorage(): Promise<{ quota: number; usage: number; free: number }> {

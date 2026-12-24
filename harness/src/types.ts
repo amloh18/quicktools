@@ -3,6 +3,8 @@
 export type SlotId = 'chat' | 'vision' | 'imggen' | 'voice';
 export type RuntimeKind = 'webllm' | 'transformers' | 'onnx';
 export type ModelTask = 'chat' | 'vision_bg' | 'vision_inpaint' | 'vision_upscale' | 'image_gen' | 'voice_asr' | 'embedding';
+export type ModelCategory = 'lite' | 'standard' | 'advanced' | 'specialist';
+export type ModelModality = 'text' | 'image' | 'audio';
 export type DeviceTier = 'low' | 'mid' | 'high';
 export type BackendKind = 'webgpu' | 'wasm';
 
@@ -11,13 +13,28 @@ export interface ModelManifest {
   displayName: string;
   version: string;
   task: ModelTask;
+  category?: ModelCategory;
+  family?: string;
+  parameterCountB?: number;
   runtime: RuntimeKind;
+  compatibleRuntimes?: RuntimeKind[];
+  artifactLocation?: string;
+  artifactFormat?: 'mlc-webgpu' | 'onnx';
+  quantisation?: string;
   downloadBytes: number;
   estimatedRuntimeMemoryMB: number;
   defaultContextTokens?: number;
+  modalities?: ModelModality[];
   supportsToolCalling: boolean;
   backends: BackendKind[];
   minDeviceTier: DeviceTier;
+  minRamGB?: number;
+  recRamGB?: number;
+  minBufferMB?: number;
+  intendedUse?: string;
+  recommendedRequirements?: string;
+  license?: string;
+  minRuntimeVersion?: string;
   integrity?: Record<string, string>;
   experimental?: boolean;
   recommended?: boolean;
@@ -41,11 +58,64 @@ export type SlotState =
   | 'recovering'
   | 'failed';
 
+export type LoadingState =
+  | 'CHECKING_CACHE'
+  | 'CACHE_HIT'
+  | 'DOWNLOADING'
+  | 'VERIFYING'
+  | 'LOADING_FROM_CACHE'
+  | 'INITIALIZING_GPU'
+  | 'READY'
+  | 'ERROR';
+
+export type ModelState =
+  | 'NOT_DOWNLOADED'
+  | 'CHECKING_STORAGE'
+  | 'CACHE_MISS'
+  | 'DOWNLOADING'
+  | 'VERIFYING'
+  | 'CACHE_VERIFIED'
+  | 'LOADING_FROM_CACHE'
+  | 'INITIALIZING_GPU'
+  | 'READY'
+  | 'STORAGE_WARNING'
+  | 'ERROR';
+
+export type OnboardingState =
+  | 'NOT_SHOWN'
+  | 'SHOWN'
+  | 'DISMISSED'
+  | 'COMPLETED'
+  | 'STORAGE_WARNING';
+
+export interface ModelLoadDiagnostics {
+  origin: string;
+  modelId: string;
+  modelVersion: string;
+  artifactUrls: string[];
+  cacheBackend: 'cache' | 'indexeddb' | 'none';
+  cacheHit: boolean;
+  cachedArtifactCount: number;
+  estimatedStorageUsage: number;
+  storageQuota: number;
+  persisted: boolean | null;
+  actualBytesDownloaded: number;
+  cachedBytesRead: number;
+  initDurationMs: number;
+  gpuInitDurationMs: number;
+  loadState: LoadingState;
+  lastError?: string;
+  updatedAt: string;
+}
+
 export interface RuntimeSnapshot {
   slot: SlotId;
   desiredModelId: string | null;
   loadedModelId: string | null;
   state: SlotState;
+  loadState?: LoadingState;
+  cacheHit?: boolean;
+  actualBytesDownloaded?: number;
   percent: number;
   stage: string;
   device: string;

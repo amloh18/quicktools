@@ -1,9 +1,21 @@
-/* Zod-validated tool registry with domain filtering and the tools.discover meta-tool. */
+/* Zod-validated universal tool registry with domain filtering, metadata inspection,
+   strict ToolRequest/HarnessToolResult execution, and the tools.discover meta-tool. */
 import type { PrivacyMode, ToolSchema } from '../types';
-import type { ToolDef, ToolResult } from './types';
+import type { HarnessToolResult, ToolDef, ToolMetadata, ToolRequest, ToolResult } from './types';
 import { toolsDiscoverSchema } from './schemas';
-import { isExternalToolHidden } from './permissions';
+import { checkPermission, isExternalToolHidden } from './permissions';
+import { validateToolArgs } from './adapter';
 import { tokenize } from '../context/bm25';
+import type { ToolContext } from './runtime';
+
+const DEFAULT_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    ok: { type: 'boolean' },
+    summary: { type: 'string' },
+    data: { type: 'object' },
+  },
+};
 
 export class ToolRegistry {
   private tools = new Map<string, ToolDef>();
@@ -27,6 +39,71 @@ export class ToolRegistry {
 
   list(): ToolDef[] {
     return Array.from(this.tools.values());
+  }
+
+  metadataOf(tool: ToolDef): ToolMetadata {
+    const isExternal = tool.permission === 'external_network';
+    const requiresConfirmation: boolean | 'conditional' = tool.requiresConfirmation !== undefined
+      ? tool.requiresConfirmation
+      : (tool.permission === 'destructive' || tool.experimental || isExternal ? 'conditional' : false);
+    return {
+      id: tool.id || tool.name,
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.parameters,
+      outputSchema: tool.outputSchema || DEFAULT_OUTPUT_SCHEMA,
+      requiredPermissions: tool.permission,
+      executionLocation: tool.executionLocation || (isExternal ? 'hosted' : 'browser'),
+      validationRequirements: tool.validationSummary || 'Strict Zod schema validation (unknown fields rejected)',
+      requiresConfirmation,
+    };
+  }
+
+  listCatalog(privacyMode: PrivacyMode = 'local-first'): ToolMetadata[] {
+    return this.list()
+      .filter((t) => !isExternalToolHidden(t, privacyMode))
+      .map((t) => this.metadataOf(t));
+  }
+
+  /** Validate and execute an allowlisted ToolRequest without eval or dynamic code execution. */
+  async executeRequest(req: ToolRequest, ctx: ToolContext): Promise<HarnessToolResult> {
+    if (!req || typeof req.tool !== 'string' || !req.tool.trim()) {
+      return { status: 'error', error: 'Tool name is required.' };
+    }
+    const tool = this.tools.get(req.tool.trim());
+    if (!tool) {
+      return { status: 'error', error: `Unknown tool "${req.tool}".` };
+    }
+    if (isExternalToolHidden(tool, ctx.privacyMode)) {
+      return { status: 'error', error: `Tool "${tool.name}" is blocked in ${ctx.privacyMode} mode.` };
+    }
+    const gate = checkPermission(tool.permission, ctx.privacyMode, { confirmed: ctx.confirmed });
+    if (!gate.allowed) {
+      return {
+        status: gate.needsConfirm ? 'warning' : 'error',
+        error: gate.reason || gate.needsConfirm?.message || 'Permission required.',
+        ...(gate.needsConfirm ? { data: { needsConfirmation: gate.needsConfirm } } : {}),
+      };
+    }
+    const validation = validateToolArgs(tool.zod, req.arguments ?? {}, tool.normalizeArgs);
+    if (!validation.ok) {
+      return { status: 'error', error: `Invalid arguments for ${tool.name}: ${validation.error}` };
+    }
+    try {
+      const res = await tool.execute(validation.args, ctx);
+      if (res.needsConfirmation || res.needsInput) {
+        return {
+          status: 'warning',
+          data: { summary: res.summary, needsConfirmation: res.needsConfirmation, needsInput: res.needsInput, ...((res.data && typeof res.data === 'object') ? res.data : {}) },
+        };
+      }
+      if (!res.ok) {
+        return { status: 'error', error: res.error || res.summary, data: res.data };
+      }
+      return { status: 'success', data: { summary: res.summary, ...(res.artifacts ? { artifacts: res.artifacts } : {}), ...(res.data !== undefined ? { result: res.data } : {}) } };
+    } catch (err) {
+      return { status: 'error', error: String((err as Error)?.message || err || 'Tool execution failed.') };
+    }
   }
 
   availableNames(privacyMode: PrivacyMode): Set<string> {
@@ -85,10 +162,11 @@ export class ToolRegistry {
       name: 'tools.discover',
       description: 'Find more local tools by keyword when the tools listed for this request are not enough. Returns matching tool names, descriptions and JSON schemas.',
       permission: 'read',
-      domains: ['workspace', 'docs', 'sheets', 'pdf_files', 'image_studio', 'image_gen', 'web'],
+      executionLocation: 'browser',
+      domains: ['workspace', 'docs', 'sheets', 'pdf_files', 'image_studio', 'image_gen', 'text_tools', 'web'],
       parameters: {
         type: 'object',
-        properties: { query: { type: 'string', description: 'What you want to do, for example "merge pdf", "remove background", "bulk letters"' } },
+        properties: { query: { type: 'string', description: 'What you want to do, for example "merge pdf", "split pdf", "batch convert images to webp", "remove background", "extract keywords"' } },
         required: ['query'],
         additionalProperties: false,
       },

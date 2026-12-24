@@ -195,7 +195,7 @@
     return found;
   }
 
-  /* Official forms come from the VPS catalogue when it answers, and
+  /* Official forms come from the hosted catalogue when it answers, and
      from the bundled registry on a plane or a first visit. */
   function journeyForms(service, journey, prefer) {
     if (!service || !journey) return [];

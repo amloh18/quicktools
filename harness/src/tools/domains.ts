@@ -2,36 +2,45 @@
    tool schemas (3-6 max) plus the tools.discover meta-tool. Never traps the model. */
 import type { AttachmentManifestEntry, PrivacyMode } from '../types';
 
-export type DomainId = 'workspace' | 'docs' | 'sheets' | 'pdf_files' | 'image_studio' | 'image_gen' | 'web';
+export type DomainId = 'workspace' | 'docs' | 'sheets' | 'pdf_files' | 'image_studio' | 'image_gen' | 'text_tools' | 'web' | 'docgen' | 'slides';
 
 export const DOMAIN_TOOLS: Record<DomainId, string[]> = {
   workspace: ['people.search', 'people.get', 'branding.get_profile', 'invoice.create_complete', 'docs.generate_for_person'],
-  docs: ['people.search', 'docs.generate_for_person', 'docs.bulk_generate'],
+  docs: ['doc_intent.interpret', 'doc_intent.create_dynamic', 'doc_intent.edit_active', 'doc_intent.validate', 'docs.generate_for_person', 'docs.bulk_generate'],
   sheets: ['sheet.create', 'sheet.apply_patch', 'sheet.query', 'sheet.audit_formulas', 'sheet.export'],
-  pdf_files: ['pdf.scan_and_extract', 'pdf.merge'],
-  image_studio: ['image_studio.process'],
+  pdf_files: ['pdf.scan_and_extract', 'pdf.merge', 'pdf.split', 'pdf.extract_pages', 'pdf.rotate', 'pdf.compress'],
+  image_studio: ['image_studio.process', 'image_studio.batch', 'file.create_zip'],
   image_gen: ['image_gen.create'],
+  text_tools: ['text.transform'],
   web: ['web.search', 'web.read_url'],
+  docgen: ['set_theme', 'get_outline_summary', 'inspect_layout', 'request_media_slot', 'doc_create_outline', 'doc_append_blocks', 'doc_add_table', 'doc_add_visual', 'doc_patch_block'],
+  slides: ['set_theme', 'get_outline_summary', 'inspect_layout', 'request_media_slot', 'slide_create_outline', 'slide_create', 'slide_patch_zone', 'slide_split', 'slide_add_visual'],
 };
 
 export const DOMAIN_LABELS: Record<DomainId, string> = {
   workspace: 'Workspace (people, branding, invoicing)',
   docs: 'Documents (letters, payslips, certificates, bulk)',
   sheets: 'Spreadsheets (formula-first grids, CSV/XLSX import and export)',
-  pdf_files: 'PDF files (extract, OCR, merge)',
-  image_studio: 'Image Studio (crop, resize, compress, background removal)',
+  pdf_files: 'PDF files (extract, OCR, merge, split, rotate, compress)',
+  image_studio: 'Image Studio (crop, resize, convert, batch ZIP, compress, background removal)',
   image_gen: 'Local image generation (experimental)',
+  text_tools: 'Text tools (clean, format, keywords, readability stats)',
   web: 'Web search and page reading',
+  docgen: 'Documents (structured generation with deterministic pagination)',
+  slides: 'Presentations (structured slides with deterministic layout)',
 };
 
 const DOMAIN_PATTERNS: Array<{ domain: DomainId; re: RegExp; weight: number }> = [
   { domain: 'workspace', re: /\b(invoice|invoicing|bill|receipt|gst|vat|quotation|proforma|customer|client|vendor|people|person|employee|team|staff|brand|branding|letterhead|logo|company profile|gstin)\b/i, weight: 2 },
   { domain: 'docs', re: /\b(payslip|salary slip|joining letter|offer letter|relieving|experience letter|termination|nda|agreement|contract|letter|certificate|bonafide|marksheet|document|form|bulk|rows|template)\b/i, weight: 2 },
   { domain: 'sheets', re: /\b(spreadsheet|spreadsheets|sheet|sheets|excel|xlsx|csv|workbook|expense tracker|invoice ledger|monthly budget|payroll sheet|inventory tracker|attendance sheet|sales pipeline|project tracker|formula|formulas|sum|totals?|gst totals|column|columns|append rows?|add rows?)\b/i, weight: 3 },
-  { domain: 'pdf_files', re: /\b(pdf|pdfs|merge|combine|extract text|ocr|scan(?:ned)?|pages?)\b/i, weight: 2 },
-  { domain: 'image_studio', re: /\b(image|photo|picture|background|bg removal|remove bg|crop|resize|compress|upscale|stitch|erase|metadata|exif|passport photo)\b/i, weight: 2 },
+  { domain: 'pdf_files', re: /\b(pdf|pdfs|merge|combine|split|rotate|extract\s+(?:text|pages)|ocr|scan(?:ned)?|pages?)\b/i, weight: 2 },
+  { domain: 'image_studio', re: /\b(image|images|photo|photos|picture|webp|thumbnail|zip|batch|convert|background|bg removal|remove bg|crop|resize|compress|upscale|stitch|erase|metadata|exif|passport photo)\b/i, weight: 2 },
   { domain: 'image_gen', re: /\b(generate (?:an? )?(?:image|picture|photo|illustration|artwork)|create (?:an? )?(?:image|picture|illustration|artwork)|draw (?:me|an? )|imagine)\b/i, weight: 3 },
+  { domain: 'text_tools', re: /\b(keywords?|word\s*count|readability|dedupe|deduplicate|sort\s+lines|slugify|clean\s+(?:spacing|text)|format\s+bullets)\b/i, weight: 2 },
   { domain: 'web', re: /\b(search (?:the )?(?:web|internet|online)|look up online|latest news|current price|website|webpage|read (?:this )?(?:url|page|link)|https?:\/\/|browse|google)\b/i, weight: 2 },
+  { domain: 'slides', re: /\b(presentation|slide\s*deck|slides?|deck|pitch\s*deck|keynote|powerpoint|pptx)\b/i, weight: 4 },
+  { domain: 'docgen', re: /\b(create|make|generate|write|draft|prepare|build|compose)\b[^.\n]{0,70}\b(document|report|memo|proposal|white\s*paper|whitepaper|manual|guide|article|brief|handbook|policy|specification)\b/i, weight: 4 },
 ];
 
 export interface DomainRoute {
@@ -57,6 +66,8 @@ export function routeDomains(text: string, attachments: AttachmentManifestEntry[
   const ranked = Object.entries(scores)
     .filter(([domain, score]) => score > 0 && domain in DOMAIN_TOOLS)
     .sort((a, b) => b[1] - a[1]);
+  if ((scores.slides || 0) >= 4) return { domains: ['slides'], scores };
+  if ((scores.docgen || 0) >= 4) return { domains: ['docgen'], scores };
   const domains: DomainId[] = [];
   ranked.forEach(([domain], idx) => {
     if (idx < 2) domains.push(domain as DomainId);
@@ -85,5 +96,5 @@ export function toolsForDomains(domains: DomainId[], privacyMode: PrivacyMode, a
       if (available.has(name) && !names.includes(name)) names.push(name);
     });
   });
-  return names.slice(0, 6);
+  return names.slice(0, 9);
 }

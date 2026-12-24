@@ -2,7 +2,7 @@
 
 > Free, zero-upload browser office and AI utility suite at https://thequiktools.com — edit & compress PDFs without watermarks, remove image backgrounds with AI, generate payslips and GST/VAT invoices, paraphrase and humanize writing offline, build HTML email signatures, extract OCR text, and chat with Quik Local AI directly on your device.
 
-QuikTools runs completely client-side inside the user's browser tab using WebGPU, WebAssembly, Canvas, and browser storage (`localStorage`, IndexedDB, Cache Storage). Files never leave the device in guest mode, and no registration is required to create or export documents. An optional self-hosted Node.js + PostgreSQL + WebAuthn passkey sync backend adds team collaboration when enabled.
+QuikTools is a hosted web application with a browser-based local AI inference engine. Users do not install Ollama, Python, Docker, or any local server—they simply visit QuikTools, download a compatible model once into browser storage (or use all non-AI tools immediately without downloading a model), and run PDF, image, document, presentation, spreadsheet, and AI workflows locally in their browser tab using WebGPU, WebAssembly, Canvas, Cache Storage, and IndexedDB. Optional passkey accounts add cross-device workspace sync.
 
 ## Core Studios & High-Traffic Tools
 

@@ -19,6 +19,8 @@
     guide: ['Guided setup', '#/guide'],
     emailsig: ['Email signature', '#/emailsig'],
     writing: ['Writing tools', '#/writing'],
+    promptgen: ['Prompt generator', '#/promptgen'],
+    tools: ['All tools', '#/tools'],
     'local-ai': ['Local AI', '#/local-ai'],
     terms: ['Terms & Privacy', '#/terms'],
     privacy: ['Terms & Privacy', '#/terms'],

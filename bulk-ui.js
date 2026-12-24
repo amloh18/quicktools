@@ -166,6 +166,18 @@
 
   function render() {
     if (!rootEl) return;
+    const hadPage = Boolean(rootEl.querySelector('.bulk-page'));
+    const winX = window.scrollX || 0;
+    const winY = window.scrollY || 0;
+    let focusSel = '';
+    let ss = null; let se = null;
+    const act = document.activeElement;
+    if (hadPage && act && rootEl.contains(act)) {
+      if (act.id) focusSel = '#' + CSS.escape(act.id);
+      else if (act.dataset && act.dataset.mapTarget) focusSel = `[data-map-target="${CSS.escape(act.dataset.mapTarget)}"]`;
+      else if (act.dataset && act.dataset.trTarget) focusSel = `[data-tr-target="${CSS.escape(act.dataset.trTarget)}"]`;
+      try { if (typeof act.selectionStart === 'number') { ss = act.selectionStart; se = act.selectionEnd; } } catch (e) { /* ignore */ }
+    }
     let body = '';
     if (!ui.mode) body = renderModeHub();
     else if (ui.mode === 'files_to_csv') body = renderFilesToCsvView();
@@ -176,6 +188,16 @@
     if (window.QDShell && typeof QDShell.enhanceAll === 'function') QDShell.enhanceAll();
     if (window.QDAds && typeof QDAds.refresh === 'function') QDAds.refresh();
     bind();
+    if (hadPage) {
+      if (focusSel) {
+        const nextEl = rootEl.querySelector(focusSel);
+        if (nextEl) {
+          try { nextEl.focus({ preventScroll: true }); } catch (e) { nextEl.focus(); }
+          if (ss != null && typeof nextEl.setSelectionRange === 'function') try { nextEl.setSelectionRange(ss, se); } catch (e) { /* ignore */ }
+        }
+      }
+      window.scrollTo(winX, winY);
+    }
   }
 
   function renderBreadcrumbHead(title) {

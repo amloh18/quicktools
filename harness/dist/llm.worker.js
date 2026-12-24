@@ -5,7 +5,7 @@
     const text = String(message || "");
     if (/device.*lost|gpu.*lost|gpudevicelost/i.test(text)) return "device_lost";
     if (/out of memory|oom|allocat|buffer.*size|memory/i.test(text)) return "oom";
-    if (/quota|storage/i.test(text)) return "quota";
+    if (/quotaexceeded|quota|insufficient storage|storage/i.test(text)) return "quota";
     if (/cancelled|canceled|aborted|stopped/i.test(text)) return "stopped";
     if (/network|fetch|download|load.*failed|failed to fetch|import/i.test(text)) return "network";
     return "runtime";
@@ -57,11 +57,44 @@
     const text = `${message} ${String(err?.name || "")}`;
     return /device.*lost|gpudevice|device_lost|device is lost|invalid adapter/i.test(text);
   }
-  async function ensureBackendLoaded(lib) {
+  async function inspectWebLlmCache(modelId) {
+    const urls = [];
+    let bytes = 0;
+    let count = 0;
+    if (typeof caches === "undefined") return { urls, bytes, count };
+    const slug = modelId.split("/").pop()?.toLowerCase() || modelId.toLowerCase();
+    try {
+      for (const key of await caches.keys()) {
+        if (!/webllm|mlc/i.test(key)) continue;
+        const cache = await caches.open(key);
+        const reqs = await cache.keys();
+        for (const req of reqs) {
+          const u = String(req.url || "");
+          if (!u.toLowerCase().includes(slug)) continue;
+          count += 1;
+          if (urls.length < 64) urls.push(u);
+          try {
+            const res = await cache.match(req);
+            if (res) {
+              const len = Number(res.headers.get("content-length"));
+              if (Number.isFinite(len) && len > 0) bytes += len;
+              else bytes += (await res.clone().blob()).size;
+            }
+          } catch {
+          }
+        }
+      }
+    } catch {
+    }
+    return { urls, bytes, count };
+  }
+  async function ensureBackendLoaded(lib, wasCached, preBytes) {
     const Create = lib.CreateMLCEngine || lib.CreateWebGPUEngine;
     if (typeof Create !== "function") throw new Error("WebLLM engine constructor is unavailable.");
     appConfig = buildAppConfig(lib);
     loadedModelLoading = true;
+    let gpuStartAt = 0;
+    let verifyingEmitted = false;
     try {
       const created = await Create(loadedModelId, {
         appConfig,
@@ -69,16 +102,89 @@
           if (cancelLoad) return;
           const pct = Math.min(99, Math.max(0, Math.round((Number(report && report.progress) || 0) * 100)));
           const text = String(report && report.text || "");
-          if (pct > 0 && pct < 100) {
-            post({ type: "PROGRESS", percent: pct, loadedMB: 0, totalMB: 0, file: text });
+          const isGpuInit = /compil|shader|gpu|finish\s*loading|init/i.test(text);
+          const isCachePhase = wasCached || /from cache|cached|loading model/i.test(text);
+          if (isGpuInit) {
+            if (!gpuStartAt) {
+              gpuStartAt = Date.now();
+              if (!wasCached && !verifyingEmitted) {
+                verifyingEmitted = true;
+                post({ type: "STATUS", status: "thinking", stage: "Verifying files\u2026", stageKind: "verifying", loadState: "VERIFYING" });
+              }
+            }
+            if (pct > 0 && pct < 100) {
+              post({
+                type: "PROGRESS",
+                percent: pct,
+                loadedMB: 0,
+                totalMB: 0,
+                networkBytes: 0,
+                cacheBytes: preBytes,
+                isCachedRead: true,
+                loadState: "INITIALIZING_GPU",
+                file: text
+              });
+            }
+            post({
+              type: "STATUS",
+              status: "thinking",
+              stage: text.slice(0, 90) || "Initializing GPU\u2026",
+              stageKind: "initializing_gpu",
+              loadState: "INITIALIZING_GPU"
+            });
+            return;
           }
-          if (/download|fetch/i.test(text)) {
-            post({ type: "STATUS", status: "downloading", stage: text.slice(0, 90) || "Downloading model weights\u2026", stageKind: "downloading" });
-          } else if (/cach|load/i.test(text)) {
-            post({ type: "STATUS", status: "thinking", stage: text.slice(0, 90) || "Caching weights locally\u2026", stageKind: "caching" });
-          } else if (/compil|shader|gpu|init/i.test(text)) {
-            post({ type: "STATUS", status: "thinking", stage: text.slice(0, 90) || "Initializing GPU\u2026", stageKind: "initializing" });
+          if (isCachePhase) {
+            if (pct > 0 && pct < 100) {
+              post({
+                type: "PROGRESS",
+                percent: pct,
+                loadedMB: +(preBytes > 0 ? preBytes * (pct / 100) / 1048576 : 0).toFixed(1),
+                totalMB: +(preBytes > 0 ? preBytes / 1048576 : 0).toFixed(1),
+                networkBytes: 0,
+                cacheBytes: Math.round(preBytes * (pct / 100)),
+                isCachedRead: true,
+                loadState: "LOADING_FROM_CACHE",
+                file: text
+              });
+            }
+            post({
+              type: "STATUS",
+              status: "thinking",
+              stage: "Loading cached model\u2026",
+              stageKind: "loading_cache",
+              loadState: "LOADING_FROM_CACHE"
+            });
+            return;
           }
+          if (/download|fetch|param/i.test(text)) {
+            if (pct > 0 && pct < 100) {
+              post({
+                type: "PROGRESS",
+                percent: pct,
+                loadedMB: 0,
+                totalMB: 0,
+                isCachedRead: false,
+                loadState: "DOWNLOADING",
+                file: text
+              });
+            }
+            post({
+              type: "STATUS",
+              status: "downloading",
+              stage: text.slice(0, 90) || "Downloading model weights\u2026",
+              stageKind: "downloading",
+              loadState: "DOWNLOADING"
+            });
+            return;
+          }
+          post({
+            type: "STATUS",
+            status: "thinking",
+            stage: text.slice(0, 90) || "Initializing GPU\u2026",
+            stageKind: "initializing_gpu",
+            loadState: "INITIALIZING_GPU"
+          });
         }
       });
       if (cancelLoad) {
@@ -89,6 +195,8 @@
         throw Object.assign(new Error("cancelled"), { code: "stopped" });
       }
       engine = created;
+      const gpuInitDurationMs = gpuStartAt ? Math.max(0, Date.now() - gpuStartAt) : 0;
+      return { gpuInitDurationMs };
     } catch (err) {
       engine = null;
       throw err;
@@ -98,8 +206,24 @@
   }
   async function handleLoad(req) {
     cancelLoad = false;
+    const startedAt = Date.now();
     if (engine && loadedModelId === req.modelId && !loadedModelLoading) {
-      post({ type: "READY", requestId: req.requestId, modelId: loadedModelId, backend: "webllm", device: "webllm \xB7 webgpu" });
+      const info = await inspectWebLlmCache(loadedModelId);
+      post({
+        type: "READY",
+        requestId: req.requestId,
+        modelId: loadedModelId,
+        backend: "webllm",
+        device: "webllm \xB7 webgpu",
+        cacheHit: true,
+        cacheBackend: "cache",
+        artifactUrls: info.urls,
+        cachedArtifactCount: info.count,
+        networkBytes: 0,
+        cacheBytes: info.bytes,
+        initDurationMs: 0,
+        gpuInitDurationMs: 0
+      });
       return;
     }
     if (engine) {
@@ -111,6 +235,14 @@
       loadedModelId = "";
     }
     try {
+      post({
+        type: "STATUS",
+        requestId: req.requestId,
+        status: "thinking",
+        stage: "Checking storage\u2026",
+        stageKind: "checking_cache",
+        loadState: "CHECKING_CACHE"
+      });
       const lib = await loadLib();
       const useConfig = buildAppConfig(lib);
       let cached = false;
@@ -118,17 +250,57 @@
         if (typeof lib.hasModelInCache === "function") cached = await lib.hasModelInCache(req.modelId, useConfig);
       } catch {
       }
+      const preInfo = await inspectWebLlmCache(req.modelId);
       loadedModelId = req.modelId;
+      if (cached) {
+        post({
+          type: "STATUS",
+          requestId: req.requestId,
+          status: "thinking",
+          stage: "Cached model found. Loading cached model\u2026",
+          stageKind: "loading_cache",
+          loadState: "LOADING_FROM_CACHE"
+        });
+      } else {
+        post({
+          type: "STATUS",
+          requestId: req.requestId,
+          status: "downloading",
+          stage: "Downloading model weights to browser cache\u2026",
+          stageKind: "downloading",
+          loadState: "DOWNLOADING"
+        });
+      }
+      const { gpuInitDurationMs } = await ensureBackendLoaded(lib, cached, preInfo.bytes);
+      const postInfo = await inspectWebLlmCache(req.modelId);
+      const networkBytes = cached ? 0 : Math.max(0, postInfo.bytes - preInfo.bytes);
+      const initDurationMs = Math.max(0, Date.now() - startedAt);
       post({
-        type: "STATUS",
+        type: "PROGRESS",
         requestId: req.requestId,
-        status: cached ? "thinking" : "downloading",
-        stage: cached ? "Waking cached model from disk\u2026" : "Downloading model weights to browser cache\u2026",
-        stageKind: cached ? "initializing" : "downloading"
+        percent: 100,
+        loadedMB: +(postInfo.bytes / 1048576).toFixed(1),
+        totalMB: +(postInfo.bytes / 1048576).toFixed(1),
+        networkBytes,
+        cacheBytes: cached ? postInfo.bytes : preInfo.bytes,
+        isCachedRead: cached,
+        loadState: "READY"
       });
-      await ensureBackendLoaded(lib);
-      post({ type: "PROGRESS", requestId: req.requestId, percent: 100, loadedMB: 0, totalMB: 0 });
-      post({ type: "READY", requestId: req.requestId, modelId: loadedModelId, backend: "webllm", device: "webllm \xB7 webgpu" });
+      post({
+        type: "READY",
+        requestId: req.requestId,
+        modelId: loadedModelId,
+        backend: "webllm",
+        device: "webllm \xB7 webgpu",
+        cacheHit: cached,
+        cacheBackend: "cache",
+        artifactUrls: postInfo.urls,
+        cachedArtifactCount: postInfo.count,
+        networkBytes,
+        cacheBytes: cached ? postInfo.bytes : preInfo.bytes,
+        initDurationMs,
+        gpuInitDurationMs
+      });
     } catch (err) {
       const message = String(err?.message || err || "WebLLM could not start.");
       const code = err?.code || (detectDeviceLost(message, err) ? "device_lost" : errorCodeFromMessage(message));

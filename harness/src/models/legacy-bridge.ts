@@ -48,8 +48,13 @@ export function createLegacyChatWorker(
     emit({ type: 'error', code, message: String(e?.message || err || 'The local AI failed.'), ...(requestId ? { requestId } : {}) });
   };
 
-  const mapStatus = (status: string, stageKind?: string): string => {
-    if (status === 'downloading' || stageKind === 'downloading') return 'downloading';
+  const mapStatus = (status: string, stageKind?: string, loadState?: string): string => {
+    if (loadState === 'CHECKING_CACHE' || stageKind === 'checking_cache') return 'checking_cache';
+    if (loadState === 'CACHE_HIT' || stageKind === 'cache_hit') return 'cache_hit';
+    if (loadState === 'LOADING_FROM_CACHE' || stageKind === 'loading_cache') return 'loading_cache';
+    if (loadState === 'VERIFYING' || stageKind === 'verifying') return 'verifying';
+    if (loadState === 'INITIALIZING_GPU' || stageKind === 'initializing_gpu' || stageKind === 'initializing') return 'initializing_gpu';
+    if (loadState === 'DOWNLOADING' || status === 'downloading' || stageKind === 'downloading') return 'downloading';
     if (status === 'writing') return 'writing';
     return 'thinking';
   };
@@ -68,15 +73,38 @@ export function createLegacyChatWorker(
         fallbackModelId,
         onStatus: (s) => {
           if (seq !== loadSeq) return;
-          emit({ type: 'status', status: mapStatus(s.status, s.stageKind), stage: s.stage });
+          emit({
+            type: 'status',
+            status: mapStatus(s.status, s.stageKind, s.loadState),
+            stage: s.stage,
+            loadState: s.loadState,
+          });
         },
         onProgress: (p) => {
           if (seq !== loadSeq) return;
-          emit({ type: 'progress', percent: p.percent, loadedMB: p.loadedMB, totalMB: p.totalMB, file: p.file || '' });
+          emit({
+            type: 'progress',
+            percent: p.percent,
+            loadedMB: p.loadedMB,
+            totalMB: p.totalMB,
+            file: p.file || '',
+            isCachedRead: Boolean(p.isCachedRead),
+            networkBytes: p.networkBytes || 0,
+            cacheBytes: p.cacheBytes || 0,
+            loadState: p.loadState,
+          });
         },
       });
       if (seq !== loadSeq) return;
-      emit({ type: 'progress', percent: 100, loadedMB: 0, totalMB: 0, file: '' });
+      emit({
+        type: 'progress',
+        percent: 100,
+        loadedMB: 0,
+        totalMB: 0,
+        file: '',
+        isCachedRead: true,
+        loadState: 'READY',
+      });
       emit({ type: 'ready', model: res.modelId, device: res.device || res.runtime });
     } catch (err) {
       if (seq !== loadSeq) return;
@@ -112,8 +140,23 @@ export function createLegacyChatWorker(
         runtime: runtimeOf(modelId, msg.engine ? String(msg.engine) : undefined),
         preferDevice,
         fallbackModelId,
-        onStatus: (s) => emit({ type: 'status', status: mapStatus(s.status, s.stageKind), stage: s.stage }),
-        onProgress: (p) => emit({ type: 'progress', percent: p.percent, loadedMB: p.loadedMB, totalMB: p.totalMB, file: p.file || '' }),
+        onStatus: (s) => emit({
+          type: 'status',
+          status: mapStatus(s.status, s.stageKind, s.loadState),
+          stage: s.stage,
+          loadState: s.loadState,
+        }),
+        onProgress: (p) => emit({
+          type: 'progress',
+          percent: p.percent,
+          loadedMB: p.loadedMB,
+          totalMB: p.totalMB,
+          file: p.file || '',
+          isCachedRead: Boolean(p.isCachedRead),
+          networkBytes: p.networkBytes || 0,
+          cacheBytes: p.cacheBytes || 0,
+          loadState: p.loadState,
+        }),
       });
       if (closed) return;
       if (prefill) emit({ type: 'chunk', requestId, text: prefill });

@@ -174,6 +174,8 @@ export const WEB_TOOLS: ToolDef[] = [
     name: 'web.search',
     description: 'Search the public web and return the top 5 results with title, URL and snippet. Needs the internet. In Local-first mode the user confirms first; Air-gapped blocks it. Use web.read_url to read a result in detail. Cite sources as [1], [2] in the answer.',
     permission: 'external_network',
+    executionLocation: 'hosted',
+    requiresConfirmation: 'conditional',
     domains: ['web'],
     parameters: {
       type: 'object',
@@ -193,6 +195,8 @@ export const WEB_TOOLS: ToolDef[] = [
     name: 'web.read_url',
     description: 'Read one public web page (http/https, port 80/443 only). Returns the page title and the main text as Markdown. Private, local and metadata addresses are blocked. Use after web.search to check a source in detail.',
     permission: 'external_network',
+    executionLocation: 'hosted',
+    requiresConfirmation: 'conditional',
     domains: ['web'],
     parameters: {
       type: 'object',
