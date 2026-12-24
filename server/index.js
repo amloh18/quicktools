@@ -9,7 +9,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
-const QDSeo = require('../seo-routes');
+const QDSeo = require('../js/core/seo-routes');
 const {
   generateRegistrationOptions,
   verifyRegistrationResponse,
