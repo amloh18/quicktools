@@ -6951,3 +6951,36 @@ body.ex-stamping #exPreview .page {
   font-weight: 600;
   text-align: right;
 }
+
+/* ============================================================
+   Mobile safe areas (iOS Safari): paint the bottom and top insets
+   with the app chrome colour instead of white, and keep content
+   clear of the home indicator.
+   ============================================================ */
+html{background:#161605}
+body{background:#161605}
+html:has(body[data-view="tools"]),
+html:has(body.share-mode),
+html:has(body[data-view="login"]),
+html:has(body[data-view="signup"]){background:#F5F4ED}
+body[data-view="tools"],
+body.share-mode,
+body[data-view="login"],
+body[data-view="signup"]{background:#F5F4ED}
+body[data-view="home"] .shell-main,
+body[data-view="home"] .workspace-body,
+body[data-view="home"] .workspace-content{background:#161605}
+
+@media (max-width:900px){
+  .page,.page.wide,.page.bulk-page,.page.account-page,.page.join-page{padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
+  .workspace-body,.workspace-content{min-height:calc(100dvh - var(--topbar-h, 60px))}
+  .ad-float{bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+  .qd-ai-nudge{bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+}
+@media (max-width:640px){
+  .topbar{padding-top:calc(8px + env(safe-area-inset-top, 0px))}
+  .rail{padding-top:calc(14px + env(safe-area-inset-top, 0px));padding-bottom:calc(14px + env(safe-area-inset-bottom, 0px))}
+}
+@media (max-width:520px){
+  .page,.page.wide,.page.bulk-page,.page.account-page,.page.join-page{padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+}

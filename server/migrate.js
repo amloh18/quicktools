@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pool, query, withTransaction } = require('./db');
-const { FORMS, SET_FORMS } = require('../official-forms');
+const { FORMS, SET_FORMS } = require('../js/catalog/official-forms');
 
 const checksum = (label, url) => crypto.createHash('sha256').update(`${label}\n${url}`).digest('hex');
 

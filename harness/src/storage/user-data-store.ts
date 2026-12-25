@@ -11,6 +11,7 @@ import type {
   StoredMessage,
   ToolAuditEntry,
 } from '../types';
+import { CURRENT_SCHEMA_VERSION, migratePersisted } from './schema';
 
 export interface UserDataStore {
   readonly kind: 'ephemeral' | 'persistent';
@@ -69,14 +70,16 @@ export class EphemeralMemoryStore implements UserDataStore {
       if (typeof sessionStorage === 'undefined') return;
       const raw = sessionStorage.getItem(this.sessionKey);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as { conversations?: ConversationRecord[]; settings?: ChatSettings; audit?: ToolAuditEntry[] };
-      if (Array.isArray(parsed.conversations)) {
-        parsed.conversations.slice(0, MAX_GUEST_CONVERSATIONS).forEach((c) => {
-          if (c && c.id) this.conversations.set(c.id, c);
-        });
-      }
-      if (parsed.settings && typeof parsed.settings === 'object') this.settings = { ...parsed.settings };
-      if (Array.isArray(parsed.audit)) this.audit = parsed.audit.slice(-MAX_AUDIT);
+      const parsed = JSON.parse(raw) as { schemaVersion?: number; conversations?: ConversationRecord[] | Record<string, ConversationRecord>; settings?: ChatSettings; audit?: ToolAuditEntry[] };
+      const rawConversations = parsed.conversations;
+      const list = Array.isArray(rawConversations)
+        ? rawConversations
+        : (rawConversations && typeof rawConversations === 'object' ? Object.values(rawConversations) : []);
+      list.slice(0, MAX_GUEST_CONVERSATIONS).forEach((c) => {
+        if (c && typeof c === 'object' && c.id) this.conversations.set(c.id, c);
+      });
+      this.settings = migratePersisted('settings', parsed.settings) as ChatSettings;
+      this.audit = (migratePersisted('audit', parsed.audit) as ToolAuditEntry[]).slice(-MAX_AUDIT);
     } catch {
       /* a broken session blob must not block the guest session */
     }
@@ -90,7 +93,7 @@ export class EphemeralMemoryStore implements UserDataStore {
         .slice(0, MAX_GUEST_CONVERSATIONS);
       sessionStorage.setItem(
         this.sessionKey,
-        JSON.stringify({ conversations, settings: this.settings, audit: this.audit.slice(-MAX_AUDIT) }),
+        JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, conversations, settings: this.settings, audit: this.audit.slice(-MAX_AUDIT) }),
       );
     } catch {
       /* sessionStorage may be full or blocked; memory copy still works */
@@ -197,9 +200,33 @@ export class EphemeralMemoryStore implements UserDataStore {
 /* ------------------------------------------------------------------ */
 
 interface StoredBlob {
+  schemaVersion?: number;
   conversations: Record<string, ConversationRecord>;
   settings: ChatSettings;
   audit: ToolAuditEntry[];
+}
+
+/** Upgrade a stored user blob of any older version to the current shape. */
+export function migrateStoredBlob(raw: unknown): StoredBlob {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  let conversations: Record<string, ConversationRecord> = {};
+  const rawConv = src.conversations;
+  if (Array.isArray(rawConv)) {
+    rawConv.forEach((c) => {
+      if (c && typeof c === 'object' && typeof (c as ConversationRecord).id === 'string') conversations[(c as ConversationRecord).id] = c as ConversationRecord;
+    });
+  } else if (rawConv && typeof rawConv === 'object') {
+    Object.values(rawConv as Record<string, ConversationRecord>).forEach((c) => {
+      if (c && typeof c === 'object' && typeof c.id === 'string') conversations[c.id] = c;
+    });
+  }
+  const rawVersion = typeof src.schemaVersion === 'number' && Number.isFinite(src.schemaVersion) ? src.schemaVersion : 0;
+  return {
+    schemaVersion: Math.max(CURRENT_SCHEMA_VERSION, rawVersion),
+    conversations,
+    settings: migratePersisted('settings', src.settings) as ChatSettings,
+    audit: (migratePersisted('audit', src.audit) as ToolAuditEntry[]).slice(-MAX_AUDIT),
+  };
 }
 
 function openUserDb(userId: string): Promise<IDBDatabase> {
@@ -221,7 +248,7 @@ function openUserDb(userId: string): Promise<IDBDatabase> {
 export class PersistentUserStore implements UserDataStore {
   readonly kind = 'persistent' as const;
   private dbPromise: Promise<IDBDatabase> | null = null;
-  private fallback: StoredBlob = { conversations: {}, settings: {}, audit: [] };
+  private fallback: StoredBlob = { schemaVersion: CURRENT_SCHEMA_VERSION, conversations: {}, settings: {}, audit: [] };
 
   constructor(readonly userId: string) {
     if (!userId) throw new Error('PersistentUserStore requires a userId');
@@ -242,11 +269,7 @@ export class PersistentUserStore implements UserDataStore {
         req.onerror = () => reject(req.error);
       });
       if (blob && typeof blob === 'object') {
-        this.fallback = {
-          conversations: blob.conversations || {},
-          settings: blob.settings || {},
-          audit: Array.isArray(blob.audit) ? blob.audit : [],
-        };
+        this.fallback = migrateStoredBlob(blob);
       }
     } catch {
       /* use in-memory fallback when IndexedDB is unavailable */
@@ -255,12 +278,13 @@ export class PersistentUserStore implements UserDataStore {
   }
 
   private async writeBlob(next: StoredBlob): Promise<void> {
-    this.fallback = next;
+    const versioned: StoredBlob = { ...next, schemaVersion: CURRENT_SCHEMA_VERSION };
+    this.fallback = versioned;
     try {
       const db = await this.db();
       await new Promise<void>((resolve, reject) => {
         const t = db.transaction('kv', 'readwrite');
-        const req = t.objectStore('kv').put(next, 'state');
+        const req = t.objectStore('kv').put(versioned, 'state');
         req.onsuccess = () => resolve();
         req.onerror = () => reject(req.error);
       });

@@ -22,6 +22,7 @@ import { CORE_TOOLS } from './tools/core-tools';
 import { PDF_EXTRA_TOOLS } from './tools/pdf-tools';
 import { FILE_TOOLS } from './tools/file-tools';
 import { TEXT_TOOLS } from './tools/text-tools';
+import { WRITING_TOOLS } from './tools/writing-tools';
 import { IMAGE_TOOLS } from './tools/image-workflows';
 import { WEB_TOOLS } from './tools/web-tools';
 import { IMAGEGEN_TOOLS } from './tools/imggen-tools';
@@ -48,6 +49,11 @@ import { mountPrivacyPill } from './ui/privacy-pill';
 import { mountRuntimePill, mountGuestBadge, openStorageSidebar, mountStorageSidebar, unmountStorageSidebar } from './ui/storage-modal';
 import { ingestFile, terminateOcrWorker } from './context/attachments';
 import { createAgent } from './agent/loop';
+import { SKILLS } from './agent/skills';
+import { MetricsRing } from './diagnostics/metrics';
+import { runDoctor, formatDoctorReport } from './diagnostics/doctor';
+import { SessionMemoryStore, type SavedSession } from './storage/memory';
+import { resolveHookProfile, isToolHookProfile, type ToolHookProfile } from './tools/hooks';
 import type { HarnessRuntime } from './tools/runtime';
 import { PrivacyController } from './web/privacy';
 import * as webLookupApi from './ai/webLookup/index';
@@ -61,6 +67,8 @@ import type {
   ArtifactCard, AttachmentRecord, AuthState, ChatSettings, ConversationRecord, ModelManifest,
   PrivacyMode, StoredMessage,
 } from './types';
+
+const HARNESS_VERSION = '1.1.0';
 
 const WORKER_URLS: SchedulerWorkerUrls = {
   llm: '/harness/dist/llm.worker.js',
@@ -88,6 +96,8 @@ let currentAuth: AuthState = readAuthState();
 let userStore: UserDataStore = createUserDataStore(currentAuth);
 const prefs = new PrefsStore(userStore, currentAuth.userId);
 const privacy = new PrivacyController(prefs);
+const sessionMemory = new SessionMemoryStore(userStore);
+const metrics = new MetricsRing(600);
 let currentConversationId = '';
 
 const authListeners = new Set<(auth: AuthState, store: UserDataStore) => void>();
@@ -98,6 +108,8 @@ function refreshAuth(): void {
   if (!changed) return;
   currentAuth = next;
   userStore = createUserDataStore(next);
+  sessionMemory.rebind(userStore);
+  metrics.clear();
   prefs.clearView();
   if (sheetSession.hasActive()) sheetSession.clearView();
   void prefs.rebind(userStore, next.userId).then(() => {
@@ -174,6 +186,23 @@ async function saveRollingSummary(text: string, facts: Record<string, unknown>, 
   });
 }
 
+function recentFromStored(messages: StoredMessage[]): Array<{ role: 'user' | 'assistant'; content: string }> {
+  return messages
+    .map((m) => ({
+      role: (m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: String(m.role === 'assistant' ? (m.text || '') : (m.prompt || m.text || '')),
+    }))
+    .filter((m) => m.content.trim().length > 0);
+}
+
+async function saveCurrentSession(title?: string): Promise<SavedSession> {
+  const messages = await loadCurrentChat();
+  const history = recentFromStored(messages);
+  const facts = extractProtectedFacts(history);
+  const built = summarizeTurns(history, facts);
+  return sessionMemory.save({ title, summary: built.text, facts: built.protectedFacts || facts, messageCount: history.length });
+}
+
 /* ------------------------------ runtime services ------------------------------ */
 
 let attachments: AttachmentRecord[] = [];
@@ -209,6 +238,9 @@ const runtime: HarnessRuntime = {
     return `Workspace: ${brand} · ${ws.team.length} people${people ? `: ${people}` : ''} · ${ws.docs.length} saved documents · mode ${ws.mode || 'company'}.`;
   },
   getCurrentModule: () => (location.hash || '#/').replace(/^#\/?/, '').split('/')[0] || 'home',
+  getHookProfile: () => resolveHookProfile(prefs.get('hookProfile', 'standard')),
+  metrics: { record: (kind, name, data) => metrics.record(kind, name, data) },
+  memory: sessionMemory,
 };
 
 const registry = new ToolRegistry([
@@ -216,6 +248,7 @@ const registry = new ToolRegistry([
   ...PDF_EXTRA_TOOLS,
   ...FILE_TOOLS,
   ...TEXT_TOOLS,
+  ...WRITING_TOOLS,
   ...IMAGE_TOOLS,
   ...WEB_TOOLS,
   ...IMAGEGEN_TOOLS,
@@ -341,6 +374,12 @@ export interface QuikHarnessApi {
     load: () => Promise<StoredMessage[]>;
     newChat: () => Promise<void>;
     saveSummary: typeof saveRollingSummary;
+    saveSession: (title?: string) => Promise<SavedSession>;
+    sessions: () => Promise<SavedSession[]>;
+    activeSession: () => Promise<SavedSession | null>;
+    resumeSession: (query: string) => Promise<SavedSession | null>;
+    forgetSession: (query: string) => Promise<boolean>;
+    clearMemory: () => Promise<void>;
   };
   context: {
     build: typeof buildContext;
@@ -386,14 +425,47 @@ export interface QuikHarnessApi {
   };
 }
 
+async function buildDoctor(): Promise<ReturnType<typeof runDoctor>> {
+  const browser = checkBrowserSupport(latestCaps || undefined);
+  const origin = checkOriginContext();
+  const caps = latestCaps || await probeDevice().catch(() => null);
+  const metas = await listMeta().catch(() => ({} as Record<string, unknown>));
+  return runDoctor({
+    appVersion: HARNESS_VERSION,
+    browser,
+    origin,
+    slots: scheduler.getDiagnostics(),
+    storage: userStore
+      ? { kind: userStore.kind, persisted: caps ? caps.persisted : undefined, quota: caps ? caps.storageQuota : undefined, usage: caps ? caps.storageUsage : undefined }
+      : null,
+    registry,
+    hooksProfile: resolveHookProfile(prefs.get('hookProfile', 'standard')),
+    skills: SKILLS,
+    modelCount: MODEL_MANIFESTS.length,
+    cachedModels: Object.keys(metas || {}).length,
+  });
+}
+
 const api: QuikHarnessApi & Record<string, unknown> = {
-  version: '1.0.0',
+  version: HARNESS_VERSION,
   scheduler,
   modelRuntime,
   diagnostics: {
     slots: () => scheduler.getDiagnostics(),
     slot: (slotId: 'chat' | 'vision' | 'imggen' | 'voice' = 'chat') => scheduler.getSlotDiagnostics(slotId),
     origin: checkOriginContext,
+    audit: (limit = 50) => userStore.getToolAudit(limit),
+    metrics: () => metrics.summary(),
+    metricsEvents: () => metrics.export(),
+    clearMetrics: () => metrics.clear(),
+    hooks: () => resolveHookProfile(prefs.get('hookProfile', 'standard')),
+    setHookProfile: (profile: string): ToolHookProfile => {
+      const next: ToolHookProfile = isToolHookProfile(profile) ? profile : 'standard';
+      prefs.set('hookProfile', next);
+      return next;
+    },
+    doctor: buildDoctor,
+    report: async () => formatDoctorReport(await buildDoctor()),
   },
   storageHealth,
   models: {
@@ -469,6 +541,21 @@ const api: QuikHarnessApi & Record<string, unknown> = {
     load: loadCurrentChat,
     newChat: startNewPersistedChat,
     saveSummary: saveRollingSummary,
+    saveSession: saveCurrentSession,
+    sessions: () => sessionMemory.list(),
+    activeSession: () => sessionMemory.getActive(),
+    resumeSession: async (query: string) => {
+      const entry = await sessionMemory.find(query);
+      if (!entry) return null;
+      await sessionMemory.setActive(entry.id);
+      return entry;
+    },
+    forgetSession: async (query: string) => {
+      const entry = await sessionMemory.find(query);
+      if (!entry) return false;
+      return sessionMemory.remove(entry.id);
+    },
+    clearMemory: () => sessionMemory.clear(),
   },
   context: {
     build: buildContext,
@@ -489,6 +576,7 @@ const api: QuikHarnessApi & Record<string, unknown> = {
   attachments: attachmentsApi,
   runtime,
   agent,
+  writing: { tools: WRITING_TOOLS },
   privacy,
   documents: documentsApi,
   intent: intentApi,

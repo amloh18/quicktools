@@ -66,6 +66,7 @@ Add "sheetId" to any op (or top-level) when working on a non-active sheet.`;
 export const SHEET_TOOLS: ToolDef[] = [
   {
     name: 'sheet.create',
+    aliases: ['create spreadsheet', 'new spreadsheet', 'make spreadsheet', 'create sheet', 'budget spreadsheet'],
     description: 'Create a local spreadsheet in the right sidebar from a starter template or custom column spec. Templates: ' + templateSummaries().map((t) => `${t.id} (${t.name})`).join(', ') + '. Use this before sheet.apply_patch when no sheet is open.',
     permission: 'write_local',
     domains: ['sheets', 'docs'],
@@ -245,6 +246,7 @@ export const SHEET_TOOLS: ToolDef[] = [
   },
   {
     name: 'sheet.audit_formulas',
+    aliases: ['check formulas', 'check the formulas', 'formula check', 'formula errors', 'audit formulas', 'formula audit'],
     description: 'Audit the open spreadsheet for broken formulas (#DIV/0!, #REF!, #NAME?), missing totals, empty formula cells and duplicate rows.',
     permission: 'read',
     domains: ['sheets', 'docs'],

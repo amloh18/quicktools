@@ -163,7 +163,7 @@ export class ToolRegistry {
       description: 'Find more local tools by keyword when the tools listed for this request are not enough. Returns matching tool names, descriptions and JSON schemas.',
       permission: 'read',
       executionLocation: 'browser',
-      domains: ['workspace', 'docs', 'sheets', 'pdf_files', 'image_studio', 'image_gen', 'text_tools', 'web'],
+      domains: ['workspace', 'docs', 'sheets', 'pdf_files', 'image_studio', 'image_gen', 'text_tools', 'writing', 'web'],
       parameters: {
         type: 'object',
         properties: { query: { type: 'string', description: 'What you want to do, for example "merge pdf", "split pdf", "batch convert images to webp", "remove background", "extract keywords"' } },

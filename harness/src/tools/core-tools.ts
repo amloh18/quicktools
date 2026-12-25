@@ -144,6 +144,7 @@ export const CORE_TOOLS: ToolDef[] = [
   {
     name: 'pdf.scan_and_extract',
     description: 'Read an attached PDF locally: extract text (with OCR fallback for scanned pages), index it, and return a structured summary with fields, amounts and dates. Read-only.',
+    aliases: ['pdf scan', 'scan pdf', 'scanned pdf', 'extract from pdf', 'ocr pdf', 'extract the total'],
     permission: 'read',
     domains: ['pdf_files'],
     composite: true,

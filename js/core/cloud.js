@@ -73,10 +73,18 @@ var Cloud = (function () {
   }
 
   async function api(pathname, opts = {}) {
+    const controller = new AbortController();
+    const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 20000;
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    if (opts.signal) {
+      if (opts.signal.aborted) controller.abort();
+      else opts.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
     const init = {
       method: opts.method || 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/json', ...(opts.headers || {}) },
+      signal: controller.signal,
     };
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
@@ -86,7 +94,10 @@ var Cloud = (function () {
     try {
       response = await fetch(API + pathname, init);
     } catch (err) {
-      throw new CloudError(0, 'network', { detail: err && err.message });
+      const timedOut = Boolean(err && err.name === 'AbortError' && !(opts.signal && opts.signal.aborted));
+      throw new CloudError(0, timedOut ? 'timeout' : 'network', { detail: timedOut ? 'Request timed out.' : (err && err.message) });
+    } finally {
+      window.clearTimeout(timer);
     }
     const type = response.headers.get('content-type') || '';
     if (!type.includes('application/json')) {
@@ -714,8 +725,9 @@ var Cloud = (function () {
 
   function startPolling() {
     if (state.pollTimer) return;
-    state.pollTimer = window.setInterval(() => { pollTick(false); }, 6000);
-    state.cursorTimer = window.setInterval(() => { if (state.activeTeamId) paintCursors(); }, 1500);
+    /* No background polling while the tab is hidden. */
+    state.pollTimer = window.setInterval(() => { if (document.visibilityState === 'visible') pollTick(false); }, 6000);
+    state.cursorTimer = window.setInterval(() => { if (document.visibilityState === 'visible' && state.activeTeamId) paintCursors(); }, 1500);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && state.enabled) pollTick(true);
     });

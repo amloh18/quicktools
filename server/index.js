@@ -47,13 +47,67 @@ const validUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', String(process.env.TRUST_PROXY || '0') === '0' ? false : 1);
-app.use(express.json({ limit: `${MAX_WORKSPACE_MB}mb` }));
+/* Content Security Policy shared by the API and the server-rendered app.
+   Third-party origins: Google AdSense (after consent), Google Fonts (after
+   consent), and the jsDelivr / Hugging Face model and library downloads used
+   by the local AI and document engines. */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google https://cdn.jsdelivr.net",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' blob: data: https:",
+  "frame-src 'self' blob: data: https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+/* Clients send at most a small JSON body everywhere except workspace sync and
+   share creation, which have their own larger limits below. Keeping the default
+   small stops an anonymous 20 MB parse on the first endpoint it reaches. */
+const smallJson = express.json({ limit: '256kb' });
+const workspaceJson = express.json({ limit: `${MAX_WORKSPACE_MB}mb` });
+const shareJson = express.json({ limit: '12mb' });
+app.use((req, res, next) => {
+  if (req.method === 'PUT' && req.path === '/api/workspace') return next();
+  if (req.method === 'POST' && req.path === '/api/shares') return next();
+  return smallJson(req, res, next);
+});
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', CSP);
+  if (COOKIE_SECURE) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+
+/* Request IDs and structured access logs. Logs contain method, path (never the
+   query string, cookies or body) and timings only. */
+app.use((req, res, next) => {
+  const startedMs = Date.now();
+  const incoming = String(req.get('x-request-id') || '').slice(0, 64);
+  const requestId = /^[A-Za-z0-9._-]{8,64}$/.test(incoming) ? incoming : crypto.randomUUID();
+  req.requestId = requestId;
+  res.setHeader('X-Request-Id', requestId);
+  if (req.path.startsWith('/api')) res.setHeader('Cache-Control', 'no-store');
+  res.on('finish', () => {
+    const isApi = req.path.startsWith('/api');
+    if (!isApi && res.statusCode < 400 && req.method === 'GET') return;
+    writeLog(res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info', {
+      requestId,
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      ms: Date.now() - startedMs,
+    });
+  });
   next();
 });
 
@@ -62,6 +116,12 @@ const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex'
 const randomId = (prefix) => prefix + crypto.randomBytes(18).toString('base64url');
 const days = (n) => `${n} days`;
 const nowIso = () => new Date().toISOString();
+/** One JSON object per line. Never pass secrets, query strings or message bodies. */
+function writeLog(level, fields) {
+  const line = `${JSON.stringify({ at: nowIso(), level, ...fields })}\n`;
+  if (level === 'error' || level === 'warn') process.stderr.write(line);
+  else process.stdout.write(line);
+}
 
 function parseCookies(header) {
   const out = {};
@@ -191,6 +251,7 @@ function timingSafeEqualText(a, b) {
 
 function sameOrigin(req, res, next) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  if (String(req.get('sec-fetch-site') || '').toLowerCase() === 'cross-site') return fail(res, 403, 'bad_origin');
   const origin = req.get('origin');
   if (!origin) return next();
   if (EXPECTED_ORIGINS.includes(origin)) return next();
@@ -211,6 +272,7 @@ function rateLimit(name, max, windowMs) {
     const now = Date.now();
     const bucket = buckets.get(key);
     if (!bucket || bucket.reset < now) {
+      if (buckets.size >= 20000) buckets.delete(buckets.keys().next().value);
       buckets.set(key, { count: 1, reset: now + windowMs });
       return next();
     }
@@ -224,6 +286,7 @@ setInterval(() => {
   for (const [key, bucket] of buckets) if (bucket.reset < now) buckets.delete(key);
 }, 600000).unref();
 
+app.use('/api/auth/register/options', rateLimit('register', 20, 600000));
 app.use('/api/auth', rateLimit('auth', 40, 600000));
 app.use('/api/session/guest', rateLimit('guest', 30, 600000));
 
@@ -700,10 +763,11 @@ app.get('/api/regions', rateLimit('regions', 120, 600000), async (req, res, next
 });
 
 /* ---------------- health and session ---------------- */
-app.get('/api/health', async (req, res) => {
+app.get('/api/health', rateLimit('health', 120, 60000), async (req, res) => {
   try {
     await query('select 1');
-    res.json({ ok: true, time: nowIso(), rpId: RP_ID });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, time: nowIso() });
   } catch (err) {
     res.status(503).json({ ok: false, error: 'db_unavailable' });
   }
@@ -817,7 +881,7 @@ app.get('/api/workspace', requireSession, async (req, res, next) => {
   }
 });
 
-app.put('/api/workspace', requireSession, async (req, res, next) => {
+app.put('/api/workspace', requireSession, workspaceJson, async (req, res, next) => {
   try {
     const body = req.body || {};
     const data = body.data;
@@ -1430,28 +1494,26 @@ app.post('/api/auth/register/options', requireSession, async (req, res, next) =>
     if (!email) return fail(res, 400, 'invalid_email');
     const displayName = String((req.body && req.body.displayName) || '').trim().slice(0, 80) || email.split('@')[0];
 
-    let user = (await query('select * from users where email = $1', [email])).rows[0];
+    /* No user row is written here. The account is created only after the
+       passkey attestation verifies (see /api/auth/register/verify), so an
+       abandoned or failed sign-up cannot reserve an email address. */
+    const user = (await query('select * from users where email = $1', [email])).rows[0] || null;
     if (user) {
       const creds = await query('select count(*)::int as count from webauthn_credentials where user_id = $1', [user.id]);
       if (creds.rows[0].count > 0) return fail(res, 409, 'account_exists');
-      await query('update users set display_name = $2, updated_at = now() where id = $1', [user.id, displayName]);
-      user = { ...user, display_name: displayName };
-    } else {
-      user = (await query(
-        `insert into users (email, display_name) values ($1, $2) returning *`,
-        [email, displayName]
-      )).rows[0];
     }
 
-    const existing = await query(
-      `select credential_id, transports from webauthn_credentials where user_id = $1`,
-      [user.id]
-    );
+    const existing = user
+      ? await query(
+        `select credential_id, transports from webauthn_credentials where user_id = $1`,
+        [user.id]
+      )
+      : { rows: [] };
 
     const options = await generateRegistrationOptions({
       rpName: RP_NAME,
       rpID: RP_ID,
-      userID: Buffer.from(user.id.replace(/-/g, ''), 'hex'),
+      userID: crypto.randomBytes(16),
       userName: email,
       userDisplayName: displayName,
       attestationType: 'none',
@@ -1473,13 +1535,13 @@ app.post('/api/auth/register/options', requireSession, async (req, res, next) =>
       [
         challengeId,
         options.challenge,
-        user.id,
+        user ? user.id : null,
         JSON.stringify({ email, displayName }),
         `${CHALLENGE_MINUTES} minutes`,
       ]
     );
     setChallengeCookie(res, challengeId);
-    res.json({ options, user: { id: user.id, email, displayName } });
+    res.json({ options, user: { email, displayName } });
   } catch (err) {
     next(err);
   }
@@ -1499,8 +1561,10 @@ app.post('/api/auth/register/verify', requireSession, async (req, res, next) => 
     clearChallengeCookie(res);
     if (!found.rowCount) return fail(res, 400, 'challenge_expired');
     const challenge = found.rows[0];
-    const user = (await query('select * from users where id = $1', [challenge.user_id])).rows[0];
-    if (!user) return fail(res, 400, 'unknown_user');
+    const payload = challenge.payload && typeof challenge.payload === 'object' ? challenge.payload : {};
+    const email = validEmail(payload.email);
+    const displayName = String(payload.displayName || '').trim().slice(0, 80) || (email ? email.split('@')[0] : '');
+    if (!email) return fail(res, 400, 'challenge_expired');
 
     let verification;
     try {
@@ -1522,6 +1586,28 @@ app.post('/api/auth/register/verify', requireSession, async (req, res, next) => 
     const credential = info.credential;
     if (!credential || !credential.id || !credential.publicKey) {
       return fail(res, 400, 'unsupported_authenticator');
+    }
+
+    /* The address is not proven by an email round-trip yet. This step only
+       makes sure the row appears after a verified passkey, never before. */
+    let user = (await query('select * from users where email = $1', [email])).rows[0];
+    if (user) {
+      const creds = await query('select count(*)::int as count from webauthn_credentials where user_id = $1', [user.id]);
+      if (creds.rows[0].count > 0) return fail(res, 409, 'account_exists');
+      user = (await query(
+        'update users set display_name = $2, updated_at = now() where id = $1 and display_name = $3 returning *',
+        [user.id, displayName, user.display_name]
+      )).rows[0] || user;
+    } else {
+      const inserted = await query(
+        'insert into users (email, display_name) values ($1, $2) on conflict (email) do nothing returning *',
+        [email, displayName]
+      ).catch((err) => {
+        if (err && err.code === '23505') return { rows: [] };
+        throw err;
+      });
+      if (!inserted.rows.length) return fail(res, 409, 'account_exists');
+      user = inserted.rows[0];
     }
 
     const saved = await query(
@@ -1813,8 +1899,18 @@ async function authorizeShare(req, res, row) {
   if (settings.passwordHash) {
     const session = await loadSession(req).catch(() => null);
     if (!isShareOwner(session, row)) {
-      const given = String(req.get('x-share-password') || req.query.password || '');
-      if (!given || sha256(given) !== settings.passwordHash) {
+      // The password arrives only in a header, never in the URL (it would end up
+      // in access logs and browser history). New shares use scrypt; old shares
+      // with a single SHA-256 digest still open.
+      const given = String(req.get('x-share-password') || '');
+      if (!given) {
+        res.status(401).json({ error: 'password_required', requiresPassword: true });
+        return null;
+      }
+      const ok = String(settings.passwordHash).startsWith('scrypt$')
+        ? await verifyPassword(given, settings.passwordHash)
+        : timingSafeEqualText(sha256(given), settings.passwordHash);
+      if (!ok) {
         res.status(401).json({ error: 'password_required', requiresPassword: true });
         return null;
       }
@@ -1823,7 +1919,7 @@ async function authorizeShare(req, res, row) {
   return row;
 }
 
-app.post('/api/shares', requireSession, rateLimit('sharecreate', 60, 600000), async (req, res, next) => {
+app.post('/api/shares', requireSession, rateLimit('sharecreate', 60, 600000), shareJson, async (req, res, next) => {
   try {
     const body = req.body || {};
     const kind = body.kind === 'sign' ? 'sign' : 'view';
@@ -1838,9 +1934,15 @@ app.post('/api/shares', requireSession, rateLimit('sharecreate', 60, 600000), as
     if (Buffer.byteLength(raw) > 12 * 1024 * 1024) return fail(res, 413, 'share_too_large');
     const password = String(body.password || '').slice(0, 120);
     const owner = shareOwner(req);
+    const active = await query(
+      `select count(*)::int as count from shares
+        where owner_kind = $1 and owner_id = $2 and status = 'active' and expires_at > now()`,
+      [owner.kind, owner.id]
+    );
+    if (Number(active.rows[0].count) >= 100) return fail(res, 429, 'share_limit_reached');
     const token = randomId('shr_');
     const settings = {
-      passwordHash: password ? sha256(password) : '',
+      passwordHash: password ? await hashPassword(password) : '',
       message: String(body.message || '').slice(0, 600),
     };
     const inserted = await query(
@@ -2261,7 +2363,9 @@ app.post('/api/agent/sources/:id/crawled', requireAgent, async (req, res, next) 
 
 /* ---------------- static app (local development) ---------------- */
 if (SERVE_STATIC) {
-  const blocked = /^\/(server|docs|node_modules|\.git|\.env|package(?:-lock)?\.json)/;
+  /* Only the browser app is public. Source, tests, server code, docs, tooling
+     files and dot-folders are never served as static files. */
+  const blocked = /^\/(server|docs|src|node_modules|scripts|\.github|\.freebuff|\.cloud-attachments|harness\/(?:src|test|vendor|evals|build\.mjs)|package(?:-lock)?\.json|Dockerfile|docker-compose\.yml|nginx\.conf|(?:README|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|AGENTS)\.md|LICENSE\.txt|tsconfig(?:\.worker)?\.json)|\/\.[^/]|^\/\./;
   app.use((req, res, next) => {
     if (blocked.test(req.path)) return res.status(404).end();
     return next();
@@ -2275,9 +2379,14 @@ if (SERVE_STATIC) {
     return cachedIndexHtml;
   }
   app.get('*', (req, res, next) => {
+    /* A request that looks like a file (logo.png, app.js, data.json) is a real
+       404 when the file is missing. It must never fall back to HTML. */
+    if (/\.[a-z0-9]{1,8}$/i.test(req.path)) return next();
     if (!req.accepts('html')) return next();
     try {
+      const meta = QDSeo.resolveSeoMeta(req.path);
       const html = QDSeo.injectIntoHtml(readIndexHtml(), req.path);
+      res.status(meta.notFound ? 404 : 200);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache');
       return res.send(html);
@@ -2287,10 +2396,21 @@ if (SERVE_STATIC) {
   });
 }
 
+app.use('/api', (req, res) => fail(res, 404, 'not_found'));
+
 app.use((err, req, res, next) => {
-  if (err && err.type === 'entity.too.large') return fail(res, 413, 'workspace_too_large');
-  console.error(new Date().toISOString(), req.method, req.originalUrl, err && err.stack ? err.stack : err);
   if (res.headersSent) return next(err);
+  if (err && err.type === 'entity.too.large') return fail(res, 413, 'workspace_too_large');
+  if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) return fail(res, 400, 'invalid_json');
+  console.error(JSON.stringify({
+    at: nowIso(),
+    level: 'error',
+    requestId: req.requestId || '',
+    method: req.method,
+    path: req.path,
+    message: String(err && err.message ? err.message : err).slice(0, 500),
+    stack: err && err.stack ? String(err.stack).split('\n').slice(0, 6).join('\n') : '',
+  }));
   return fail(res, 500, 'server_error');
 });
 
@@ -2307,29 +2427,60 @@ async function verifyDatabase() {
   }
 }
 
+function checkProductionConfig() {
+  const warnings = [];
+  if (!COOKIE_SECURE) warnings.push('COOKIE_SECURE is not 1; session cookies will not be Secure.');
+  if (!/^https:\/\//.test(RP_ORIGIN)) warnings.push('RP_ORIGIN is not https; passkeys need HTTPS in production.');
+  if (!AGENT_TOKEN) warnings.push('AGENT_TOKEN is not set; agent endpoints are disabled.');
+  else if (/replace|change-me|placeholder/i.test(AGENT_TOKEN)) warnings.push('AGENT_TOKEN looks like a placeholder; generate a random token with openssl rand -hex 32.');
+  for (const warning of warnings) console.warn(JSON.stringify({ at: nowIso(), level: 'warn', message: warning }));
+}
+
+if (process.env.NODE_ENV === 'production') checkProductionConfig();
+
 const server = app.listen(PORT, () => {
-  console.log(`QuikTools API on :${PORT} — rpID=${RP_ID} origin=${RP_ORIGIN}`);
+  writeLog('info', { message: `QuikTools API on :${PORT} — rpID=${RP_ID} origin=${RP_ORIGIN}` });
   if (!AGENT_TOKEN) console.warn('AGENT_TOKEN is not set; agent endpoints are disabled.');
   verifyDatabase();
 });
+/* Keep Node's header timeout above the keep-alive timeout so idle sockets cannot
+   race with the proxy (nginx reads with a 60 s timeout). */
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.requestTimeout = 60000;
 
 const pruneTimer = setInterval(() => {
   prune().then((result) => {
     if (result.sessions || result.guests || result.workspaces || result.challenges) {
-      console.log('Pruned expired rows:', result);
+      writeLog('info', { message: 'Pruned expired rows', result });
     }
   }).catch((err) => console.warn('Prune failed:', err.message));
 }, 3600000);
 pruneTimer.unref();
 
+let shuttingDown = false;
 function shutdown(signal) {
-  console.log(`${signal} received, closing server.`);
+  if (shuttingDown) return;
+  shuttingDown = true;
+  writeLog('info', { message: `${signal} received, closing server.` });
+  clearInterval(pruneTimer);
   server.close(() => {
     pool.end().finally(() => process.exit(0));
   });
-  setTimeout(() => process.exit(1), 10000).unref();
+  if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+  setTimeout(() => {
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+    process.exit(1);
+  }, 10000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  console.error(JSON.stringify({ at: nowIso(), level: 'error', message: 'Unhandled rejection', detail: String(reason && reason.message ? reason.message : reason).slice(0, 500) }));
+});
+process.on('uncaughtException', (err) => {
+  console.error(JSON.stringify({ at: nowIso(), level: 'error', message: 'Uncaught exception', detail: String(err && err.message ? err.message : err).slice(0, 500), stack: err && err.stack ? String(err.stack).split('\n').slice(0, 6).join('\n') : '' }));
+  shutdown('uncaughtException');
+});
 
 module.exports = app;

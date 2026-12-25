@@ -22,7 +22,7 @@ const common = {
   logLevel: 'warning',
   legalComments: 'none',
   sourcemap: false,
-  minify: false,
+  minify: true,
   define: { 'process.env.NODE_ENV': '"production"' },
 };
 

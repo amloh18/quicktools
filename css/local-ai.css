@@ -1379,3 +1379,91 @@ input.ds-field-ai,textarea.ds-field-ai,select.ds-field-ai{
   .lai-web-spinner{animation:none !important}
   .pet[data-mascot-state="waiting_for_user"]::after{animation:none !important;opacity:.35}
 }
+
+/* ============================================================
+   Mobile Local AI layout: compact header, icon-only buttons,
+   one-row composer, safe-area padding.
+   ============================================================ */
+.lai-toolbar-actions .btn,
+.lai-compose-btns .btn,
+.lai-chev-btn,
+.lai-send-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.lai-toolbar-actions .btn .ico,
+.lai-compose-btns .btn .ico{width:14px;height:14px}
+
+@media (max-width:640px){
+  /* Page and surface fill the screen; bottom padding clears the home indicator */
+  .lai-page{padding:0 6px calc(8px + env(safe-area-inset-bottom, 0px)) 0}
+  .lai-surface{border-radius:14px;padding:10px 10px calc(8px + env(safe-area-inset-bottom, 0px))}
+  .lai-chat-shell{gap:7px}
+
+  /* Header: crumbs on the left, every action icon-only on one line */
+  .lai-surface > .page-toolbar{flex-wrap:nowrap;align-items:center;gap:6px;padding-bottom:7px;margin-bottom:8px;min-height:0}
+  .lai-surface > .page-toolbar .crumbs{width:auto;flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow:hidden;white-space:nowrap;padding:0;gap:4px;font-size:10.5px}
+  .lai-surface > .page-toolbar .crumb{white-space:nowrap}
+  .lai-surface > .page-toolbar .crumb.is-current{max-width:none;overflow:hidden;text-overflow:ellipsis}
+  .lai-surface > .page-toolbar .page-tools{width:auto;flex:0 0 auto;flex-wrap:nowrap;justify-content:flex-end;gap:4px}
+  .lai-surface .lai-toolbar-actions{flex-wrap:nowrap;gap:4px}
+  .lai-surface .page-tools .btn{flex:0 0 auto;min-width:32px;min-height:32px;padding:6px 8px;gap:0;font-size:12px}
+  .lai-surface .page-tools .btn .lai-btn-text{display:none}
+  /* Harness pills (inside the badge wrapper) collapse to their status dot */
+  .lai-surface .page-tools .qt-breadcrumb-badges,
+  .lai-surface .page-tools .qt-topbar-badges{flex-wrap:nowrap;gap:4px}
+  .lai-surface .page-tools .qt-pill{font-size:0;line-height:0;gap:0;min-width:30px;min-height:30px;padding:6px;justify-content:center}
+  .lai-surface .page-tools .qt-privacy-pill::before{content:"";width:8px;height:8px;border-radius:50%;background:#16a34a;display:block}
+  .lai-surface .page-tools .qt-privacy-pill[data-privacy="air-gapped"]::before{background:#14532d}
+  .lai-surface .page-tools .qt-privacy-pill[data-privacy="local-first"]::before{background:#16a34a}
+  .lai-surface .page-tools .qt-privacy-pill[data-privacy="connected"]::before{background:#2563eb}
+  .lai-surface .page-tools .qt-runtime-pill .qt-pill-label{display:none}
+  .lai-surface .page-tools .qt-runtime-pill .qt-pill-dot{width:8px;height:8px}
+
+  /* Idle stage: smaller hero and tighter spacing */
+  .lai-center-stage{gap:9px;padding:4px 0 8px;justify-content:center}
+  .lai-hero-head{gap:4px}
+  .lai-hero-pip .pet-svg{width:44px;height:44px}
+  .lai-hero-head h1{font-size:1.3rem;line-height:1.22}
+  .lai-hero-head p{font-size:12px;line-height:1.45;max-width:300px}
+
+  /* Mode chips and starters scroll sideways on one line instead of wrapping */
+  .lai-filters-bar,.lai-filters-bar.is-compact{max-width:100%;gap:5px;min-width:0}
+  .lai-modes{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;width:100%;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .lai-modes::-webkit-scrollbar{display:none}
+  .lai-mode-chip{padding:6px 11px;font-size:11px;min-height:30px}
+  .lai-starters{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;max-width:100%;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .lai-starters::-webkit-scrollbar{display:none}
+  .lai-starter{flex:0 0 auto;white-space:nowrap;padding:6px 11px}
+
+  /* Composer: compact box, icon-only actions on one row, no helper footer */
+  .lai-compose-box{padding:8px 9px 7px;gap:4px;border-radius:14px;max-width:100%}
+  .lai-compose-row{gap:4px}
+  .lai-chat-input{font-size:16px;line-height:1.4;padding:2px 1px 0;min-height:44px}
+  .lai-compose-btns{flex-wrap:nowrap;align-items:center;gap:4px}
+  .lai-compose-left,.lai-compose-right{flex-wrap:nowrap;gap:2px;min-width:0}
+  .lai-compose-right{margin-left:auto}
+  .lai-compose-btns .lai-min-btn,
+  .lai-compose-btns .lai-web-pill{padding:6px;min-width:32px;min-height:32px;gap:0}
+  .lai-compose-btns .lai-min-btn .lai-btn-text,
+  .lai-compose-btns .lai-web-pill .lai-btn-text{display:none}
+  .lai-chev-btn{padding:6px;min-width:32px;min-height:32px;gap:0}
+  .lai-chev-btn .lai-chev-text{display:none}
+  .lai-send-btn,.lai-stop-btn{padding:6px 11px;min-height:32px;min-width:36px;gap:0}
+  .lai-send-btn .lai-btn-text,.lai-stop-btn .lai-btn-text{display:none}
+  .lai-compose-foot{display:none}
+
+  /* Thread and document bar */
+  .lai-thread{padding:6px 2px}
+  .lai-bubble{padding:9px 11px;font-size:12.5px}
+  .lai-doc-bar{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:6px 9px;scrollbar-width:none}
+  .lai-doc-bar::-webkit-scrollbar{display:none}
+  .lai-error,.lai-status-banner{padding:7px 9px;font-size:11.5px}
+
+  /* The floating mascot duplicates the page status on the Local AI screen */
+  body[data-view="local-ai"] #qdAiFloatProgress{display:none !important}
+}
+
+@media (max-width:640px){
+  /* Other screens keep the floating mascot but as a small ring only, above the safe area */
+  body:not([data-view="local-ai"]) .qd-ai-float{right:12px;bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+  body:not([data-view="local-ai"]) .qd-ai-float-pill{display:none}
+  body:not([data-view="local-ai"]) .qd-ai-float-ring{width:48px;height:48px}
+}

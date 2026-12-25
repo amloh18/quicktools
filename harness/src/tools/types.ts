@@ -41,6 +41,8 @@ export interface ToolResult {
   needsInput?: { question: string; options: ToolInputOption[] };
   steps?: string[];
   error?: string;
+  /** The tool already produced the final answer; the agent returns its summary without another model turn. */
+  directResponse?: boolean;
 }
 
 export interface ToolMetadata {

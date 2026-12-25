@@ -257,8 +257,14 @@ const WritingUI = (function () {
   const saved = loadPrefs();
   const initialTool = toolById(saved.tool || 'paraphraser');
   const initialTab = (initialTool.tabs.find((t) => t.id === saved.mode) || initialTool.tabs[0]).id;
+  function defaultSelectFor(tool) {
+    if (!tool.select) return 'auto';
+    if (tool.id === 'translate') return 'Spanish';
+    return tool.select.options[0].id;
+  }
+
   const initialSelect = initialTool.select
-    ? ((initialTool.select.options.find((o) => o.id === saved.selectVal) || initialTool.select.options[0]).id)
+    ? ((initialTool.select.options.find((o) => o.id === saved.selectVal) || { id: defaultSelectFor(initialTool) }).id)
     : 'auto';
 
   const S = {
@@ -577,8 +583,12 @@ const WritingUI = (function () {
 
   function cleanLlmRewrite(text) {
     return String(text || '')
-      .replace(/^(?:here\s+is|sure[,!.]?|output|rewritten\s+text|humanized\s+text|translation|summary)\s*:\s*/i, '')
-      .replace(/^["'`]+|["'`]+$/g, '')
+      .replace(/^\s*```[a-z]*\s*/i, '').replace(/```\s*$/i, '')
+      .replace(/^sure[,!.]?\s*/i, '')
+      .replace(/^here\s+(?:is|are)\s+[^:\n]{0,70}:\s*/i, '')
+      .replace(/^(?:the\s+)?(?:rewritten|rewrite|paraphrased|humanized|corrected|translated|improved|final)\s*(?:text|version|output)?\s*(?:of[^:]{0,40})?:\s*/i, '')
+      .replace(/^(?:output|result|answer|translation|summary|prompt|final prompt)\s*:\s*/i, '')
+      .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/g, '')
       .trim();
   }
 
@@ -647,97 +657,140 @@ const WritingUI = (function () {
     }).join(' ');
   }
 
-  /* ---------------- Prompt Harness for All 10 Sub-Tools ---------------- */
+  /* ---------------- Local AI Prompt Harness for All 8 Sub-Tools ---------------- */
+  function outputBudget(source, base, max) {
+    const words = countWords(source);
+    const estimate = Math.round(words * 1.7) + 90;
+    return Math.max(base, Math.min(max || 900, estimate));
+  }
+
   function buildToolPrompt(toolId, modeId, source) {
     const tool = toolById(toolId);
     const tabObj = tool.tabs.find((t) => t.id === modeId) || tool.tabs[0];
     const synMap = {
-      1: 'Make minimal lexical changes and preserve original wording closely.',
-      2: 'Use moderate, natural synonym substitutions.',
-      3: 'Use rich vocabulary variation and strong structural rephrasing.',
+      1: 'Make light changes: keep most of the original wording and only replace weak words.',
+      2: 'Make balanced changes: fresh word choice and reworked sentences while keeping the same meaning.',
+      3: 'Make strong changes: new vocabulary and new sentence structures throughout.',
     };
     const langHint = (tool.select && tool.select.label === 'Language' && S.selectVal && S.selectVal !== 'auto')
       ? `Write the output in ${S.selectVal}.`
       : '';
     const toneHint = S.tone && S.tone !== 'Neutral' ? `Tone: ${S.tone}.` : '';
     const customHint = modeId === 'custom' && S.customInstruction.trim() ? `Custom instruction: ${S.customInstruction.trim()}.` : '';
+    const only = 'Return only the final text. Do not add a title, notes, explanations, or Markdown fences.';
+    const keepFacts = 'Keep every fact, number, name, and the original meaning.';
 
     switch (toolId) {
-      case 'paraphraser':
-        return {
-          system: `You are an expert paraphraser in ${tabObj.label} mode. ${synMap[S.synonyms] || synMap[2]} ${toneHint} ${langHint} ${customHint} Preserve every fact, number, and name. Return only the rewritten text.`,
-          prompt: `Paraphrase in ${tabObj.label} style:\n\n${source}`,
-          maxTokens: modeId === 'expand' ? 420 : modeId === 'shorten' ? 180 : 320,
-          temperature: S.synonyms === 3 ? 0.55 : S.synonyms === 2 ? 0.25 : 0,
-          doSample: S.synonyms > 1,
+      case 'paraphraser': {
+        const styleMap = {
+          standard: 'Rewrite with fresh wording and natural sentence flow. Change both vocabulary and sentence order so the result does not copy the input.',
+          fluency: 'Rewrite so the text reads smoothly and clearly. Fix awkward order and choppy rhythm while keeping the meaning.',
+          humanize: 'Rewrite so the text sounds natural, like a person speaking. Vary sentence length and use everyday words.',
+          formal: 'Rewrite in a polished, formal register for business or official use. Avoid slang and contractions.',
+          academic: 'Rewrite in a clear scholarly register with precise wording. Avoid casual phrasing.',
+          simple: 'Rewrite in plain, simple English. Use short sentences and common words.',
+          creative: 'Rewrite with vivid, original phrasing and fresh imagery while keeping the meaning clear.',
+          expand: 'Expand the text with useful detail, examples, and smoother transitions. Make it about 40% longer.',
+          shorten: 'Make the text tighter and shorter. Remove filler and repetition. Keep every key point. Make it about half the length.',
+          custom: 'Follow the custom instruction closely while keeping the original meaning.',
         };
-      case 'grammar':
         return {
-          system: `You are a meticulous ${S.selectVal || 'English (US)'} copy editor (${tabObj.label}). Fix all grammar, spelling, punctuation, subject-verb agreement, and clarity errors. Return only the corrected text.`,
-          prompt: `Fix grammar and mechanics (${tabObj.label}):\n\n${source}`,
-          maxTokens: 320,
+          system: `You are an expert editor and paraphraser. Style: ${tabObj.label}. ${styleMap[modeId] || styleMap.standard} ${synMap[S.synonyms] || synMap[2]} ${toneHint} ${langHint} ${customHint} ${keepFacts} ${only}`,
+          prompt: `Rewrite the text below (${tabObj.label} style):\n\n${source}`,
+          maxTokens: modeId === 'expand' ? outputBudget(source, 320, 1000) : modeId === 'shorten' ? Math.max(120, Math.min(360, countWords(source) + 80)) : outputBudget(source, 240, 900),
+          temperature: S.synonyms === 3 ? 0.65 : S.synonyms === 2 ? 0.45 : 0.2,
+          doSample: true,
+        };
+      }
+      case 'grammar': {
+        const focusMap = {
+          all: 'Fix grammar, spelling, punctuation, capitalization, and subject-verb agreement. Also tighten unclear phrasing.',
+          spelling: 'Fix spelling mistakes, typos, and repeated words. Leave correct grammar alone.',
+          clarity: 'Improve clarity and remove wordiness while keeping the meaning.',
+          active: 'Rewrite passive sentences in active voice where it sounds natural. Fix grammar errors too.',
+        };
+        return {
+          system: `You are a careful ${S.selectVal || 'English (US)'} copy editor. ${focusMap[modeId] || focusMap.all} Keep the author's meaning, tone, and line breaks. If the text is already correct, return it unchanged. ${only}`,
+          prompt: `Correct the text below:\n\n${source}`,
+          maxTokens: outputBudget(source, 240, 900),
           temperature: 0,
           doSample: false,
         };
+      }
       case 'ai_detector':
         return {
-          system: `You are a forensic writing analyst (${tabObj.label}). In 3 concise bullet points, explain which phrases or cadence patterns sound synthetic vs human.`,
-          prompt: `Evaluate AI-generation markers:\n\n${source}`,
-          maxTokens: 180,
-          temperature: 0,
-          doSample: false,
+          system: 'You are a careful writing analyst. Judge how human the text sounds. Write a short plain-English report with these three labeled bullets: "Overall:", "Sounds synthetic:" (quote specific words or phrases), and "Sounds human:". Treat your judgment as an estimate, not proof. Use 4 short lines at most.',
+          prompt: `Review how human this text sounds (${tabObj.label}):\n\n${source}`,
+          maxTokens: 260,
+          temperature: 0.3,
+          doSample: true,
         };
       case 'plagiarism':
         return {
-          system: `You are an originality and citation advisor using ${S.selectVal || 'APA 7'}. List which statements need citations or paraphrasing, and provide a clean cited rewrite suggestion.`,
-          prompt: `Audit originality and citation needs (${tabObj.label}):\n\n${source}`,
-          maxTokens: 220,
-          temperature: 0,
-          doSample: false,
+          system: `You are an originality and citation advisor using ${S.selectVal || 'APA 7'} style. Review the text and write short bullets: which statements need a source or a rewrite, the kind of source to cite, and one clean rewritten sentence with a citation placeholder like (Author, Year). Do not invent real sources.`,
+          prompt: `Audit the citations and originality of this text (${tabObj.label}):\n\n${source}`,
+          maxTokens: 300,
+          temperature: 0.25,
+          doSample: true,
         };
       case 'humanizer': {
-        const strength = S.synonyms === 3 ? 'Strongly rephrase every robotic sentence' : S.synonyms === 1 ? 'Lightly smooth stiff transitions' : 'Rewrite naturally';
+        const strength = S.synonyms === 3 ? 'Rewrite every sentence so it reads like a person wrote it.' : S.synonyms === 1 ? 'Make light edits that keep most of the original wording.' : 'Rewrite so the text reads naturally and clearly.';
         return {
-          system: `You rewrite stiff AI text into natural human writing in ${tabObj.label} style. ${strength}. Use everyday words and contractions where natural. Avoid "moreover", "furthermore", "utilize", "facilitate", "tapestry", "delve". ${toneHint} ${langHint} Return ONLY the rewritten text.`,
-          prompt: `Input: Moreover, utilizing this platform facilitates operational efficiency.\nOutput: Using this platform makes daily work faster.\n---\nRewrite so it sounds genuinely human:\n\n${source}`,
-          maxTokens: 340,
-          temperature: 0.45,
+          system: `You rewrite stiff text into natural human writing. Style: ${tabObj.label}. ${strength} Vary sentence length, use plain everyday words, and use contractions where they sound natural. Remove stiff linking words like "moreover", "furthermore", "additionally", "utilize", "facilitate", "delve", "tapestry", and "landscape". ${keepFacts} ${toneHint} ${langHint} ${only}`,
+          prompt: `Example input: Moreover, utilizing this platform facilitates operational efficiency.\nExample output: This platform makes daily work faster and easier.\n\nRewrite this text so it sounds natural:\n\n${source}`,
+          maxTokens: outputBudget(source, 260, 900),
+          temperature: 0.55,
           doSample: true,
         };
       }
       case 'translate': {
         const target = S.selectVal || 'Spanish';
         return {
-          system: `You are a fluent professional translator (${tabObj.label} register). Translate accurately into ${target} while keeping formatting, numbers, and names intact. Return only the translation.`,
-          prompt: `Translate to ${target} (${tabObj.label}):\n\n${source}`,
-          maxTokens: 360,
-          temperature: 0,
-          doSample: false,
+          system: `You are a fluent professional translator. Translate the text into ${target} with a ${tabObj.label} register. Keep formatting, line breaks, numbers, and names intact. Use natural grammar in the target language, not a word-for-word translation. ${only}`,
+          prompt: `Translate this text into ${target}:\n\n${source}`,
+          maxTokens: outputBudget(source, 260, 950),
+          temperature: 0.15,
+          doSample: true,
         };
       }
       case 'summarizer': {
-        const lenWord = S.synonyms === 1 ? '1-2 ultra-concise sentences' : S.synonyms === 3 ? 'a thorough 5-point structured summary' : '3 clear bullet points and a 1-sentence takeaway';
+        const len = S.synonyms === 1 ? 'short' : S.synonyms === 3 ? 'detailed' : 'medium';
+        const styleMap = {
+          bullets: len === 'short' ? 'Write 2 or 3 short bullet points.' : len === 'detailed' ? 'Write 5 to 7 bullet points with key details and numbers.' : 'Write 3 to 5 clear bullet points.',
+          paragraph: len === 'short' ? 'Write one short paragraph of 2 sentences.' : len === 'detailed' ? 'Write one rich paragraph of 5 to 6 sentences.' : 'Write one clear paragraph of 3 or 4 sentences.',
+          brief: 'Write a short executive brief with three labeled lines: "Context:", "Key insight:", and "Recommendation:".',
+          actions: 'List the decisions and next steps. Write one action per bullet and name the owner when the text gives one.',
+        };
         return {
-          system: `You summarize text accurately as ${tabObj.label} in ${lenWord}. ${langHint} Use only facts from the input.`,
-          prompt: `Summarize (${tabObj.label}):\n\n${source}`,
-          maxTokens: 260,
+          system: `You summarize text accurately. Format: ${tabObj.label}. ${styleMap[modeId] || styleMap.bullets} Use only facts from the input. Do not add opinions or new facts. ${langHint} ${only}`,
+          prompt: `Summarize this text:\n\n${source}`,
+          maxTokens: len === 'short' ? 200 : len === 'detailed' ? 560 : 360,
+          temperature: 0.2,
+          doSample: true,
+        };
+      }
+      case 'citation': {
+        const styleRules = {
+          all_styles: 'Give each style on its own labeled line: APA 7, MLA 9, Chicago, IEEE, and Harvard. Optional: add one BibTeX entry at the end.',
+          apa: 'Use APA 7th edition: Author, A. A. (Year). Title. Publisher or Journal. URL or DOI.',
+          mla: 'Use MLA 9th edition: Author. "Title." Publisher or Journal, Year. URL or DOI.',
+          chicago: 'Use Chicago 17th edition notes-bibliography style: Author. Title. Place: Publisher, Year. URL or DOI.',
+          ieee: 'Use IEEE style: [1] A. Author, "Title," Journal, Year. [Online]. Available: URL',
+          bibtex: 'Write one valid BibTeX entry: @misc{key, author={...}, title={...}, year={...}, url={...}}',
+        };
+        return {
+          system: `You are a scholarly librarian. Use ${S.selectVal || 'Website'} as the source type. ${styleRules[modeId] || styleRules.all_styles} Use only the details given. Never invent authors, dates, or publishers; write (n.d.) or omit a missing part. ${only}`,
+          prompt: `Format this source as a citation:\n\n${source}`,
+          maxTokens: 480,
           temperature: 0,
           doSample: false,
         };
       }
-      case 'citation':
-        return {
-          system: `You are a scholarly librarian. Format the ${S.selectVal || 'Website'} source into ${tabObj.label === 'All Styles' ? 'APA 7, MLA 9, Chicago, IEEE, Harvard, and BibTeX' : tabObj.label}. Label each clearly.`,
-          prompt: `Format ${S.selectVal || 'Website'} citation in ${tabObj.label}:\n\n${source}`,
-          maxTokens: 320,
-          temperature: 0,
-          doSample: false,
-        };
       default:
         return {
-          system: 'You are a helpful local writing assistant. Return only the requested text.',
+          system: `You are a helpful local writing assistant. ${only}`,
           prompt: source,
-          maxTokens: 300,
+          maxTokens: 400,
           temperature: 0,
           doSample: false,
         };
@@ -891,7 +944,7 @@ const WritingUI = (function () {
       return;
     }
 
-    const spec = buildToolPrompt(S.tool, S.mode, text.slice(0, 2800));
+    const spec = buildToolPrompt(S.tool, S.mode, text.slice(0, 4200));
     S.machine = 'streaming';
     paint();
 
@@ -901,6 +954,7 @@ const WritingUI = (function () {
       maxTokens: spec.maxTokens,
       temperature: spec.temperature,
       doSample: spec.doSample,
+      repetitionPenalty: 1.08,
       preferDevice: S.preferDevice,
     }, {
       onChunk(shown) {
@@ -909,25 +963,26 @@ const WritingUI = (function () {
           return;
         }
         if (S.machine === 'writing' || S.machine === 'analyzing') S.machine = 'streaming';
-        const cleaned = (S.tool === 'paraphraser' || S.tool === 'humanizer') ? cleanLlmRewrite(shown) : shown;
-        S.outputText = cleaned;
+        S.outputText = cleanLlmRewrite(shown);
         updateLiveOutputDom();
       },
       onDone(finalText) {
-        let out = String(finalText || S.bufferedText || S.outputText || '').trim();
-        if (S.tool === 'paraphraser' || S.tool === 'humanizer') out = cleanLlmRewrite(out);
-
-        if (S.tool === 'humanizer') {
-          if (!out || out.toLowerCase() === text.toLowerCase()) {
-            out = deterministicHumanize(text);
-          } else {
-            out = deterministicHumanize(out);
-          }
-          const afterAi = analyzeAiRisk(out, 2).score;
-          S.humanizeScores = { before: beforeAi, after: Math.min(afterAi, Math.max(8, beforeAi - 18)) };
-        }
+        let out = cleanLlmRewrite(String(finalText || S.bufferedText || S.outputText || ''));
         if (S.tool === 'grammar' && !out && S.analysis) out = S.analysis.suggestedFix;
         if (S.tool === 'citation' && !out) out = deterministicCitations(text, S.mode);
+        if ((S.tool === 'paraphraser' || S.tool === 'humanizer') && out && out.toLowerCase() === text.toLowerCase()) {
+          S.outputText = '';
+          S.bufferedText = '';
+          S.errorMsg = 'The local model repeated your text. Press Regenerate, or pick a different mode.';
+          S.errorCode = 'repeat';
+          S.machine = 'error';
+          paint();
+          return;
+        }
+        if (S.tool === 'humanizer' && out) {
+          const afterAi = analyzeAiRisk(out, 2).score;
+          S.humanizeScores = { before: beforeAi, after: afterAi };
+        }
 
         S.outputText = out;
         S.bufferedText = '';
@@ -946,20 +1001,7 @@ const WritingUI = (function () {
         paint();
       },
       onError(err) {
-        if (S.tool === 'humanizer') {
-          const fallback = deterministicHumanize(text);
-          S.outputText = fallback;
-          S.humanizeScores = { before: beforeAi, after: analyzeAiRisk(fallback, 2).score };
-          S.machine = 'writing';
-          paint();
-          return;
-        }
-        if (S.analysis || S.outputText) {
-          S.machine = S.analysis ? 'analyzing' : 'writing';
-          paint();
-          return;
-        }
-        S.errorMsg = (err && err.message) || 'Generation failed.';
+        S.errorMsg = (err && err.message) || 'The local AI could not finish this task.';
         S.errorCode = (err && err.code) || 'error';
         S.machine = S.errorCode === 'oom' ? 'oom_recovery' : 'error';
         paint();
@@ -981,11 +1023,14 @@ const WritingUI = (function () {
     S.compareBusy = 'left';
     paint();
 
-    const specA = buildToolPrompt('paraphraser', S.compareLeftMode, text.slice(0, 2200));
+        const specA = buildToolPrompt('paraphraser', S.compareLeftMode, text.slice(0, 2200));
     LocalAI.run({
       system: specA.system,
       prompt: specA.prompt,
-      maxTokens: 260,
+      maxTokens: 420,
+      temperature: specA.temperature,
+      doSample: specA.doSample,
+      repetitionPenalty: 1.08,
       preferDevice: S.preferDevice,
     }, {
       onChunk(shown) { S.compareLeftOut = cleanLlmRewrite(shown); updateCompareDom(); },
@@ -997,7 +1042,10 @@ const WritingUI = (function () {
         LocalAI.run({
           system: specB.system,
           prompt: specB.prompt,
-          maxTokens: 260,
+          maxTokens: 420,
+          temperature: specB.temperature,
+          doSample: specB.doSample,
+          repetitionPenalty: 1.08,
           preferDevice: S.preferDevice,
         }, {
           onChunk(shownB) { S.compareRightOut = cleanLlmRewrite(shownB); updateCompareDom(); },
@@ -1105,8 +1153,8 @@ const WritingUI = (function () {
     const cacheText = S.ai.ready
       ? `Model active (${S.ai.device || 'local'})`
       : S.ai.offlineReady
-        ? 'Offline model cached'
-        : 'Downloads on demand';
+        ? 'Local AI model cached'
+        : 'Local AI downloads once on first use';
     return `
       <div class="wt-idle">
         <div class="wt-idle-head">
@@ -1183,8 +1231,8 @@ const WritingUI = (function () {
         <div class="wt-analysis-banner">
           <div class="wt-score-ring" style="--pct:${after};--ring-color:var(--wt-ok)"><span>${after}%</span></div>
           <div style="min-width:0;flex:1">
-            <strong style="display:block;font-size:13px">AI risk reduced: ${before}% → ${after}%</strong>
-            <small style="color:var(--wt-muted)">Natural human cadence &amp; vocabulary applied locally.</small>
+            <strong style="display:block;font-size:13px">AI risk score: ${before}% → ${after}%</strong>
+            <small style="color:var(--wt-muted)">Measured locally before and after the rewrite.</small>
           </div>
         </div>`;
     }
@@ -1277,9 +1325,10 @@ const WritingUI = (function () {
         ${(S.machine === 'error' || S.machine === 'oom_recovery') ? `
           <div class="wt-error-banner" role="alert">
             <span>${esc(S.errorMsg || 'Local AI ran into an error.')}</span>
-            <div style="display:flex;gap:8px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn mini primary" data-wt-act="run-primary">Try again</button>
               <button type="button" class="btn mini" data-wt-act="unload-model">Unload model weights</button>
-              <button type="button" class="btn mini primary" data-wt-act="retry-wasm">Retry with WASM</button>
+              <button type="button" class="btn mini" data-wt-act="retry-wasm">Retry with WASM</button>
             </div>
           </div>` : ''}
 
@@ -1317,7 +1366,7 @@ const WritingUI = (function () {
             <div class="wt-pane-head">
               <div class="wt-pane-title">
                 ${mascotHtml('')}
-                <span>${isBusy ? 'Working locally…' : isPaused ? 'Paused' : esc(activeTool.outputHeading)}</span>
+                <span id="wtOutTitleText">${isBusy ? (S.ai.status === 'downloading' ? `Preparing local AI ${Math.round(S.ai.progress || 0)}%` : 'Writing locally…') : isPaused ? 'Paused' : esc(activeTool.outputHeading)}</span>
               </div>
               <div class="wt-pane-tools">
                 ${isBusy ? `<button type="button" class="wt-pane-ico-btn" data-wt-act="pause-stream" data-wt-tip="Pause stream" aria-label="Pause"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5v14M15 5v14"/></svg></button>` : ''}
@@ -1542,7 +1591,7 @@ const WritingUI = (function () {
     const nextTool = toolById(nextToolId);
     S.tool = nextTool.id;
     S.mode = nextTool.tabs[0].id;
-    S.selectVal = nextTool.select ? nextTool.select.options[0].id : 'auto';
+    S.selectVal = defaultSelectFor(nextTool);
     S.analysis = null;
     S.humanizeScores = null;
     S.outputText = '';
@@ -1873,6 +1922,12 @@ const WritingUI = (function () {
         if (mascotEl) {
           mascotEl.dataset.state = mascotState();
           if (nextAi.status === 'downloading') mascotEl.style.setProperty('--ai-progress', (nextAi.progress || 0) + '%');
+        }
+        const titleEl = $('#wtOutTitleText');
+        if (titleEl && (S.machine === 'streaming' || nextAi.status === 'downloading')) {
+          titleEl.textContent = nextAi.status === 'downloading'
+            ? `Preparing local AI ${Math.round(nextAi.progress || 0)}%`
+            : 'Writing locally…';
         }
         if (prevReady !== nextAi.ready || prevOffline !== nextAi.offlineReady || prevStatus !== nextAi.status) {
           if (document.body.dataset.view === 'writing') paint();

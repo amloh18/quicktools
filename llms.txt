@@ -33,6 +33,22 @@ QuikTools is a hosted web application with a browser-based local AI inference en
 - [Free AI Paraphraser](https://thequiktools.com/writing/paraphraser): Rewrite sentences across Standard, Fluency, Humanize, Formal, Academic, Simple, Creative, Expand, and Shorten modes.
 - [Free AI Humanizer & Detector](https://thequiktools.com/writing/humanizer): Reduce robotic AI phrasing and scan text burstiness locally.
 
+## Tool Directory & Detail Pages
+
+- [All QuikTools Tools](https://thequiktools.com/tools): Directory of every tool with a short guide for each.
+- [Local AI](https://thequiktools.com/tools/local-ai): Private browser AI chat for drafting, editing, and summarizing.
+- [Document Generator](https://thequiktools.com/tools/doc-generator): Printable payslips, letters, agreements, and certificates.
+- [Writing Tools](https://thequiktools.com/tools/writing-tools): Paraphraser, grammar checker, humanizer, summarizer, and citations.
+- [Prompt Generator](https://thequiktools.com/tools/prompt-generator) and [Prompt Generator studio](https://thequiktools.com/promptgen): Build detailed prompts by clicking word choices.
+- [Invoicing](https://thequiktools.com/tools/invoicing): Invoices, bills, statements, and reconciliation across 47 regions.
+- [Bulk Create](https://thequiktools.com/tools/bulk-create): CSV to PDF batches and folder-to-CSV extraction.
+- [Guided Setup](https://thequiktools.com/tools/guided-setup): Country-aware checklists and document packs.
+- [Email Signature](https://thequiktools.com/tools/email-signature): HTML signatures for Gmail and Outlook.
+- [PDF Studio](https://thequiktools.com/tools/pdf-studio): Edit, compress, sign, redact, merge, and split PDFs.
+- [Image Studio](https://thequiktools.com/tools/image-studio): Background remover, ID photos, and exact-size compression.
+- [Scan & OCR](https://thequiktools.com/tools/scan-ocr): Document scanner and image-to-text converter.
+- [File Tools](https://thequiktools.com/tools/file-tools): Metadata editor, EXIF stripper, and AES-256 PDF protection.
+
 ## Documentation & Reference
 
 - [Full LLM Reference (Markdown)](https://thequiktools.com/llms-full.txt): Detailed inventory of all QuikTools modules, 312 templates, export formats, Local AI models, and browser-native privacy architecture.

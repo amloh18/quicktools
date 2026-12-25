@@ -8,7 +8,7 @@
 
 *Zero uploads. Zero paywalls. Meet **Quik**, your local AI & document studio assistant.*
 
-[![Live Domain](https://img.shields.io/badge/web-howbowdat.com-161605?style=for-the-badge)](https://howbowdat.com)
+[![Live Domain](https://img.shields.io/badge/web-thequiktools.com-161605?style=for-the-badge)](https://thequiktools.com)
 [![Privacy](https://img.shields.io/badge/privacy-100%25%20local%20in%20browser-16a34a?style=for-the-badge)](#-privacy--architecture)
 [![AI Engine](https://img.shields.io/badge/Local%20AI-WebLLM%20%2B%20Transformers.js-2563eb?style=for-the-badge)](#-home-ai-chat--conversational-studio)
 [![License & Free](https://img.shields.io/badge/access-Free%20for%20everyone-f59e0b?style=for-the-badge)](#-support-quiktools)
@@ -29,7 +29,7 @@
 
 Too many everyday web tools lock basic tasks—making a clean payslip, signing a PDF, removing an image background, or generating a GST/VAT invoice—behind subscriptions, watermarks, or remote server uploads.
 
-**QuikTools** ([howbowdat.com](https://howbowdat.com)) puts an entire office studio inside a single browser tab:
+**QuikTools** ([thequiktools.com](https://thequiktools.com)) puts an entire office studio inside a single browser tab:
 
 - **Zero AI setup & no file uploads** — QuikTools is a hosted web application whose AI models run directly inside your browser. Just visit, pick a compatible model (or use the device-recommended default), download once into browser storage, and start working—no Ollama, Python, Docker, local servers, or API keys needed. Non-AI tools work immediately even without downloading a model.
 - **Instant guest mode** — Open and build right away with no mandatory sign-up. Optional WebAuthn passkeys add cross-device workspace sync when you want it.
@@ -67,12 +67,12 @@ What you can do right inside the chat:
 
 ---
 
-### 3. Document Generator — 312 Templates Across 18 Categories (`#/services`)
+### 3. Document Generator — 312 Templates Across 14 Categories (`#/services`)
 
 Every template renders cleanly onto print-ready A4 / A5 / Letter sheets with shared organization branding, 10 letterhead designs, fillable fields, seals/stamps, QR verification codes, watermarks, signatures, and direct **PDF / PNG / JPG / HTML / ZIP** export.
 
 <p align="center">
-  <img src="docs/screenshots/docs-generator.png" alt="QuikTools Docs Generator catalogue with 312 templates across 18 categories" width="100%" />
+  <img src="docs/screenshots/docs-generator.png" alt="QuikTools Docs Generator catalogue with 312 templates across 14 categories" width="100%" />
 </p>
 
 Includes Payroll, Joining/Relieving/Experience/Termination Letters, Bonafide & Salary Certificates, Commercial Quotations/Purchase Orders/Proforma Invoices, Legal NDAs & Rent Agreements, Marksheets & Degree Awards, and **Guided Setup** country-aware document packs (`#/guide`).
@@ -149,23 +149,26 @@ Need a new document template, country tax preset, file utility, or bug fix?
 | `quiktools-local-ai-prefs-v1` | Selected AI model, length, tone, style & WebGPU/WASM preference | Browser `localStorage` |
 | WebLLM / ONNX Caches | Downloaded AI weights & background-removal ISNet masks | Browser Cache Storage / IndexedDB |
 
-Everything runs client-side in your browser tab. Optional server sync (`server/index.js`) uses HttpOnly sessions, scrypt password hashing, and passkeys (`@simplewebauthn/server`).
+Everything runs client-side in your browser tab. Optional server sync (`server/index.js`) uses HttpOnly sessions, scrypt password hashing, and passkeys (`@simplewebauthn/server`). The optional cloud sync and the consent-gated ads are the only parts that talk to a server.
 
 ---
 
 ## Local Development
 
 ```bash
-# Static preview
-python3 -m http.server 8080
-
-# Or full app + harness build/test
+# Full app with server-rendered page metadata on http://localhost:8080
 npm install
 npm run build:harness
-npm test -- --test
 npm run test:harness
-npm run dev               # Runs on http://localhost:8080
+npm run check:app
+npm run dev
 ```
+
+A plain static file server does not work for deep links such as `/tools/pdf-studio`: use `npm run dev` (or `npm start`) so page routes get their title and canonical URL.
+
+Production checks: `npm run release:check` runs every required check. The API health probe is `GET /api/health`; container and server steps are in [docs/RUNBOOK.md](docs/RUNBOOK.md) and [docs/VPS_SETUP.md](docs/VPS_SETUP.md).
+
+Third-party scripts: Google Fonts and Google AdSense load only after the visitor accepts the consent banner. Ads are configured with the `GOOGLE_ADS_*` variables in `.env.example`.
 
 ### Architecture & Reference Docs
 
@@ -175,5 +178,5 @@ npm run dev               # Runs on http://localhost:8080
 ---
 
 <div align="center">
-  Made with care for an open, private, and free web · <a href="https://howbowdat.com">howbowdat.com</a>
+  Made with care for an open, private, and free web · <a href="https://thequiktools.com">thequiktools.com</a>
 </div>

@@ -251,6 +251,42 @@ function cleanInline(text) {
 
 const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'form', 'button', 'select', 'textarea', 'head']);
 
+/* Untrusted pages can be pathologically deep or wide. The DOM parser advisories
+   in linkedom/htmlparser2/domutils are CPU issues, so reject such HTML before
+   parsing and fall back to plain tag stripping. */
+const MAX_HTML_DEPTH = 256;
+const MAX_HTML_TAGS = 100000;
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+function isUnsafeHtml(html) {
+  const raw = String(html || '');
+  if (raw.length > MAX_BYTES * 2) return true;
+  const re = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)\b/g;
+  let depth = 0;
+  let tags = 0;
+  let m;
+  while ((m = re.exec(raw))) {
+    tags += 1;
+    if (tags > MAX_HTML_TAGS) return true;
+    if (m[0][1] === '/') {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (VOID_TAGS.has(m[1].toLowerCase())) continue;
+    depth += 1;
+    if (depth > MAX_HTML_DEPTH) return true;
+  }
+  return false;
+}
+
+function unsafeHtmlToText(html) {
+  return decodeEntities(String(html || '')
+    .replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function safeHref(href) {
   const value = String(href || '').trim();
   if (/^https?:\/\//i.test(value) || value.startsWith('mailto:')) return value;
@@ -261,6 +297,7 @@ function safeHref(href) {
 
 function htmlToMarkdown(html) {
   if (!html) return '';
+  if (isUnsafeHtml(html)) return unsafeHtmlToText(html);
   let root;
   try {
     const parsed = parseHTML('<!doctype html><html><body></body></html>');
@@ -342,6 +379,10 @@ function markdownToText(markdown) {
 
 function extractArticle(html, baseUrl) {
   const raw = String(html || '');
+  if (isUnsafeHtml(raw)) {
+    const text = unsafeHtmlToText(raw);
+    return { title: '', byline: '', excerpt: text.slice(0, 240), markdown: text, text };
+  }
   let title = '';
   let byline = '';
   let excerpt = '';
@@ -559,6 +600,7 @@ function unwrapDuckDuckGoHref(href) {
 }
 
 function parseDuckDuckGoHtml(html) {
+  if (isUnsafeHtml(html)) return [];
   let doc;
   try {
     doc = parseHTML(String(html || '')).document;
@@ -783,6 +825,7 @@ module.exports = {
   htmlToMarkdown,
   markdownToText,
   extractArticle,
+  isUnsafeHtml,
   parseDuckDuckGoHtml,
   safeFetch,
   searchWeb,

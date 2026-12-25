@@ -1,4 +1,5 @@
 /* Pure-logic exports bundled for Node tests (harness/dist/harness.test.mjs). */
+export { z } from 'zod';
 export { estimateTokens, truncateToTokens, truncateTailToTokens, contextBudget } from './context/tokens';
 export { Bm25Index, rankChunks, tokenize } from './context/bm25';
 export { buildContext, buildAttachmentManifest, wrapUntrusted, extractProtectedFacts, mergeFacts, summarizeTurns } from './context/builder';
@@ -22,7 +23,8 @@ export { CORE_TOOLS } from './tools/core-tools';
 export { PDF_EXTRA_TOOLS, pdfSplit, pdfExtractPages, pdfRotate, pdfCompress } from './tools/pdf-tools';
 export { FILE_TOOLS, fileCreateZip } from './tools/file-tools';
 export { TEXT_TOOLS, textTransform, analyzeTextStats, extractKeywords } from './tools/text-tools';
-export { peopleSearchSchema, invoiceCreateCompleteSchema, docsGenerateForPersonSchema, docsBulkGenerateSchema, pdfMergeSchema, pdfSplitSchema, pdfExtractPagesSchema, pdfRotateSchema, pdfCompressSchema, imageStudioProcessSchema, imageBatchSchema, fileCreateZipSchema, textTransformSchema, imageGenCreateSchema, webSearchSchema, toolsDiscoverSchema } from './tools/schemas';
+export { WRITING_TOOLS, buildWritingSpec, buildPromptSpec, detectPromptCategory, extractWritingText, extractPromptQuery, cleanWritingText } from './tools/writing-tools';
+export { peopleSearchSchema, invoiceCreateCompleteSchema, docsGenerateForPersonSchema, docsBulkGenerateSchema, pdfMergeSchema, pdfSplitSchema, pdfExtractPagesSchema, pdfRotateSchema, pdfCompressSchema, imageStudioProcessSchema, imageBatchSchema, fileCreateZipSchema, textTransformSchema, imageGenCreateSchema, webSearchSchema, toolsDiscoverSchema, writingParaphraseSchema, writingGrammarSchema, writingDetectAiSchema, writingPlagiarismSchema, writingHumanizeSchema, writingTranslateSchema, writingSummarizeSchema, writingCitationSchema, writingPromptSchema } from './tools/schemas';
 export { zipStore, dataUrlToBlob, escapeHtml, bytesToBase64, base64ToBytes } from './util/misc';
 export { parseCsvRows } from './context/csv';
 export { isPrivacyMode, PRIVACY_MODES, privacyLabel } from './web/privacy';
@@ -83,7 +85,20 @@ export { sheetSession, loadSavedSheets, activeSheetTable, currentSheetAuth } fro
 export {
   SHEET_TOOLS, sheetCreateSchema, sheetApplyPatchToolSchema, sheetAuditFormulasSchema, sheetExportSchema,
 } from './tools/spreadsheet-tools';
-export { SHEET_RULES } from './agent/system-prompt';
+export { SHEET_RULES, WRITING_RULES, buildSystemPrompt } from './agent/system-prompt';
+export { createAgent } from './agent/loop';
+export { SKILLS, SKILL_INSTRUCTIONS, selectSkills, buildSkillsPrompt, validateSkills } from './agent/skills';
+export { buildToolCommands, formatCommandsHelp, handleAgentSlashCommand, toolCommandName, AGENT_COMMAND_HELP } from './agent/commands';
+export {
+  preToolHook, postToolHook, runTimedTool, buildAuditEntry, resolveHookProfile, isToolHookProfile, hashArgs,
+  redactSensitive, auditDetail, findUnsafeKeys, HOOK_LIMITS, TOOL_HOOK_PROFILES,
+} from './tools/hooks';
+export { toolRelevance } from './tools/domains';
+export { MetricsRing } from './diagnostics/metrics';
+export { runDoctor, formatDoctorReport } from './diagnostics/doctor';
+export { SessionMemoryStore, formatMemoryBlock, summarizeHistory, SESSION_MEMORY_KEY } from './storage/memory';
+export { wrapPersisted, unwrapPersisted, migratePersisted, isPersistedEnvelope, CURRENT_SCHEMA_VERSION } from './storage/schema';
+export { migrateStoredBlob } from './storage/user-data-store';
 export { renderSheetSidebarHtml, sheetPillText } from './ui/sheet-sidebar';
 
 /* ---------------------- Phase 8: document & presentation engine ---------------------- */

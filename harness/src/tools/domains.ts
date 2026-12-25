@@ -2,7 +2,7 @@
    tool schemas (3-6 max) plus the tools.discover meta-tool. Never traps the model. */
 import type { AttachmentManifestEntry, PrivacyMode } from '../types';
 
-export type DomainId = 'workspace' | 'docs' | 'sheets' | 'pdf_files' | 'image_studio' | 'image_gen' | 'text_tools' | 'web' | 'docgen' | 'slides';
+export type DomainId = 'workspace' | 'docs' | 'sheets' | 'pdf_files' | 'image_studio' | 'image_gen' | 'text_tools' | 'writing' | 'web' | 'docgen' | 'slides';
 
 export const DOMAIN_TOOLS: Record<DomainId, string[]> = {
   workspace: ['people.search', 'people.get', 'branding.get_profile', 'invoice.create_complete', 'docs.generate_for_person'],
@@ -12,6 +12,7 @@ export const DOMAIN_TOOLS: Record<DomainId, string[]> = {
   image_studio: ['image_studio.process', 'image_studio.batch', 'file.create_zip'],
   image_gen: ['image_gen.create'],
   text_tools: ['text.transform'],
+  writing: ['writing.prompt', 'writing.paraphrase', 'writing.grammar', 'writing.humanize', 'writing.summarize', 'writing.translate', 'writing.detect_ai', 'writing.plagiarism', 'writing.citation'],
   web: ['web.search', 'web.read_url'],
   docgen: ['set_theme', 'get_outline_summary', 'inspect_layout', 'request_media_slot', 'doc_create_outline', 'doc_append_blocks', 'doc_add_table', 'doc_add_visual', 'doc_patch_block'],
   slides: ['set_theme', 'get_outline_summary', 'inspect_layout', 'request_media_slot', 'slide_create_outline', 'slide_create', 'slide_patch_zone', 'slide_split', 'slide_add_visual'],
@@ -25,6 +26,7 @@ export const DOMAIN_LABELS: Record<DomainId, string> = {
   image_studio: 'Image Studio (crop, resize, convert, batch ZIP, compress, background removal)',
   image_gen: 'Local image generation (experimental)',
   text_tools: 'Text tools (clean, format, keywords, readability stats)',
+  writing: 'Writing tools (paraphrase, grammar, humanize, summarize, translate, citations, AI check, prompt writing)',
   web: 'Web search and page reading',
   docgen: 'Documents (structured generation with deterministic pagination)',
   slides: 'Presentations (structured slides with deterministic layout)',
@@ -38,6 +40,9 @@ const DOMAIN_PATTERNS: Array<{ domain: DomainId; re: RegExp; weight: number }> =
   { domain: 'image_studio', re: /\b(image|images|photo|photos|picture|webp|thumbnail|zip|batch|convert|background|bg removal|remove bg|crop|resize|compress|upscale|stitch|erase|metadata|exif|passport photo)\b/i, weight: 2 },
   { domain: 'image_gen', re: /\b(generate (?:an? )?(?:image|picture|photo|illustration|artwork)|create (?:an? )?(?:image|picture|illustration|artwork)|draw (?:me|an? )|imagine)\b/i, weight: 3 },
   { domain: 'text_tools', re: /\b(keywords?|word\s*count|readability|dedupe|deduplicate|sort\s+lines|slugify|clean\s+(?:spacing|text)|format\s+bullets)\b/i, weight: 2 },
+  { domain: 'writing', re: /\b(paraphrase|paraphrasing|rephrase|rephrasing|rewrite|reword(?:ing)?|grammar\s*(?:check|fix|error|mistake)?|proofread(?:ing)?|spelling|punctuation|humani[sz]e|humani[sz]er|humani[sz]ing|ai[- ]detect(?:or|ion)?|detect(?:\s+if\s+(?:this|it)\s+is)?\s+ai|sound(?:s)?\s+like\s+ai|is\s+this\s+(?:ai|ai[- ]written|chatgpt)|ai[- ]generated|plagiarism|plagiarized|originality|citation(?:s)?|cite|bibtex|apa(?:\s*7)?|mla(?:\s*9)?|ieee|translate|translation|summari[sz]e|summari[sz]ation|summary|tldr|tl;dr|key\s+(?:points|bullets)|action\s+items|make\s+(?:this|it)\s+(?:sound\s+)?(?:more\s+)?(?:natural|human|formal|professional|simple|clear|concise|shorter|longer|friendly)|sound\s+(?:more\s+)?(?:natural|human|formal|professional)|fix\s+(?:(?:the|my|this|that)\s+)?(?:grammar|spelling|text|sentence|paragraph|typos?|errors?|mistakes?|writing)|fix\s+(?:it|this|that)\b|check\s+(?:my\s+|the\s+)?(?:grammar|spelling|punctuation|text|citations?|for\s+(?:plagiarism|ai)))\b/i, weight: 4 },
+  { domain: 'writing', re: /\b(citation(?:s)?|cite|bibliography|bibtex|apa(?:\s*7)?|mla(?:\s*9)?|ieee|harvard|chicago\s+style|reference\s+list)\b/i, weight: 6 },
+  { domain: 'writing', re: /\b(?:write|create|make|generate|build|give\s+me)\b[^.\n]{0,50}\bprompt\b|\bprompt\s+(?:generator|engineering|engineer)\b/i, weight: 4 },
   { domain: 'web', re: /\b(search (?:the )?(?:web|internet|online)|look up online|latest news|current price|website|webpage|read (?:this )?(?:url|page|link)|https?:\/\/|browse|google)\b/i, weight: 2 },
   { domain: 'slides', re: /\b(presentation|slide\s*deck|slides?|deck|pitch\s*deck|keynote|powerpoint|pptx)\b/i, weight: 4 },
   { domain: 'docgen', re: /\b(create|make|generate|write|draft|prepare|build|compose)\b[^.\n]{0,70}\b(document|report|memo|proposal|white\s*paper|whitepaper|manual|guide|article|brief|handbook|policy|specification)\b/i, weight: 4 },
@@ -67,7 +72,8 @@ export function routeDomains(text: string, attachments: AttachmentManifestEntry[
     .filter(([domain, score]) => score > 0 && domain in DOMAIN_TOOLS)
     .sort((a, b) => b[1] - a[1]);
   if ((scores.slides || 0) >= 4) return { domains: ['slides'], scores };
-  if ((scores.docgen || 0) >= 4) return { domains: ['docgen'], scores };
+  // Docgen owns document-creation requests, unless a writing tool scored higher (for example "make a citation for this article").
+  if ((scores.docgen || 0) >= 4 && (scores.docgen || 0) > (scores.writing || 0)) return { domains: ['docgen'], scores };
   const domains: DomainId[] = [];
   ranked.forEach(([domain], idx) => {
     if (idx < 2) domains.push(domain as DomainId);
@@ -87,14 +93,44 @@ export function routeDomains(text: string, attachments: AttachmentManifestEntry[
   return { domains: domains.slice(0, 2), scores };
 }
 
+/** Rank a tool for a user message by alias, leaf-name and domain-name matches. */
+export function toolRelevance(tool: { name: string; aliases?: string[] } | undefined, text: string): number {
+  if (!tool) return 0;
+  const lower = String(text || '').toLowerCase();
+  let score = 0;
+  for (const alias of tool.aliases || []) {
+    const a = alias.toLowerCase();
+    if (a.length >= 3 && lower.includes(a)) score = Math.max(score, 3 + Math.min(4, Math.floor(a.length / 10)));
+  }
+  const leaf = (tool.name.split('.').pop() || '').replace(/_/g, ' ');
+  if (leaf.length >= 3 && lower.includes(leaf)) score = Math.max(score, 2);
+  const head = tool.name.split('.')[0] || '';
+  if (head && lower.includes(head.replace(/_/g, ' '))) score = Math.max(score, 1);
+  return score;
+}
+
 /** Tools to expose for the routed domains (deduplicated, capped at 6 + tools.discover). */
-export function toolsForDomains(domains: DomainId[], privacyMode: PrivacyMode, available: Set<string>): string[] {
+export function toolsForDomains(domains: DomainId[], privacyMode: PrivacyMode, available: Set<string>, relevance?: (toolName: string) => number): string[] {
+  const lists = domains
+    .filter((domain) => !(domain === 'web' && privacyMode === 'air-gapped'))
+    .map((domain) => (DOMAIN_TOOLS[domain] || [])
+      .map((name, index) => ({ name, index, score: relevance ? relevance(name) : 0 }))
+      .sort((a, b) => (b.score - a.score) || (a.index - b.index))
+      .map((item) => item.name));
   const names: string[] = [];
-  domains.forEach((domain) => {
-    if (domain === 'web' && privacyMode === 'air-gapped') return;
-    DOMAIN_TOOLS[domain].forEach((name) => {
+  // Share slots across routed domains (round-robin) so a large domain never hides another.
+  const maxTools = 10;
+  for (let i = 0; names.length < maxTools; i++) {
+    let added = false;
+    for (const list of lists) {
+      const name = list[i];
+      if (!name) continue;
+      added = true;
       if (available.has(name) && !names.includes(name)) names.push(name);
-    });
-  });
-  return names.slice(0, 9);
+      if (names.length >= maxTools) break;
+    }
+    if (!added) break;
+  }
+  if (relevance) names.sort((a, b) => relevance(b) - relevance(a));
+  return names;
 }

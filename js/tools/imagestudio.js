@@ -217,7 +217,10 @@ const ImageStudioUI = (function () {
     } catch (err) {
       if (!isHeic) throw new Error('decode');
     }
-    /* HEIC/HEIF: browsers without a native decoder use the bundled local decoder. */
+    /* HEIC/HEIF: browsers without a native decoder load the local decoder on demand. */
+    if (typeof window.heic2any !== 'function' && typeof window.loadScriptOnce === 'function') {
+      try { await window.loadScriptOnce('/vendor/heic2any.min.js?v=20261220i'); } catch (err) { /* handled below */ }
+    }
     if (typeof window.heic2any !== 'function') throw new Error('heic');
     let converted;
     try {

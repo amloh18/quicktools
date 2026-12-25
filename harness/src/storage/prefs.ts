@@ -4,6 +4,7 @@
    - Guests: stored only in EphemeralMemoryStore (sessionStorage), never localStorage. */
 import type { ChatSettings } from '../types';
 import type { UserDataStore } from './user-data-store';
+import { unwrapPersisted, wrapPersisted } from './schema';
 
 const GUEST_SESSION_KEY = 'qt_guest_ephemeral_v1';
 
@@ -26,8 +27,10 @@ export class PrefsStore {
       if (userId) {
         const raw = localStorage.getItem(cacheKey(userId));
         if (raw) {
-          const parsed = JSON.parse(raw) as ChatSettings;
-          if (parsed && typeof parsed === 'object') this.cache = { ...parsed };
+          const parsed = JSON.parse(raw) as unknown;
+          // Accepts both the versioned envelope and legacy plain settings objects.
+          const settings = unwrapPersisted<ChatSettings>('prefs-cache', parsed, {});
+          if (settings && typeof settings === 'object') this.cache = { ...settings };
         }
       } else if (typeof sessionStorage !== 'undefined') {
         const raw = sessionStorage.getItem(GUEST_SESSION_KEY);
@@ -68,7 +71,7 @@ export class PrefsStore {
   private writeCache(): void {
     try {
       if (this.userId) {
-        localStorage.setItem(cacheKey(this.userId), JSON.stringify(this.cache));
+        localStorage.setItem(cacheKey(this.userId), JSON.stringify(wrapPersisted(this.cache)));
       }
       // Guest: EphemeralMemoryStore already wrote to sessionStorage.
     } catch {

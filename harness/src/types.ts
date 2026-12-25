@@ -262,6 +262,14 @@ export interface ToolAuditEntry {
   permission: PermissionLevel;
   status: 'ok' | 'error' | 'blocked' | 'denied' | 'confirm_required';
   detail?: string;
+  /** Short stable hash of the tool arguments; raw arguments are never stored. */
+  argsHash?: string;
+  /** Wall time of the tool call in milliseconds. */
+  durationMs?: number;
+  /** Tool hook profile that was active for this call. */
+  profile?: 'minimal' | 'standard' | 'strict';
+  /** Machine-readable error code for failed or blocked calls. */
+  errorCode?: string;
 }
 
 export interface AuthState {

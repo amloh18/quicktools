@@ -39,6 +39,8 @@ const HELP_REPLY = [
   '• /pdf — open PDF Studio · /merge (with 2+ PDFs attached) — merge PDFs',
   '• /signature — email signature · /bg — background remover',
   '• /ocr or /scan — Scan & OCR · /image — Image Studio',
+  '• /commands — list every local tool command · /tools <word> — search tools',
+  '• /save [title] — save this chat to local memory · /sessions — list · /resume <n> — bring one back',
   '• Attach files and say "merge" (PDFs), "crop 16:9" (image), or "remove background" (image).',
   '• Ask in plain words for anything else — I will use the local tools I need.',
 ].join('\n');

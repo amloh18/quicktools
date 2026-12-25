@@ -141,6 +141,69 @@ export const toolsDiscoverSchema = z.object({
   query: z.string().trim().min(1).max(160),
 }).strict();
 
+/* Writing tools and prompt generator. `text` is optional: when the chat message
+already holds the text, the tool uses the current message or context text. */
+const writingText = z.string().trim().min(1).max(12000).optional();
+
+export const writingParaphraseSchema = z.object({
+  text: writingText,
+  mode: z.enum(['standard', 'fluency', 'humanize', 'formal', 'academic', 'simple', 'creative', 'expand', 'shorten', 'custom']).optional(),
+  tone: z.string().trim().max(40).optional(),
+  language: z.string().trim().max(40).optional(),
+  synonyms: z.number().int().min(1).max(3).optional(),
+  instruction: z.string().trim().max(400).optional(),
+}).strict();
+
+export const writingGrammarSchema = z.object({
+  text: writingText,
+  focus: z.enum(['all', 'spelling', 'clarity', 'active']).optional(),
+  dialect: z.string().trim().max(40).optional(),
+}).strict();
+
+export const writingDetectAiSchema = z.object({
+  text: writingText,
+  mode: z.enum(['standard_scan', 'forensic', 'academic_scan']).optional(),
+  sensitivity: z.number().int().min(1).max(3).optional(),
+}).strict();
+
+export const writingPlagiarismSchema = z.object({
+  text: writingText,
+  mode: z.enum(['full_orig', 'workspace', 'citations']).optional(),
+  style: z.string().trim().max(24).optional(),
+}).strict();
+
+export const writingHumanizeSchema = z.object({
+  text: writingText,
+  style: z.enum(['natural', 'conversational', 'editorial', 'academic_human', 'concise_human']).optional(),
+  strength: z.number().int().min(1).max(3).optional(),
+  tone: z.string().trim().max(40).optional(),
+  language: z.string().trim().max(40).optional(),
+}).strict();
+
+export const writingTranslateSchema = z.object({
+  text: writingText,
+  target: z.string().trim().max(40).optional(),
+  register: z.enum(['natural_tr', 'formal_tr', 'casual_tr']).optional(),
+}).strict();
+
+export const writingSummarizeSchema = z.object({
+  text: writingText,
+  format: z.enum(['bullets', 'paragraph', 'brief', 'actions']).optional(),
+  length: z.number().int().min(1).max(3).optional(),
+  language: z.string().trim().max(40).optional(),
+}).strict();
+
+export const writingCitationSchema = z.object({
+  text: writingText,
+  style: z.enum(['all_styles', 'apa', 'mla', 'chicago', 'ieee', 'bibtex']).optional(),
+  sourceType: z.string().trim().max(40).optional(),
+}).strict();
+
+export const writingPromptSchema = z.object({
+  query: z.string().trim().min(1).max(600).optional(),
+  category: z.enum(['auto', 'photo', 'art', 'writing', 'marketing', 'code', 'video', 'music', 'business', 'education', 'general']).optional(),
+}).strict();
+
 export type PeopleSearchArgs = z.infer<typeof peopleSearchSchema>;
 export type PeopleGetArgs = z.infer<typeof peopleGetSchema>;
 export type InvoiceCreateArgs = z.infer<typeof invoiceCreateCompleteSchema>;
@@ -160,5 +223,14 @@ export type ImageGenArgs = z.infer<typeof imageGenCreateSchema>;
 export type WebSearchArgs = z.infer<typeof webSearchSchema>;
 export type WebReadArgs = z.infer<typeof webReadUrlSchema>;
 export type ToolsDiscoverArgs = z.infer<typeof toolsDiscoverSchema>;
+export type WritingParaphraseArgs = z.infer<typeof writingParaphraseSchema>;
+export type WritingGrammarArgs = z.infer<typeof writingGrammarSchema>;
+export type WritingDetectAiArgs = z.infer<typeof writingDetectAiSchema>;
+export type WritingPlagiarismArgs = z.infer<typeof writingPlagiarismSchema>;
+export type WritingHumanizeArgs = z.infer<typeof writingHumanizeSchema>;
+export type WritingTranslateArgs = z.infer<typeof writingTranslateSchema>;
+export type WritingSummarizeArgs = z.infer<typeof writingSummarizeSchema>;
+export type WritingCitationArgs = z.infer<typeof writingCitationSchema>;
+export type WritingPromptArgs = z.infer<typeof writingPromptSchema>;
 
 export { shortText };

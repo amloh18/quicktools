@@ -396,8 +396,11 @@ function saveNow() {
     if (window.Cloud) Cloud.save(ws);
     return true;
   } catch (err) {
-    setSaveStateText('Not saved');
+    /* Local storage is full. Keep the account copy in sync so the work is not
+       lost, and tell the person what to remove on this device. */
+    setSaveStateText('Not saved on this device');
     toast('Storage is full — remove a logo, a signature or old sessions.', 'bad');
+    if (window.Cloud) { try { Cloud.save(ws); } catch (e) { /* offline */ } }
     return false;
   }
 }
@@ -1232,7 +1235,7 @@ function renderRoute(preserveScroll = false) {
     terms: viewTerms,
     privacy: viewTerms,
   };
-  const fn = views[route.view] || viewHome;
+  const fn = views[route.view] || viewNotFound;
   app.innerHTML = fn();
   if (fn === viewHome) setupLandingSnap();
   if (route.view === 'services') {
@@ -1865,7 +1868,7 @@ function openShareModal(preferredKind) {
           <span class="share-ready-badge">${icon('check')} ${existing.kind === 'sign' ? 'Signature requested' : 'View only'}</span>
           <p class="hint">Anyone with this link${existing.password ? ' and the password' : ''} can open a read-only copy. It expires ${existing.expiresAt ? new Date(existing.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'in 30 days'}.</p>
           <div class="share-link-row">
-            <input readonly value="${esc(link)}" aria-label="Share link" onclick="this.select()" />
+            <input readonly value="${esc(link)}" aria-label="Share link" data-select-all />
             <button class="btn mini primary" type="button" data-action="share-copy-doc">${icon('copy')} Copy</button>
           </div>
           <div class="share-ready-grid">
@@ -5853,6 +5856,8 @@ function onAppChange(e) {
 
 /* ---------------- buttons ---------------- */
 function onAppClick(e) {
+  const selectAll = e.target.closest && e.target.closest('input[data-select-all]');
+  if (selectAll) { try { selectAll.select(); } catch (err) { /* ignore */ } return; }
   const popupLink = e.target.closest('[data-popup]');
   if (popupLink) {
     e.preventDefault();
@@ -10296,6 +10301,20 @@ window.QDCloudBridge = {
   },
 };
 
+function viewNotFound() {
+  return `<div class="page wide tp-page">
+    <div class="page-head">
+      <div class="kicker">Error 404</div>
+      <h1>Page not found</h1>
+      <p class="lede">This page does not exist or it has moved.</p>
+    </div>
+    <div class="page-surface">
+      <p>Check the address, or start again from the tool directory.</p>
+      <p><a class="btn primary" href="#/tools">Browse all tools</a> <a class="btn" href="#/">Go to the home page</a></p>
+    </div>
+  </div>`;
+}
+
 function viewScan() {
   if (!window.ScanView) return '<div class="page">Scanner module missing.</div>';
   window.__reamDocs = allDocs().map((d) => ({
@@ -10408,8 +10427,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   /* ---------------- single balanced light theme (#F5F4ED secondary / #161605 primary) ---------------- */
   const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-  if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', 'light');
-  try { localStorage.removeItem('color-scheme'); } catch {}
+  if (colorSchemeMeta && !colorSchemeMeta.getAttribute('content')) colorSchemeMeta.setAttribute('content', 'light');
 
   /* ---------------- sidebar rail ---------------- */
   applyRail();

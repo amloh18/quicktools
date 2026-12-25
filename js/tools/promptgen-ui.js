@@ -965,15 +965,149 @@ const PromptGenUI = (function () {
     category: 'auto',
     result: null,
     openSlot: null,
+    aiEnabled: false,
+    aiBusy: false,
+    aiMode: 'template',
+    aiViewPref: 'ai',
+    aiText: '',
+    aiError: '',
+    aiRun: 0,
   };
   let page = null;
   let queryEl = null;
   let wrapEl = null;
   let metaEl = null;
   let copyBtn = null;
+  let runBtn = null;
+  let stopBtn = null;
   let popEl = null;
   let ac = null;
   let copyTimer = null;
+  let unsubAi = null;
+
+  /* ---------------- Local AI prompt writer ---------------- */
+  const AI_RULES = {
+    photo: 'Write a text-to-image prompt for a photo generator. Describe the main subject, setting, action, mood, camera angle, lens, lighting, colour palette, composition, background, and image quality. Use one rich paragraph of comma-separated descriptive phrases and end with a recommended aspect ratio.',
+    art: 'Write a text-to-image prompt for an illustration or artwork. Describe the subject, art style, medium, line work, colour palette, lighting, composition, mood, level of detail, and rendering quality. Use one rich paragraph of comma-separated descriptive phrases.',
+    writing: 'Write an instruction prompt for a writing assistant. State the role, topic, target reader, tone, point of view, structure, length, must-cover points, and what to avoid. Use short labelled lines.',
+    marketing: 'Write a prompt for a marketing copywriter. State the product, audience, goal, channel, tone, key benefits, offer, call to action, format, and length. Add a short list of things to avoid.',
+    code: 'Write a prompt for a coding assistant. State the language, libraries, goal, inputs, outputs, validation, error handling, edge cases, performance needs, and acceptance tests. Ask for complete runnable code with short comments.',
+    video: 'Write a prompt for a video or film generator. Describe the scene or shot list, camera movement, subject action, setting, lighting, colour grade, pacing, duration, aspect ratio, sound, and music mood.',
+    music: 'Write a prompt for a music generator. State genre, mood, tempo in BPM, key, instruments, vocal type or instrumental, song structure, reference era, and production style.',
+    business: 'Write a prompt for a business deliverable. State the goal, audience, format, required sections, key metrics or data, timeline, tone, and success criteria. Ask for clear headings and short paragraphs.',
+    education: 'Write a teaching prompt. State the learner level, topic, learning objective, explanation steps, real-life examples, common mistakes, a quick check for understanding, and desired length.',
+    general: 'Write a clear, detailed prompt. State the role the assistant should take, the task, context, constraints, output format, length, and quality bar. Remove vague wording.',
+  };
+  const AI_TOKENS = { writing: 640, code: 620, business: 560, marketing: 520, education: 520, video: 440, art: 400, general: 380, photo: 360, music: 340 };
+
+  function buildAiSpec(query, result) {
+    const cat = (result && result.category) || 'general';
+    const label = CATEGORY_LABELS[cat] || 'General';
+    const draft = plainText(result);
+    const system = `You are an expert prompt engineer. Turn a rough idea into ONE polished, ready-to-paste prompt for ${label}. ${AI_RULES[cat] || AI_RULES.general} Keep every concrete detail from the user idea. Never answer the idea yourself. Return only the final prompt text with no title, notes, or Markdown fences.`;
+    const prompt = `User idea: ${query}\n\nWrite the complete prompt now. Improve this rough draft and fix any awkward wording:\n${draft}`;
+    return {
+      system,
+      prompt,
+      maxTokens: AI_TOKENS[cat] || 380,
+      temperature: 0.65,
+      doSample: true,
+      repetitionPenalty: 1.08,
+    };
+  }
+
+  function cleanAiText(text) {
+    return String(text || '')
+      .replace(/^\s*```[a-z]*\s*/i, '').replace(/```\s*$/i, '')
+      .replace(/^\s*(?:final prompt|improved prompt|polished prompt|prompt|output)\s*:\s*/i, '')
+      .replace(/^["'`\u201c\u201d]+|["'`\u201c\u201d]+$/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function activeText() {
+    if (state.aiMode === 'ai' && state.aiText) return state.aiText;
+    return state.result ? plainText(state.result) : '';
+  }
+
+  function aiStatusText(snap) {
+    if (!state.aiBusy) return '';
+    let st = snap || null;
+    if (!st) {
+      try { st = window.LocalAI && typeof LocalAI.getState === 'function' ? LocalAI.getState() : null; } catch (err) { st = null; }
+    }
+    if (state.aiText) return 'Writing with local AI…';
+    if (st && st.status === 'downloading') {
+      const pct = Math.round(Number(st.progress) || 0);
+      const mb = st.loadedMB ? ` · ${Math.round(st.loadedMB)}${st.totalMB ? '/' + Math.round(st.totalMB) : ''} MB` : '';
+      return `Downloading local model once ${pct}%${mb}`;
+    }
+    if (st && st.status === 'thinking') return 'Loading local model into memory…';
+    return 'Starting the local model…';
+  }
+
+  function cancelAi() {
+    state.aiRun = (state.aiRun || 0) + 1;
+    if (state.aiBusy && window.LocalAI && typeof LocalAI.stop === 'function') {
+      try { LocalAI.stop(); } catch (err) { /* ignore */ }
+    }
+    state.aiBusy = false;
+  }
+
+  function startAiPrompt(q) {
+    if (!window.LocalAI || typeof LocalAI.run !== 'function') {
+      state.aiError = 'Local AI is not available on this page.';
+      state.aiMode = 'template';
+      state.aiBusy = false;
+      paintResult();
+      return;
+    }
+    const spec = buildAiSpec(q, state.result);
+    const token = ++state.aiRun;
+    state.aiBusy = true;
+    state.aiText = '';
+    state.aiError = '';
+    state.aiMode = 'template';
+    paintResult();
+    LocalAI.run(spec, {
+      onChunk(shown) {
+        if (token !== state.aiRun) return;
+        const text = cleanAiText(shown);
+        if (!text) return;
+        state.aiText = text;
+        state.aiBusy = true;
+        if (state.aiViewPref !== 'template') state.aiMode = 'ai';
+        paintResult();
+      },
+      onDone(finalText) {
+        if (token !== state.aiRun) return;
+        const out = cleanAiText(finalText || state.aiText);
+        state.aiBusy = false;
+        if (out) {
+          state.aiText = out;
+          state.aiError = '';
+          if (state.aiViewPref !== 'template') state.aiMode = 'ai';
+        } else {
+          state.aiError = 'The local model returned no text.';
+          state.aiMode = 'template';
+        }
+        paintResult();
+      },
+      onError(err) {
+        if (token !== state.aiRun) return;
+        state.aiBusy = false;
+        state.aiError = (err && err.message) || 'The local model could not write the prompt.';
+        if (!state.aiText) state.aiMode = 'template';
+        paintResult();
+      },
+      onCancel() {
+        if (token !== state.aiRun) return;
+        state.aiBusy = false;
+        if (!state.aiText) state.aiMode = 'template';
+        paintResult();
+      },
+    });
+  }
 
   function viewHtml() {
     return `
@@ -982,7 +1116,7 @@ const PromptGenUI = (function () {
         <div>
           <p class="kicker">Tools · Prompts</p>
           <h1>Prompt Generator</h1>
-          <p class="lede">Turn any idea into a detailed, ready-to-use prompt for photos, art, writing, marketing, code, video, music, business, or learning. Click any highlighted verb or noun in the result to pick another word.</p>
+          <p class="lede">Turn any idea into a detailed, ready-to-use prompt for photos, art, writing, marketing, code, video, music, business, or learning. Local AI writes the prompt in your browser, and you can click any highlighted word in the template view to pick another one.</p>
         </div>
         <div class="page-actions">
           <a class="btn ghost" href="#/writing">${ic('pen')} Writing tools</a>
@@ -1006,7 +1140,7 @@ const PromptGenUI = (function () {
 
           <div class="pg-run">
             <button type="button" class="btn primary pg-run-btn" data-pg-run>${ic('sparkle')} Generate prompt</button>
-            <span class="pg-hint">Runs fully in your browser.</span>
+            <span class="pg-hint">Runs fully in your browser with Local AI.</span>
           </div>
 
           <div class="pg-field">
@@ -1020,10 +1154,13 @@ const PromptGenUI = (function () {
         <section class="pg-card pg-result" aria-label="Generated prompt">
           <div class="pg-result-head">
             <div class="pg-result-meta" id="pgMeta"></div>
-            <button type="button" class="btn mini pg-copy" data-pg-copy>${ic('copy')} <span>Copy prompt</span></button>
+            <div class="pg-result-actions">
+              <button type="button" class="btn mini ghost pg-stop" data-pg-stop hidden>${ic('close')} Stop AI</button>
+              <button type="button" class="btn mini pg-copy" data-pg-copy>${ic('copy')} <span>Copy prompt</span></button>
+            </div>
           </div>
           <div class="pg-output-wrap" id="pgOutputWrap"></div>
-          <p class="pg-privacy">${ic('shield')} Your prompt is generated locally. Nothing is uploaded.</p>
+          <p class="pg-privacy">${ic('shield')} Your prompt is written in your browser by your local AI model. Nothing is uploaded. If AI is unavailable, an offline template is shown.</p>
         </section>
       </div>
     </div>`;
@@ -1041,22 +1178,44 @@ const PromptGenUI = (function () {
 
   function paintResult() {
     const result = state.result;
-    if (copyBtn) copyBtn.disabled = !result;
+    if (copyBtn) copyBtn.disabled = !activeText();
+    if (runBtn) {
+      runBtn.disabled = state.aiBusy;
+      runBtn.innerHTML = state.aiBusy ? `${ic('sparkle')} Writing prompt…` : `${ic('sparkle')} Generate prompt`;
+    }
+    if (stopBtn) stopBtn.hidden = !state.aiBusy;
     if (!wrapEl) return;
     if (!result) {
       if (metaEl) metaEl.innerHTML = '';
       wrapEl.innerHTML = '<div class="pg-empty">' + ic('sparkle') + '<b>Your detailed prompt will appear here.</b><span>Write a query on the left, pick a category, and press Generate prompt.</span></div>';
       return;
     }
-    const plain = plainText(result);
-    const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+    const showAi = state.aiMode === 'ai' && !!state.aiText;
+    const text = activeText();
+    const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
     const catLabel = CATEGORY_LABELS[result.category] || 'Prompt';
+    const hasAi = !!state.aiText;
     if (metaEl) {
       metaEl.innerHTML = `<span class="pg-badge">${ic(CATEGORY_ICONS[result.category] || 'sparkle')}${esc(catLabel)}</span>`
         + (result.autoDetected ? '<span class="pg-auto">auto-detected</span>' : '')
-        + `<span class="pg-count">${words} words</span><span class="pg-count">${result.slots.length} inline choices</span>`;
+        + (showAi ? `<span class="pg-badge pg-badge-ai">${ic('sparkle')}Local AI</span>` : '')
+        + `<span class="pg-count">${words} words</span>`
+        + (hasAi
+          ? `<button type="button" class="pg-view-btn" data-pg-view="${showAi ? 'template' : 'ai'}">${showAi ? 'Template view' : 'Local AI view'}</button>`
+          : `<span class="pg-count">${result.slots.length} inline choices</span>`);
     }
-    wrapEl.innerHTML = `
+    const busyHtml = state.aiBusy
+      ? `<div class="pg-ai-status" id="pgAiStatus" role="status"><span class="pg-ai-spinner" aria-hidden="true"></span><span data-pg-ai-status-text>${esc(aiStatusText())}</span></div>`
+      : '';
+    const errorHtml = (!state.aiBusy && state.aiError)
+      ? `<div class="pg-ai-error" role="alert"><span>Local AI could not write the prompt: ${esc(state.aiError)}${hasAi ? '' : ' Showing the template prompt.'}</span><button type="button" class="btn mini" data-pg-retry>Try local AI</button></div>`
+      : '';
+    if (showAi) {
+      wrapEl.innerHTML = busyHtml + errorHtml
+        + `<div class="pg-output pg-ai-output${state.aiBusy ? ' is-streaming' : ''}" id="pgOutput">${esc(state.aiText)}</div>`;
+      return;
+    }
+    wrapEl.innerHTML = busyHtml + errorHtml + `
       <div class="pg-legend" aria-hidden="true">
         <span class="pg-legend-item"><span class="pg-swatch pg-swatch-noun"></span>Noun</span>
         <span class="pg-legend-item"><span class="pg-swatch pg-swatch-verb"></span>Verb</span>
@@ -1128,9 +1287,11 @@ const PromptGenUI = (function () {
     }
   }
 
-  function runGenerate() {
+  function runGenerate(opts) {
+    const o = opts || {};
     const q = String(state.query || '').trim();
     if (!q) {
+      cancelAi();
       state.result = null;
       state.openSlot = null;
       hidePop();
@@ -1138,15 +1299,22 @@ const PromptGenUI = (function () {
       say('Describe what you want to create first.', 'bad');
       return;
     }
+    cancelAi();
     state.result = engine.generate(q, state.category);
     state.openSlot = null;
     hidePop();
+    state.aiText = '';
+    state.aiError = '';
+    state.aiMode = 'template';
+    state.aiViewPref = 'ai';
+    if (o.ai !== false) state.aiEnabled = true;
     paintResult();
+    if (o.ai !== false) startAiPrompt(q);
   }
 
   function copyPrompt() {
     if (!state.result) return;
-    const text = plainText(state.result);
+    const text = activeText();
     if (!text) return;
     const done = () => {
       say('Prompt copied to clipboard.');
@@ -1196,6 +1364,8 @@ const PromptGenUI = (function () {
     wrapEl = $('#pgOutputWrap', app);
     metaEl = $('#pgMeta', app);
     copyBtn = $('[data-pg-copy]', app);
+    runBtn = $('[data-pg-run]', app);
+    stopBtn = $('[data-pg-stop]', app);
     popEl = document.getElementById('pgPop');
     if (!popEl) {
       popEl = document.createElement('div');
@@ -1217,8 +1387,8 @@ const PromptGenUI = (function () {
         if (catBtn) {
           state.category = catBtn.dataset.pgCat || 'auto';
           updateCategoryButtons();
-          if (String(state.query || '').trim()) runGenerate();
-          else { state.result = null; paintResult(); }
+          if (String(state.query || '').trim()) runGenerate({ ai: state.aiEnabled });
+          else { cancelAi(); state.result = null; paintResult(); }
           return;
         }
         const sampleBtn = e.target.closest('[data-pg-sample]');
@@ -1234,6 +1404,20 @@ const PromptGenUI = (function () {
         }
         if (e.target.closest('[data-pg-run]')) { runGenerate(); return; }
         if (e.target.closest('[data-pg-copy]')) { copyPrompt(); return; }
+        if (e.target.closest('[data-pg-stop]')) { cancelAi(); paintResult(); return; }
+        if (e.target.closest('[data-pg-retry]')) {
+          const qRetry = String(state.query || '').trim();
+          if (qRetry && state.result) startAiPrompt(qRetry);
+          return;
+        }
+        const viewBtn = e.target.closest('[data-pg-view]');
+        if (viewBtn) {
+          const view = viewBtn.dataset.pgView === 'ai' ? 'ai' : 'template';
+          state.aiMode = view;
+          state.aiViewPref = view;
+          paintResult();
+          return;
+        }
         const slotBtn = e.target.closest('[data-pg-slot]');
         if (slotBtn) { openPop(Number(slotBtn.dataset.pgSlot), slotBtn); }
       });
@@ -1278,8 +1462,22 @@ const PromptGenUI = (function () {
     window.addEventListener('scroll', () => { if (state.openSlot !== null) closePop(null); }, { signal, passive: true });
     window.addEventListener('hashchange', () => { state.openSlot = null; hidePop(); }, { signal });
 
+    if (window.LocalAI && typeof LocalAI.subscribe === 'function') {
+      if (unsubAi) unsubAi();
+      unsubAi = LocalAI.subscribe((snap) => {
+        if (!state.aiBusy) return;
+        const el = document.getElementById('pgAiStatus');
+        const span = el && el.querySelector('[data-pg-ai-status-text]');
+        if (span) span.textContent = aiStatusText(snap);
+      });
+    }
+    signal.addEventListener('abort', () => {
+      if (unsubAi) { unsubAi(); unsubAi = null; }
+      if (state.aiBusy) cancelAi();
+    });
+
     updateCategoryButtons();
-    runGenerate();
+    runGenerate({ ai: false });
     window.scrollTo(0, 0);
   }
 

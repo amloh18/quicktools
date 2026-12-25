@@ -141,8 +141,9 @@ MAX_WORKSPACE_MB=20
 AGENT_TOKEN=paste-the-openssl-output-here
 AGENT_CHECK_HOURS=24
 
-# nginx serves the static files in this setup.
-SERVE_STATIC=0
+# Node serves the HTML shell (title, canonical, 404s) for page routes.
+# nginx serves only /css, /js, /assets, /vendor and /harness/dist directly.
+SERVE_STATIC=1
 ```
 
 | Variable | Purpose |
@@ -158,7 +159,7 @@ SERVE_STATIC=0
 | `MAX_WORKSPACE_MB` | JSON body ceiling (logos/signatures are data URLs) |
 | `AGENT_TOKEN` | Bearer token for the document-agent API; empty disables it |
 | `AGENT_CHECK_HOURS` | Default staleness window returned to the agent |
-| `SERVE_STATIC` | `0` when nginx serves files; `1` for a single-process setup |
+| `SERVE_STATIC` | `1` (required behind nginx too, so page routes get server-rendered metadata) |
 | `APP_ORIGIN` | Optional extra allowed origin, same value as `RP_ORIGIN` |
 | `COOKIE_DOMAIN` | Optional; leave unset for a single hostname |
 
@@ -246,48 +247,13 @@ curl -s http://127.0.0.1:8080/api/health
 
 ## 8. Configure nginx
 
-Create `/etc/nginx/sites-available/quickdoc`:
+Create `/etc/nginx/sites-available/quickdoc` from `nginx.conf` in the repository root. Change `server_name` and `root` to match your host, then keep it in sync with the repo file.
 
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name quickdoc.example.com;
+The important differences from a plain static config:
 
-    root /srv/quickdoc;
-    index index.html;
-
-    # Workspaces include logos and signatures as data URLs.
-    client_max_body_size 24m;
-
-    # API is never cached and never served from the SPA fallback.
-    location /api/ {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 60s;
-        add_header Cache-Control "no-store" always;
-    }
-
-    # Versioned app assets can be cached hard.
-    location ~* \.(css|js)$ {
-        try_files $uri =404;
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
-
-    location / {
-        try_files $uri $uri/ /index.html;
-        add_header Cache-Control "no-cache";
-    }
-
-    gzip on;
-    gzip_types text/css application/javascript application/json text/plain text/xml image/svg+xml;
-}
-```
+- Dot-files (`.env`, `.git`), `/server`, `/docs`, `/src`, `/harness/src`, `/harness/test` and tooling files return 404.
+- Only `/css`, `/js`, `/assets`, `/vendor` and `/harness/dist` are served as files by nginx.
+- All page routes and `/api/` are proxied to `127.0.0.1:8080`, so Node sends the right `<title>`, canonical URL, JSON-LD and a real 404 for unknown paths.
 
 Enable it and reload:
 
@@ -517,7 +483,7 @@ docker compose up -d --build
 docker compose exec app npm run migrate
 ```
 
-Then point nginx at `127.0.0.1:8080` and keep `SERVE_STATIC=1`. The Node server refuses to serve `/server`, `/docs`, `/node_modules`, `.git`, `.env` and `package*.json`.
+Then point nginx at `127.0.0.1:8080` and keep `SERVE_STATIC=1`. The Node server refuses to serve `/server`, `/docs`, `/src`, `/node_modules`, `/harness/src`, `/harness/test`, `.git`, `.env`, dot-files and `package*.json`.
 
 ---
 
@@ -545,4 +511,9 @@ Then point nginx at `127.0.0.1:8080` and keep `SERVE_STATIC=1`. The Node server 
 - **Agent token** is server-side only. Never put it in the SPA, a public repo, or a browser request.
 - **Workspace data can contain personal information** (names, addresses, salaries). Treat database dumps as sensitive, encrypt backups at rest, and restrict SSH access.
 - **Government forms are never submitted or mirrored.** QuickDoc stores links and metadata only. Users complete official forms on the authority’s own site.
-- Keep the OS and Node patched. `npm audit` on every dependency upgrade.
+- **Health probe:** `curl -fsS http://127.0.0.1:8080/api/health` must return `{"ok":true,...}`. A monitor can poll it every 30–60 s.
+- **Log privacy:** API logs are one JSON line with an `X-Request-Id`, method, path, status and time. Query strings, cookies and bodies are not logged.
+- **Static blocking:** nginx and Node refuse to serve `server/`, `scripts/`, `docs/`, tests, tooling and dot-folders.
+- **nginx headers:** every `location` that sets `add_header` repeats the full six-header set. Run `npm run validate:harness` after you edit `nginx.conf`.
+- **Backups:** take a `pg_dump` before `npm run migrate` and keep encrypted copies off the VPS. See [RUNBOOK.md](RUNBOOK.md) for commands.
+- Keep the OS and Node patched. Run `npm audit --omit=dev` on every dependency upgrade; browser libraries are vendored, not npm packages.

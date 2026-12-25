@@ -12,7 +12,13 @@
 
   const SITE_URL = 'https://thequiktools.com';
   const SITE_NAME = 'QuikTools';
-  const LOGO_URL = `${SITE_URL}/logo.png`;
+  const LOGO_URL = `${SITE_URL}/assets/logo.png`;
+
+  /* routes whose second segment is data (document id, invite token, country)
+     and not a page name, so an unknown sub-path is not a 404 */
+  const DYNAMIC_ROOTS = new Set(['doc', 'new', 'pack', 'set', 'invoice', 'share', 'join', 'guide']);
+  /* client-only workspace views that belong to a public parent page */
+  const PARENT_VIEWS = { receivables: 'invoices', payables: 'invoices', sample: 'invoices', regions: 'invoices', privacy: 'terms' };
 
   const DEFAULT_META = {
     path: '/',
@@ -299,6 +305,174 @@
       category: 'SecurityApplication',
       indexable: true,
     },
+    'pdftools/toimages': {
+      path: '/pdftools/toimages',
+      title: 'PDF to JPG / PNG Converter Free — Export Pages as Images | QuikTools',
+      description: 'Convert PDF pages to high-quality JPG or PNG images directly in your browser. Pick pages, resolution, and format with no uploads.',
+      keywords: 'PDF to JPG converter free, PDF to PNG online, export PDF pages as images',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/crop': {
+      path: '/pdftools/crop',
+      title: 'Crop PDF Pages Online Free — Trim Margins & Whitespace | QuikTools',
+      description: 'Crop PDF pages by dragging a box or entering exact margins. Remove scans borders and whitespace locally in your browser.',
+      keywords: 'crop PDF online free, trim PDF margins, remove white space from PDF',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/extract': {
+      path: '/pdftools/extract',
+      title: 'Extract Text & Data From PDF Free | QuikTools',
+      description: 'Pull text, tables, and key details out of any PDF locally in your browser, then copy or export the result.',
+      keywords: 'extract text from PDF free, PDF data extractor, copy text from PDF online',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/organize': {
+      path: '/pdftools/organize',
+      title: 'Organize PDF Pages — Reorder, Delete & Rotate Free | QuikTools',
+      description: 'Reorder, delete, duplicate, and rotate PDF pages with a visual page grid, then save the clean file in your browser.',
+      keywords: 'reorder PDF pages free, delete PDF pages online, organize PDF browser tool',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/forms': {
+      path: '/pdftools/forms',
+      title: 'Fill PDF Forms Online Free — Create & Complete Fields | QuikTools',
+      description: 'Fill existing PDF form fields or turn a flat PDF into a fillable form, then export a clean flattened copy locally.',
+      keywords: 'fill PDF form online free, create fillable PDF, PDF form filler browser',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    'pdftools/rotate': {
+      path: '/pdftools/rotate',
+      title: 'Rotate PDF Pages Online Free — Fix Sideways Scans | QuikTools',
+      description: 'Rotate one page or the whole PDF by 90, 180, or 270 degrees and save it instantly without uploading the file.',
+      keywords: 'rotate PDF online free, turn PDF pages, fix sideways PDF scan',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'pdftools/stamp': {
+      path: '/pdftools/stamp',
+      title: 'Add Stamp, Seal or Watermark to PDF Free | QuikTools',
+      description: 'Place a company stamp, seal, or custom watermark on PDF pages and adjust its position, size, and opacity before export.',
+      keywords: 'add stamp to PDF free, PDF watermark stamp, company seal on PDF',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    'pdftools/clausediff': {
+      path: '/pdftools/clausediff',
+      title: 'Compare PDF Contracts & Clause Changes Free | QuikTools',
+      description: 'Compare two contract PDFs, highlight changed clauses, and export a clean summary of the differences in your browser.',
+      keywords: 'compare PDF contracts free, contract clause diff, PDF text comparison tool',
+      category: 'BusinessApplication',
+      indexable: true,
+    },
+    'imagestudio/crop': {
+      path: '/imagestudio/crop',
+      title: 'Crop Image Online Free — Aspect Ratios & Circle Crop | QuikTools',
+      description: 'Crop photos to common aspect ratios, exact pixels, or a circle, then export JPG, PNG, or WebP locally.',
+      keywords: 'crop image online free, circle crop photo, crop picture to aspect ratio',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/convert': {
+      path: '/imagestudio/convert',
+      title: 'Convert Image Format Free — JPG, PNG, WebP & HEIC | QuikTools',
+      description: 'Convert photos between JPG, PNG, WebP, and HEIC in your browser with quality control and batch export.',
+      keywords: 'convert image format free, JPG to PNG online, HEIC to JPG converter, WebP converter',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'imagestudio/stitch': {
+      path: '/imagestudio/stitch',
+      title: 'Stitch Images Together Free — Join Photos Horizontally or Vertically | QuikTools',
+      description: 'Combine several photos into one clean image with the order, gap, and alignment you choose, right in your browser.',
+      keywords: 'stitch images together free, combine photos into one, merge images online',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/mockup': {
+      path: '/imagestudio/mockup',
+      title: 'Phone Mockup Generator Free — Put Screenshots on Device Frames | QuikTools',
+      description: 'Drop a screenshot or poster into a clean phone or device frame and export a share-ready mockup image.',
+      keywords: 'phone mockup generator free, screenshot mockup, device frame mockup online',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'imagestudio/perspective': {
+      path: '/imagestudio/perspective',
+      title: 'Flatten Perspective in Photos Free — Straighten Document Scans | QuikTools',
+      description: 'Correct skewed photos of documents, receipts, and ID cards with a four-corner perspective fix in your browser.',
+      keywords: 'perspective correction photo free, straighten document scan, flatten skewed image',
+      category: 'UtilitiesApplication',
+      indexable: true,
+    },
+    'imagestudio/watermark': {
+      path: '/imagestudio/watermark',
+      title: 'Add Text or Logo Watermark to Images Free | QuikTools',
+      description: 'Place a text or logo watermark on photos and choose its position, size, opacity, and tiling before export.',
+      keywords: 'add watermark to photo free, image watermark generator, logo watermark online',
+      category: 'DesignApplication',
+      indexable: true,
+    },
+    'writing/plagiarism': {
+      path: '/writing/plagiarism',
+      title: 'Free Originality & Repetition Checker (Offline) | QuikTools',
+      description: 'Scan text for repeated phrases, copied-looking passages, and similarity patterns entirely in your browser.',
+      keywords: 'free plagiarism checker offline, originality checker, text repetition checker',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'writing/translate': {
+      path: '/writing/translate',
+      title: 'Free Text Translator (11 Languages, Offline) | QuikTools',
+      description: 'Translate text between 11 languages inside your browser with no uploads and no account.',
+      keywords: 'free text translator online, offline translator browser, translate text privately',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'writing/citation': {
+      path: '/writing/citation',
+      title: 'Free Citation Generator — APA, MLA, Chicago, IEEE & BibTeX | QuikTools',
+      description: 'Build accurate citations for books, journals, and websites in APA, MLA, Chicago, IEEE, and BibTeX formats.',
+      keywords: 'free citation generator, APA citation maker, MLA citation generator, BibTeX builder',
+      category: 'ProductivityApplication',
+      indexable: true,
+    },
+    'filetools/pdf': {
+      path: '/filetools/pdf',
+      title: 'PDF Metadata Editor & Viewer Free | QuikTools',
+      description: 'Inspect, edit, clone, or wipe PDF title, author, subject, keywords, and producer metadata locally in your browser.',
+      keywords: 'PDF metadata editor free, view PDF properties, remove PDF metadata',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
+    'filetools/png': {
+      path: '/filetools/png',
+      title: 'PNG Metadata Editor & EXIF Stripper Free | QuikTools',
+      description: 'View, edit, or remove PNG text chunks and hidden metadata before sharing the image online.',
+      keywords: 'PNG metadata editor, remove PNG metadata, strip PNG text chunks',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
+    'filetools/protect': {
+      path: '/filetools/protect',
+      title: 'Password Protect PDF Free — AES-256 Encryption & Permissions | QuikTools',
+      description: 'Lock a PDF with a user password and permissions using AES-256 encryption without uploading the file.',
+      keywords: 'password protect PDF free, encrypt PDF AES-256, lock PDF online',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
+    'filetools/recover': {
+      path: '/filetools/recover',
+      title: 'PDF Password Recovery (Local, For Your Own Files) | QuikTools',
+      description: 'Recover a forgotten password on PDF files you own with a local browser-based recovery tool.',
+      keywords: 'PDF password recovery, unlock own PDF, recover PDF password locally',
+      category: 'SecurityApplication',
+      indexable: true,
+    },
     guide: {
       path: '/guide',
       title: 'Guided Document Checklists — Visa, HR, Travel & Tax Packs | QuikTools',
@@ -421,6 +595,10 @@
       indexable: true,
     },
     /* Private / user-session / transient routes stay noindex */
+    documents: { path: '/documents', title: 'Documents — QuikTools', description: 'Your local document workspace.', indexable: false },
+    team: { path: '/team', title: 'People — QuikTools', description: 'Manage people and teams in your workspace.', indexable: false },
+    brand: { path: '/brand', title: 'Branding — QuikTools', description: 'Your organization branding for generated documents.', indexable: false },
+    invoice: { path: '/invoices', title: 'Invoice — QuikTools', description: 'Edit a saved invoice.', indexable: false },
     login: { path: '/login', title: 'Log in — QuikTools', description: 'Sign in to sync your QuikTools workspace across devices.', indexable: false },
     signup: { path: '/signup', title: 'Create account — QuikTools', description: 'Create an optional passkey account for QuikTools sync.', indexable: false },
     account: { path: '/account', title: 'Account — QuikTools', description: 'Manage passkeys, password, and synced teams in QuikTools.', indexable: false },
@@ -429,25 +607,59 @@
     join: { path: '/', title: 'Join Shared Workspace — QuikTools', description: 'Join a shared QuikTools team workspace.', indexable: false },
   };
 
+  function notFoundMeta(cleanPath) {
+    const path = cleanPath && cleanPath !== '/' ? `${SITE_URL}${cleanPath}` : `${SITE_URL}/`;
+    return {
+      key: 'not-found',
+      siteUrl: SITE_URL,
+      siteName: SITE_NAME,
+      logoUrl: LOGO_URL,
+      title: 'Page not found | QuikTools',
+      description: 'This page does not exist. Browse all QuikTools tools to find a free PDF, document, image, writing, or AI tool that runs in your browser.',
+      keywords: 'QuikTools, free online tools',
+      category: 'WebApplication',
+      indexable: false,
+      robots: 'noindex, follow',
+      canonicalUrl: path,
+      features: DEFAULT_META.features,
+      notFound: true,
+    };
+  }
+
   function resolveSeoMeta(routeOrPath) {
     let key = 'home';
     let cleanPath = '/';
+    let notFound = false;
     if (typeof routeOrPath === 'string') {
       const cleaned = routeOrPath.split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '');
+      cleanPath = cleaned ? `/${cleaned}` : '/';
       if (!cleaned || cleaned === 'index.html') key = 'home';
       else if (ROUTE_META[cleaned]) key = cleaned;
       else {
         const first = cleaned.split('/')[0];
-        key = ROUTE_META[first] ? first : 'home';
+        const hasSub = cleaned.includes('/');
+        if (ROUTE_META[first]) {
+          if (!hasSub || DYNAMIC_ROOTS.has(first)) key = first;
+          else notFound = true;
+        } else if (DYNAMIC_ROOTS.has(first)) {
+          key = 'home';
+        } else {
+          notFound = true;
+        }
       }
-      cleanPath = cleaned ? `/${cleaned}` : '/';
     } else if (routeOrPath && typeof routeOrPath === 'object') {
       const view = String(routeOrPath.view || 'home');
       const sub = String(routeOrPath.sub || '');
       const joined = sub ? `${view}/${sub}` : view;
-      key = ROUTE_META[joined] ? joined : (ROUTE_META[view] ? view : 'home');
-      cleanPath = ROUTE_META[key] ? ROUTE_META[key].path : '/';
+      if (ROUTE_META[joined]) key = joined;
+      else if (DYNAMIC_ROOTS.has(view)) key = ROUTE_META[view] ? view : 'home';
+      else if (ROUTE_META[view]) { key = view; notFound = Boolean(sub); }
+      else if (PARENT_VIEWS[view]) key = PARENT_VIEWS[view];
+      else notFound = true;
+      cleanPath = notFound ? `/${view}${sub ? `/${sub}` : ''}` : (ROUTE_META[key] ? ROUTE_META[key].path : '/');
     }
+
+    if (notFound) return notFoundMeta(cleanPath);
 
     const base = ROUTE_META[key] || DEFAULT_META;
     const isIndexable = base.indexable !== false;
@@ -528,13 +740,23 @@
         { '@type': 'ListItem', position: 1, name: 'QuikTools', item: `${SITE_URL}/` },
       ];
       const parts = m.canonicalUrl.replace(SITE_URL, '').split('/').filter(Boolean);
+      const shortTitle = m.title.replace(/\s*\|\s*QuikTools$/, '').replace(/\s+—\s+.*$/, '');
+      const CRUMB_NAMES = {
+        tools: 'All tools', pdftools: 'PDF Studio', imagestudio: 'Image Studio', writing: 'Writing tools',
+        filetools: 'File tools', services: 'Document generator', invoices: 'Invoicing', emailsig: 'Email signature',
+        bulk: 'Bulk create', scan: 'Scan & OCR', guide: 'Guided setup', 'local-ai': 'Local AI', promptgen: 'Prompt generator',
+      };
       let acc = SITE_URL;
       parts.forEach((seg, idx) => {
         acc += `/${seg}`;
+        const isLast = idx === parts.length - 1;
+        const name = isLast
+          ? shortTitle
+          : (CRUMB_NAMES[seg] || seg.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
         crumbs.push({
           '@type': 'ListItem',
           position: idx + 2,
-          name: seg.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+          name,
           item: acc,
         });
       });

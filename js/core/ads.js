@@ -30,6 +30,10 @@
     };
   }
 
+  function consentAllows() {
+    return Boolean(window.QDConsent && typeof window.QDConsent.allowsAds === 'function' && window.QDConsent.allowsAds());
+  }
+
   async function loadConfig() {
     if (config) return config;
     let raw = window.QUICKDOC_ADS || null;
@@ -75,7 +79,7 @@
   function mount(el, cfg) {
     const key = el.dataset.adSlot || 'rail';
     const slot = cfg.slots[key] || (key === 'float' ? (cfg.slots.page || cfg.slots.rail) : '') || '';
-    if (!cfg.client || !slot) { placeholder(el); return; }
+    if (!cfg.client || !slot || !consentAllows()) { placeholder(el); return; }
     el.innerHTML = '';
     const ins = document.createElement('ins');
     ins.className = 'adsbygoogle';
@@ -133,7 +137,7 @@
   }
 
   async function showFloat() {
-    if (floatCard || !floatDue()) return;
+    if (floatCard || !floatDue() || !consentAllows()) return;
     if (floatBusy()) {
       clearTimeout(floatWaitTimer);
       floatWaitTimer = setTimeout(showFloat, 15000);
@@ -182,6 +186,7 @@
 
   let scheduled = 0;
   async function hydrate() {
+    if (!consentAllows()) return;
     const cfg = await loadConfig();
     const boxes = Array.from(document.querySelectorAll('.ad-slot[data-ad-slot]'));
     if (!boxes.length) return;
@@ -196,6 +201,14 @@
     clearTimeout(scheduled);
     scheduled = setTimeout(hydrate, 60);
   }
+
+  function onConsent(event) {
+    if (event && event.detail && event.detail.granted) {
+      schedule();
+      scheduleFloat();
+    }
+  }
+  window.addEventListener('qd:consent', onConsent);
 
   function boot() {
     schedule();

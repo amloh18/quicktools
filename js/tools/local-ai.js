@@ -1508,15 +1508,25 @@
       w.onmessage = handler;
       timer = setTimeout(() => done(text), (opts && opts.timeout) || 60000);
       try {
-        w.postMessage({ type: 'load' });
+        const askModel = (opts && opts.modelId) || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX';
+        const askDef = (typeof laiModelDef === 'function' ? laiModelDef(askModel) : null);
+        if (!state.loadAsked && !state.ready) {
+          ensureLoaded({ modelId: askModel, preferDevice: opts && opts.preferDevice });
+        }
         w.postMessage({
           type: 'generate',
           requestId: reqId,
           prompt,
           system: (opts && opts.system) || 'You are a careful assistant. Reply with only the requested text.',
           maxTokens: (opts && opts.maxTokens) || 180,
+          temperature: (opts && opts.temperature != null) ? opts.temperature : 0,
+          doSample: !!(opts && opts.doSample),
           prefill: '',
           balanced: false,
+          modelId: askModel,
+          engine: (opts && opts.engine) || (askDef && askDef.engine) || (/-MLC$/i.test(askModel) ? 'webllm' : 'onnx'),
+          fallbackModelId: (opts && opts.fallbackModelId) || (askDef && askDef.fallbackId) || 'onnx-community/Qwen3-0.6B-ONNX',
+          preferDevice: opts && opts.preferDevice,
         });
       } catch (err) { fail(err); }
     });
@@ -1595,8 +1605,42 @@
     }
   });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checkOfflineReady);
-  else checkOfflineReady();
+  /* Pick the cached or hardware-recommended chat model at boot so every tool
+     (writing suite, prompt generator, bulk, guide) uses the same good model. */
+  let preferredModelSynced = false;
+  async function syncPreferredModel() {
+    if (preferredModelSynced) return;
+    try {
+      const h = window.QuikHarness;
+      if (!h || !h.scheduler || typeof h.scheduler.pickAutoLoadModel !== 'function') return;
+      await ensureDeviceAssessed();
+      const picked = await h.scheduler.pickAutoLoadModel(state.modelId);
+      let nextId = '';
+      if (picked && picked.modelId) {
+        nextId = picked.modelId;
+        state.offlineReady = true;
+      } else {
+        const savedPrefs = readLaiPrefs();
+        if (!savedPrefs.modelId && h.compatibility && typeof h.compatibility.recommendDefault === 'function') {
+          const rec = await h.compatibility.recommendDefault();
+          if (rec && rec.id && laiModelDef(rec.id) && laiModelDef(rec.id).id === rec.id) nextId = rec.id;
+        }
+      }
+      if (nextId && nextId !== state.modelId && !state.loadAsked && !state.running) {
+        state.modelId = nextId;
+        laiState.modelId = nextId;
+        emit();
+      }
+      preferredModelSynced = true;
+    } catch (err) { /* ignore */ }
+  }
+
+  const bootLocalAi = () => {
+    checkOfflineReady();
+    setTimeout(() => { void syncPreferredModel(); }, 0);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootLocalAi);
+  else bootLocalAi();
 
   window.LocalAI = {
     open: openPanel,
@@ -1650,6 +1694,7 @@
     ask,
     get models() { return LAI_MODELS; },
     checkOfflineReady,
+    syncPreferredModel,
     parseJsonRows,
     cleanModelText,
     csvEscape,
@@ -2559,15 +2604,15 @@
 
   function buildPrepareFixBtnHtml(ai) {
     if (ai.status === 'downloading') {
-      return `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`;
+      return `<button class="btn mini" type="button" data-lai="cancel-dl" aria-label="Cancel download" title="Cancel download">${icoSvg('close', '×')}<span class="lai-btn-text">Cancel (${Number(ai.progress || 0)}%)</span></button>`;
     }
     if (ai.status === 'error') {
-      return '<button class="btn mini primary" type="button" data-lai="troubleshoot">Fix</button>';
+      return `<button class="btn mini primary" type="button" data-lai="troubleshoot" aria-label="Fix" title="Fix the problem">${icoSvg('bolt', '')}<span class="lai-btn-text">Fix</span></button>`;
     }
     if (!ai.ready) {
-      return '<button class="btn mini primary" type="button" data-lai="preload">Prepare offline model</button>';
+      return `<button class="btn mini primary" type="button" data-lai="preload" aria-label="Prepare offline model" title="Download and prepare the offline model">${icoSvg('download', '')}<span class="lai-btn-text">Prepare offline model</span></button>`;
     }
-    return '<button class="btn mini ghost" type="button" data-lai="unload">Free memory</button>';
+    return `<button class="btn mini ghost" type="button" data-lai="unload" aria-label="Free memory" title="Free model memory">${icoSvg('layers', '')}<span class="lai-btn-text">Free memory</span></button>`;
   }
 
   function buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar) {
@@ -2581,10 +2626,10 @@
     return `
       ${inSidebar
         ? (ai.status === 'downloading'
-          ? `<button class="btn mini" type="button" data-lai="cancel-dl">Cancel (${Number(ai.progress || 0)}%)</button>`
-          : (ai.status === 'error' ? '<button class="btn mini primary" type="button" data-lai="troubleshoot">Fix</button>' : ''))
+          ? `<button class="btn mini" type="button" data-lai="cancel-dl" aria-label="Cancel download" title="Cancel download">${icoSvg('close', '×')}<span class="lai-btn-text">Cancel (${Number(ai.progress || 0)}%)</span></button>`
+          : (ai.status === 'error' ? `<button class="btn mini primary" type="button" data-lai="troubleshoot" aria-label="Fix" title="Fix the problem">${icoSvg('bolt', '')}<span class="lai-btn-text">Fix</span></button>` : ''))
         : buildPrepareFixBtnHtml(ai)}
-      ${(!inSidebar || active) ? '<button class="btn mini ghost" type="button" data-lai="new-chat">New chat</button>' : ''}
+      ${(!inSidebar || active) ? `<button class="btn mini ghost" type="button" data-lai="new-chat" aria-label="New chat" title="Start a new chat">${icoSvg('plus', '+')}<span class="lai-btn-text">New chat</span></button>` : ''}
       <button id="${btnId}" class="btn mini ghost lai-more-btn" type="button" popovertarget="${cardId}" aria-expanded="false" aria-controls="${cardId}" aria-label="More options: troubleshoot, docs catalogue, privacy, model, engine">
         ${icoSvg('sliders', '⋯')}
         ${icoSvg('chevron', '⌄')}
@@ -2924,7 +2969,7 @@
       off: 'Web: Off — answer from the local model only. No internet requests.',
     };
     const title = air ? 'Web: Off (forced) — Privacy Mode is Air-gapped. No internet requests.' : titles[mode];
-    return `<button class="btn mini ghost lai-web-pill" type="button" data-lai="web-toggle" data-web-mode="${mode}" ${air ? 'disabled' : ''} aria-label="Web lookup: ${label}. Click to change." title="${escHtml(title)}"><span class="lai-web-dot" data-mode="${mode}" aria-hidden="true"></span>Web: ${label}</button>`;
+    return `<button class="btn mini ghost lai-web-pill" type="button" data-lai="web-toggle" data-web-mode="${mode}" ${air ? 'disabled' : ''} aria-label="Web lookup: ${label}. Click to change." title="${escHtml(title)}"><span class="lai-web-dot" data-mode="${mode}" aria-hidden="true"></span><span class="lai-btn-text">Web: ${label}</span></button>`;
   }
 
   function renderWebExtrasHtml(msg) {
@@ -6440,21 +6485,21 @@
           <textarea id="laiPrompt" class="lai-chat-input" rows="${active ? 2 : 3}" placeholder="${escHtml(m.placeholder)}">${escHtml(laiState.prompt)}</textarea>
           <div class="lai-compose-btns">
             <div class="lai-compose-left">
-              <button class="btn mini ghost lai-min-btn" type="button" data-lai="attach" title="Attach a PDF, CSV, XLSX, text file or image (read on this device)">+ Attach</button>
-              ${!needsCtxBox ? '<button class="btn mini ghost lai-min-btn" type="button" data-lai="show-ctx" title="Paste source text or notes">+ Context</button>' : ''}
+              <button class="btn mini ghost lai-min-btn" type="button" data-lai="attach" aria-label="Attach a file" title="Attach a PDF, CSV, XLSX, text file or image (read on this device)">${icoSvg('upload', '+')}<span class="lai-btn-text">Attach</span></button>
+              ${!needsCtxBox ? `<button class="btn mini ghost lai-min-btn" type="button" data-lai="show-ctx" aria-label="Add context" title="Paste source text or notes">${icoSvg('edit', '+')}<span class="lai-btn-text">Context</span></button>` : ''}
               ${laiWebPillHtml()}
-              ${!active ? '<button class="btn mini ghost lai-min-btn" type="button" data-lai="sample">Example</button>' : ''}
+              ${!active ? `<button class="btn mini ghost lai-min-btn" type="button" data-lai="sample" aria-label="Use an example prompt" title="Use an example prompt">${icoSvg('sparkle', '')}<span class="lai-btn-text">Example</span></button>` : ''}
             </div>
             <div class="lai-compose-right">
               ${buildComposeOptionsCardHtml(idPrefix)}
               ${laiState.running
-                ? '<button class="btn mini" type="button" data-lai="stop">Stop</button>'
-                : '<button class="btn primary lai-send-btn" type="button" data-lai="run">Send</button>'}
+                ? `<button class="btn mini lai-stop-btn" type="button" data-lai="stop" aria-label="Stop" title="Stop"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg><span class="lai-btn-text">Stop</span></button>`
+                : `<button class="btn primary lai-send-btn" type="button" data-lai="run" aria-label="Send" title="Send"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span class="lai-btn-text">Send</span></button>`}
             </div>
           </div>
         </div>
         <div class="lai-compose-foot">
-          <span>Enter to send · Try "Create an invoice", "Add signature", "Open PDF Studio"</span>
+          <span>Enter to send · Try "Create an invoice", "Paraphrase this: …", "Summarize this: …", "Write a prompt for …"</span>
           <span>Auto-troubleshoot enabled · <a href="#/terms">Data privacy</a></span>
         </div>
       </div>`;
@@ -6470,7 +6515,7 @@
             <div class="lai-hero-head">
               <div class="lai-hero-pip">${pipHtml('lai-pip')}</div>
               <h1>Create documents &amp; chat with Local AI</h1>
-              <p>Tell me to build an invoice, payslip, offer letter, or NDA — or ask anything privately in this browser.</p>
+              <p>Build an invoice, payslip, offer letter or NDA, run writing tools like paraphrase, grammar, humanize, summarize, translate, citations and AI checks, or write prompts — all privately in this browser.</p>
             </div>
             ${docBar}
             ${bannersHtml}
@@ -6482,6 +6527,10 @@
               <button type="button" class="lai-starter" data-lai-starter="ask|Create a joining letter">Joining letter</button>
               <button type="button" class="lai-starter" data-lai-starter="ask|Create a payslip">Payslip</button>
               <button type="button" class="lai-starter" data-lai-starter="ask|Open PDF Studio">PDF Studio</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Paraphrase this in a formal tone: The new update makes the app faster and easier to use.">Paraphrase</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Humanize this text so it sounds natural: Moreover, the implementation facilitates streamlined operational efficiency.">Humanize</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Summarize this in bullet points: QuikTools runs fully in your browser. Documents never leave your device. Writing tools, PDF Studio and image generation work offline after the first model download. You can export files as PDF, DOCX, XLSX or CSV.">Summarize</button>
+              <button type="button" class="lai-starter" data-lai-starter="ask|Write a prompt for a girl standing in rain at night">Write a prompt</button>
               <button type="button" class="lai-starter" data-lai-starter="ask|Explain WebGPU vs WebAssembly in two simple sentences.">Ask Local AI</button>
             </div>
           </div>

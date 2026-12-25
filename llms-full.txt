@@ -95,3 +95,4 @@ Powered by Local AI (100% offline in browser once model is cached):
 - **Does QuikTools upload my PDFs, images, or payslip data to a server?** No. All PDF editing, OCR, AI background removal, image compression, invoicing calculations, and Local AI inference run in your browser tab.
 - **Does QuikTools add watermarks or limit exports?** No. PDF, PNG, JPG, WebP, HTML, CSV, and ZIP downloads export cleanly without watermarks or mandatory paywalls.
 - **Can I use QuikTools offline?** Yes. Static assets and local workspace state operate without uploads, and Local AI models + Tesseract OCR / background-removal weights cache in browser storage after first load.
+- **Which third parties can the site contact?** Google Fonts and Google AdSense load only after the visitor accepts the consent banner. Optional account sync uses the QuikTools API. Open-source model and library files download from jsDelivr and Hugging Face when a local AI or document feature needs them.
