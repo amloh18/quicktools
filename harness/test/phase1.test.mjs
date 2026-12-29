@@ -32,8 +32,8 @@ test('manifest registry: every chat model has required fields', () => {
   assert.ok(MODEL_MANIFESTS.length >= 7);
   for (const m of MODEL_MANIFESTS) {
     assert.ok(m.id && m.displayName && m.version, 'id/name/version');
-    assert.ok(m.downloadBytes > 0, 'downloadBytes');
-    assert.ok(m.estimatedRuntimeMemoryMB > 0, 'runtime memory');
+    assert.ok(m.runtime === 'builtin' ? m.downloadBytes === 0 : m.downloadBytes > 0, 'downloadBytes');
+    assert.ok(m.runtime === 'builtin' ? m.estimatedRuntimeMemoryMB === 0 : m.estimatedRuntimeMemoryMB > 0, 'runtime memory');
     assert.ok(Array.isArray(m.backends) && m.backends.length > 0, 'backends');
     assert.ok(['low', 'mid', 'high'].includes(m.minDeviceTier), 'tier');
     assert.equal(typeof m.supportsToolCalling, 'boolean');

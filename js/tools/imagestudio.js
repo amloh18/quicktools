@@ -23,6 +23,7 @@ const ImageStudioUI = (function () {
     passport: { label: 'Passport sheet', icon: 'passport', hint: 'Print copies on 4×6 or A4 with cut guides.' },
     idsheet: { label: 'ID sheet', icon: 'passport', hint: 'Place the front and back of any ID card from any country on one clean A4 or Letter page.' },
     split: { label: 'Split', icon: 'grid2', hint: 'Cut one photo into equal rows and columns.' },
+    igsplit: { label: 'Instagram split', icon: 'grid2', hint: 'Stitch photos in a row and cut them into 1:1 tiles. Drag a photo to pan it inside its square.' },
     collage: { label: 'Collage', icon: 'image', hint: 'Join photos with padding, spacing and corners.' },
     perspective: { label: 'Perspective fix', icon: 'rotate', hint: 'Drag four corners to flatten a tilted document.' },
     convert: { label: 'Convert format', icon: 'swap', hint: 'JPG, PNG and WebP, one photo or the whole batch.' },
@@ -102,7 +103,9 @@ const ImageStudioUI = (function () {
       view: { zoom: 1, panX: 0, panY: 0, fit: true },
       space: false, busy: false,
       stitch: { dir: 'horizontal', dirChosen: false, auto: null, format: 'png', quality: 0.92 },
-      bg: { mode: 'ai', aiQuality: 'isnet_fp16', aiBias: 0, defringe: true, backdrop: 'transparent', backdropColor: '#ffffff', tolerance: 34, feather: 1, edge: true, color: '#ffffff', auto: true, pick: false, trim: false, aiBusy: false, aiStage: '', aiPct: 0, aiError: '' },
+      bg: { mode: 'ai', aiQuality: 'isnet_fp16', aiBias: 0, defringe: true, backdrop: 'transparent', backdropColor: '#ffffff', tolerance: 34, feather: 1, edge: true, color: '#ffffff', auto: true, pick: false, trim: false, aiBusy: false, aiStage: '', aiPct: 0, aiError: '', maskSize: 8, maskErase: false },
+      igsplit: { size: 1080, format: 'jpg', quality: 0.92 },
+      ai: { prompt: '', busy: false, reply: '', error: '' },
       crop: { ratio: 'free' },
       resize: { preset: 'custom', unit: 'px', width: 0, height: 0, percent: 100, lock: true, dpi: 300, format: 'jpg', quality: 0.92 },
       compress: { target: 200, unit: 'KB', format: 'jpg', busy: false, result: null, key: '', error: '' },
@@ -204,6 +207,8 @@ const ImageStudioUI = (function () {
       crop: { x: 0, y: 0, w: 1, h: 1 },
       persp: [{ x: 0.06, y: 0.06 }, { x: 0.94, y: 0.06 }, { x: 0.94, y: 0.94 }, { x: 0.06, y: 0.94 }],
       bgColor: null, bgAuto: true,
+      igPan: { x: 0.5, y: 0.5 },
+      _mask: null, _maskRev: 0,
     };
   }
   async function loadFile(file) {
@@ -492,6 +497,46 @@ const ImageStudioUI = (function () {
     return lim;
   }
 
+  /* ---------------- Instagram split: horizontal stitch cut into 1:1 tiles ---------------- */
+  function igTileSize() {
+    const v = Math.round(Number(S.igsplit.size) || 1080);
+    return Math.max(256, Math.min(2400, v));
+  }
+  function igPanOf(it) {
+    if (!it.igPan) it.igPan = { x: 0.5, y: 0.5 };
+    it.igPan.x = Math.max(0, Math.min(1, Number(it.igPan.x) || 0));
+    it.igPan.y = Math.max(0, Math.min(1, Number(it.igPan.y) || 0));
+    return it.igPan;
+  }
+  function paintIgTile(ctx, it, x, y, size) {
+    const pan = igPanOf(it);
+    const sc = Math.max(size / it.w, size / it.h);
+    const dw = it.w * sc, dh = it.h * sc;
+    const offX = (dw - size) * pan.x, offY = (dh - size) * pan.y;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, size, size); ctx.clip();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, size, size);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(it.img, x - offX, y - offY, dw, dh);
+    ctx.restore();
+  }
+  function drawIgSplit(canvas, forExport) {
+    const n = Math.max(1, S.images.length);
+    const tile = forExport ? igTileSize() : 420;
+    const lim = limitDims(tile * n, tile, forExport ? 12000 : 1700);
+    canvas.width = lim.w; canvas.height = lim.h;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (S.igsplit.format === 'jpg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    S.images.forEach((it, i) => {
+      paintIgTile(ctx, it, i * lim.h, 0, lim.h);
+      if (!forExport && i === S.selected) {
+        ctx.save(); ctx.strokeStyle = '#d6f36b'; ctx.lineWidth = 3; ctx.strokeRect(i * lim.h + 1.5, 1.5, lim.h - 3, lim.h - 3); ctx.restore();
+      }
+    });
+    return { n, tile: igTileSize(), w: canvas.width, h: canvas.height };
+  }
+
   /* ---------------- background remover (Open-Source AI + Color Matte) ---------------- */
   let imglyPromise = null;
   let transformersRmbgPromise = null;
@@ -674,6 +719,7 @@ const ImageStudioUI = (function () {
       it.id, it.w, it.h, S.bg.mode, S.bg.aiQuality, S.bg.aiBias, S.bg.defringe ? 1 : 0,
       S.bg.backdrop, S.bg.backdropColor, it._aiMask ? it._aiMask.quality : 'none',
       it.bgColor || 'auto', S.bg.tolerance, S.bg.feather, S.bg.edge ? 1 : 0, S.bg.trim ? 1 : 0,
+      it._mask ? (it._maskRev || 0) : 'nomask',
     ].join('|');
   }
   function detectBgColor(it) {
@@ -701,7 +747,9 @@ const ImageStudioUI = (function () {
     const d = img.data;
     const alpha = new Float32Array(W * H);
 
-    if (S.bg.mode === 'ai' && it._aiMask && it._aiMask.alpha) {
+    if (S.bg.mode === 'mask') {
+      for (let p = 0; p < W * H; p++) alpha[p] = 255;
+    } else if (S.bg.mode === 'ai' && it._aiMask && it._aiMask.alpha) {
       const mask = it._aiMask;
       const mc = document.createElement('canvas'); mc.width = mask.w; mc.height = mask.h;
       const mCtx = mc.getContext('2d');
@@ -767,6 +815,19 @@ const ImageStudioUI = (function () {
             alpha[p] = 255 * Math.max(0, Math.min(1, (dd - thr) / Math.max(1, band)));
           }
         }
+      }
+    }
+
+    /* Direct mask brush: painted pixels are removed from the cutout. */
+    if (it._mask) {
+      const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
+      const mCtx2 = mc.getContext('2d', { willReadFrequently: true });
+      mCtx2.imageSmoothingEnabled = true; mCtx2.imageSmoothingQuality = 'high';
+      mCtx2.drawImage(it._mask, 0, 0, W, H);
+      const md = mCtx2.getImageData(0, 0, W, H).data;
+      for (let p = 0; p < W * H; p++) {
+        const m = md[p * 4 + 3] / 255;
+        if (m > 0.004) alpha[p] = alpha[p] * (1 - m);
       }
     }
 
@@ -836,6 +897,39 @@ const ImageStudioUI = (function () {
     S.bg.color = hex; S.bg.auto = false; S.bg.pick = false;
     const active = activeImage(); if (active) active.bgColor = hex;
     if (active) active._bgCache = null;
+  }
+
+  /* ---------------- direct mask brush for the background remover ---------------- */
+  function ensureMask(it) {
+    if (it._mask) return it._mask;
+    const lim = limitDims(it.w, it.h, 1400);
+    const c = document.createElement('canvas'); c.width = lim.w; c.height = lim.h;
+    it._mask = c; it._maskRev = (it._maskRev || 0) + 1;
+    return c;
+  }
+  function paintMaskAt(it, nx, ny, last) {
+    const c = ensureMask(it);
+    const ctx = c.getContext('2d');
+    const r = Math.max(2, (Number(S.bg.maskSize) || 8) / 100 * Math.max(c.width, c.height) / 2);
+    ctx.save();
+    ctx.globalCompositeOperation = S.bg.maskErase ? 'destination-out' : 'source-over';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#ffffff'; ctx.lineWidth = r * 2;
+    if (last) {
+      ctx.beginPath();
+      ctx.moveTo(last.x * c.width, last.y * c.height);
+      ctx.lineTo(nx * c.width, ny * c.height);
+      ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(nx * c.width, ny * c.height, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    it._maskRev = (it._maskRev || 0) + 1;
+    it._bgCache = null;
+  }
+  function clearMask(it) {
+    it._mask = null;
+    it._maskRev = (it._maskRev || 0) + 1;
+    it._bgCache = null;
   }
 
   /* ---------------- compress to target size ---------------- */
@@ -1310,6 +1404,11 @@ const ImageStudioUI = (function () {
         const lim = drawStitch(canvas, false);
         label = `${lim.w} × ${lim.h} px (${Math.round(lim.sc * 100)}% of full)`;
       }
+    } else if (S.tool === 'igsplit') {
+      if (S.images.length) {
+        const info = drawIgSplit(canvas, false);
+        label = `${info.n} × 1:1 tile${info.n === 1 ? '' : 's'} · ${info.tile} × ${info.tile} px each`;
+      }
     } else if (S.tool === 'collage') {
       const out = paintCollage(canvas, false);
       label = `${out.w} × ${out.h} px`;
@@ -1527,12 +1626,24 @@ const ImageStudioUI = (function () {
     }
     if (t === 'bg') {
       if (!it) return `<p class="ig-opt-note">Add a photo. Uses open-source AI cutout (@imgly ISNet + RMBG-1.4 fallback) in this browser to preserve fine edges &amp; hair.</p>`;
-      const isAi = S.bg.mode === 'ai';
-      return `<div class="ig-seg" role="tablist" aria-label="Background removal mode">
-          <button type="button" class="${isAi ? 'on' : ''}" data-ig-action="bg-mode" data-mode="ai">${ic('sparkle')} AI Subject</button>
-          <button type="button" class="${!isAi ? 'on' : ''}" data-ig-action="bg-mode" data-mode="color">Solid Color</button>
+      const mode = S.bg.mode;
+      const isAi = mode === 'ai';
+      const isMask = mode === 'mask';
+      return `<div class="ig-seg ig-seg-3" role="tablist" aria-label="Background removal mode">
+          <button type="button" class="${isAi ? 'on' : ''}" data-ig-action="bg-mode" data-mode="ai">${ic('sparkle')} AI</button>
+          <button type="button" class="${mode === 'color' ? 'on' : ''}" data-ig-action="bg-mode" data-mode="color">Colour</button>
+          <button type="button" class="${isMask ? 'on' : ''}" data-ig-action="bg-mode" data-mode="mask">${ic('edit')} Mask</button>
         </div>
-        ${isAi ? `
+        ${isMask ? `
+          <div class="ig-opt-note">Paint directly on the photo to remove that area. Use the brush on hair, shadows or any leftover edges.</div>
+          ${rangeRow('Brush size', 'bg-mask-size', 2, 30, 1, S.bg.maskSize, S.bg.maskSize + '%')}
+          <label class="check ig-check"><input type="checkbox" data-ig-check="bg-mask-erase" ${S.bg.maskErase ? 'checked' : ''} /> <span>Restore area (erase mask paint)</span></label>
+          <div class="ig-row">
+            <button class="btn mini ghost" type="button" data-ig-action="bg-mask-clear" ${it._mask ? '' : 'disabled'}>Clear mask</button>
+            <button class="btn mini ghost" type="button" data-ig-action="bg-reset">Reset</button>
+          </div>
+          <p class="ig-opt-foot">${ic('edit')} Brush works on the active photo only. Mask strokes also trim AI and colour cutouts.</p>
+        ` : isAi ? `
           <div class="ig-opt-note">Runs open-source neural matting privately in your browser (WebGPU/WASM worker) with foreground colour decontamination.</div>
           ${S.bg.aiBusy ? `<div class="ig-ai-prog">
             <span data-bg-ai-stage>${esc(S.bg.aiStage || 'Processing cutout…')} ${Number(S.bg.aiPct || 0)}%</span>
@@ -1653,6 +1764,18 @@ const ImageStudioUI = (function () {
         <p class="ig-opt-foot">${ic('globe')} Uses the standard ID-1 card shape (85.6 × 54 mm). Works for any country. First photo = front, second = back.</p>
         ${formatRow('idsheet', S.idsheet)}`;
     }
+    if (t === 'igsplit') {
+      if (!S.images.length) return `<p class="ig-opt-note">Add photos to the strip. Each photo becomes one 1:1 square. Drag any photo on the preview to pan it inside its square.</p>`;
+      const size = igTileSize();
+      const n = S.images.length;
+      const cur = activeImage();
+      return `<div class="ig-opt-note">${n} photo${n === 1 ? '' : 's'} stitch in a horizontal row and cut into ${n} square tile${n === 1 ? '' : 's'}. Drag any photo on the preview to pan it inside its 1:1 frame.</div>
+        ${field('Tile size', `<select data-ig-select="igsplit-size"><option value="1080" ${size === 1080 ? 'selected' : ''}>1080 × 1080 (Instagram)</option><option value="1440" ${size === 1440 ? 'selected' : ''}>1440 × 1440</option><option value="2048" ${size === 2048 ? 'selected' : ''}>2048 × 2048</option></select>`)}
+        <div class="ig-info"><b>${n} × 1:1 tiles</b><br />Panorama: ${n * size} × ${size} px · each tile: ${size} × ${size} px</div>
+        <button class="btn mini ghost block-btn" type="button" data-ig-action="ig-panorama">${ic('download')} Download stitched panorama</button>
+        <p class="ig-opt-foot">${ic('bolt')} The ZIP holds all 1:1 tiles. Selected photo: <b>${esc(cur ? cur.name : '—')}</b>. Drag it to set the crop.</p>
+        ${formatRow('igsplit', S.igsplit)}`;
+    }
     if (t === 'split') {
       if (!it) return `<p class="ig-opt-note">Choose one photo to cut into equal rows and columns. Every tile exports at full resolution.</p>`;
       const rows = Math.max(1, Math.min(10, Math.round(Number(S.split.rows) || 1)));
@@ -1727,7 +1850,7 @@ const ImageStudioUI = (function () {
     return ({
       stitch: 'Download stitched image', bg: 'Download transparent PNG', crop: 'Download this crop',
       resize: 'Download resized photo', compress: 'Download compressed photo', pad: 'Download framed photo',
-      passport: 'Download print sheet', split: 'Download tiles (ZIP)', collage: 'Download collage',
+      passport: 'Download print sheet', split: 'Download tiles (ZIP)', igsplit: 'Download 1:1 tiles (ZIP)', collage: 'Download collage',
       perspective: 'Download flattened image', convert: 'Download this photo', watermark: 'Download this photo',
       metadata: 'Download clean copy',
     })[S.tool] || 'Download';
@@ -1738,38 +1861,28 @@ const ImageStudioUI = (function () {
     if (S.tool === 'compress' && (S.compress.busy || !S.compress.result)) return true;
     return false;
   }
-  function headHtml() {
-    const t = TOOLS[S.tool] || TOOLS.stitch;
-    return `<header class="page-head">
-      <div>
-        <p class="kicker">Image studio</p>
-        <h1>${esc(t.label)}</h1>
-        <p class="lede">${esc(t.hint)} Everything runs in this browser. Nothing is uploaded.</p>
-      </div>
-      <div class="page-actions">
-        <label class="btn" for="igAddFile">${ic('plus')} Add photos</label>
-        <input type="file" id="igAddFile" data-ig-file accept="image/*,.heic,.heif" multiple hidden />
-      </div>
-    </header>`;
+  function aiBarModel() {
+    try {
+      const ai = window.LocalAI;
+      if (!ai) return null;
+      const st = typeof ai.getState === 'function' ? ai.getState() : null;
+      const models = Array.isArray(ai.models) ? ai.models : [];
+      const id = st && st.modelId ? st.modelId : '';
+      const def = models.find((m) => m.id === id) || models[0] || null;
+      if (!def) return null;
+      return { id: def.id, label: def.label || def.id, ready: !!(st && st.ready) };
+    } catch (err) { return null; }
   }
-  function railHtml() {
-    const t = TOOLS[S.tool] || TOOLS.stitch;
-    return `<aside class="ig-rail" aria-label="Image tools">
-      <div class="ig-rail-top">
-        <button class="ig-rail-toggle" type="button" data-ig-action="rail-toggle" title="${S.railOpen ? 'Collapse tools rail' : 'Expand tools rail'}" aria-expanded="${S.railOpen}">${ic(S.railOpen ? 'chevronLeft' : 'menu')}</button>
-        <span class="ig-rail-title">Tools</span>
-      </div>
-      <div class="ig-tool-list">
-        ${Object.entries(TOOLS).map(([id, tool]) => `<button class="ig-tool ${S.tool === id ? 'on' : ''}" type="button" data-ig-action="tool" data-tool="${id}" title="${esc(tool.label)}">
-          <span class="ig-tool-ico">${ic(tool.icon)}</span><span class="ig-tool-name">${esc(tool.label)}</span>
-        </button>`).join('')}
-      </div>
-      <div class="ig-rail-options">
-        <div class="ig-opt-title">${esc(t.label)} <span>options</span></div>
-        ${optionsHtml()}
-      </div>
-    </aside>`;
+  function aiReplyHtml() {
+    if (S.ai.error) return `<div class="ig-ai-reply is-error"><b>${ic('alert')} Local AI</b><p>${esc(S.ai.error)}</p></div>`;
+    if (S.ai.busy) {
+      const m = aiBarModel();
+      return `<div class="ig-ai-reply"><b>${ic('sparkle')} Local AI</b><p>Thinking with ${esc(m ? m.label : 'the selected model')}…</p></div>`;
+    }
+    if (!S.ai.reply) return '';
+    return `<div class="ig-ai-reply"><b>${ic('sparkle')} Local AI</b><p>${esc(S.ai.reply)}</p></div>`;
   }
+  const SEND_SVG = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>';
   function overlayHtml() {
     const it = activeImage();
     if (!it) return '';
@@ -1816,44 +1929,61 @@ const ImageStudioUI = (function () {
     if (!app) return;
     if (!TOOLS[S.tool]) S.tool = 'stitch';
     document.body.dataset.view = 'imagestudio';
-    document.body.classList.toggle('ig-rail-open', !!S.railOpen);
     const toolsBtn = $('#toolsNavBtn');
     if (toolsBtn) toolsBtn.classList.add('active');
     const hasCanvas = S.images.length > 0;
     const t = TOOLS[S.tool];
+    const model = aiBarModel();
+    const maskMode = S.tool === 'bg' && S.bg.mode === 'mask';
+    const igMode = S.tool === 'igsplit';
     app.innerHTML = `<div class="page ig-page">
-      ${headHtml()}
-      <div class="ig-shell">
-        ${railHtml()}
+      <input type="file" id="igAddFile" data-ig-file accept="image/*,.heic,.heif" multiple hidden />
+      <div class="ig-studio">
         <section class="ig-main">
-          <div class="ig-preview-bar">
-            <div class="ig-preview-title"><b>${esc(t.label)}</b><span class="ig-pill" data-preview-dims></span></div>
-            <div class="ig-preview-tools">
-              <span class="ig-zoom-label" data-zoom-label>100%</span>
-              <button class="icon-btn" type="button" data-ig-action="zoom-out" title="Zoom out">${ic('minus')}</button>
-              <button class="icon-btn" type="button" data-ig-action="zoom-in" title="Zoom in">${ic('plus')}</button>
-              <button class="btn mini ghost" type="button" data-ig-action="zoom-fit">Fit</button>
-              <button class="btn mini ghost" type="button" data-ig-action="zoom-100">100%</button>
-              <button class="btn primary mini" type="button" data-ig-action="download" ${primaryDisabled() ? 'disabled' : ''}>${ic('download')} ${esc(primaryLabel())}</button>
+          <div class="ig-stage" data-ig-drop="stage">
+            <aside class="ig-rail" aria-label="Image tools">
+              <div class="ig-tool-list">
+                ${Object.entries(TOOLS).map(([id, tool]) => `<button class="ig-tool ${S.tool === id ? 'on' : ''}" type="button" data-ig-action="tool" data-tool="${id}" data-tooltip="${esc(tool.label)}" title="${esc(tool.label)}" aria-label="${esc(tool.label)}" aria-pressed="${S.tool === id}">
+                  <span class="ig-tool-ico">${ic(tool.icon)}</span><span class="ig-tool-name">${esc(tool.label)}</span>
+                </button>`).join('')}
+              </div>
+            </aside>
+            <div class="ig-stage-top">
+              <span class="ig-pill" data-preview-dims></span>
+              <div class="ig-stage-tools">
+                <span class="ig-zoom-label" data-zoom-label>100%</span>
+                <button class="icon-btn" type="button" data-ig-action="zoom-out" title="Zoom out" aria-label="Zoom out">${ic('minus')}</button>
+                <button class="icon-btn" type="button" data-ig-action="zoom-in" title="Zoom in" aria-label="Zoom in">${ic('plus')}</button>
+                <button class="btn mini ghost" type="button" data-ig-action="zoom-fit">Fit</button>
+                <button class="btn mini ghost" type="button" data-ig-action="zoom-100">100%</button>
+                <button class="btn primary mini" type="button" data-ig-action="download" ${primaryDisabled() ? 'disabled' : ''}>${ic('download')} ${esc(primaryLabel())}</button>
+              </div>
+            </div>
+            <div class="ig-viewport${maskMode ? ' is-masking' : ''}${igMode ? ' is-igpan' : ''}"${igMode ? ' title="Drag a photo to pan its 1:1 crop"' : ''}>
+              ${hasCanvas ? `<div class="ig-view-layer" style="width:600px;height:400px">
+                <canvas class="ig-canvas" width="600" height="400"></canvas>
+                ${overlayHtml()}
+              </div>` : `<div class="ig-empty-preview">
+                <span class="ig-drop-ico">${ic('image')}</span>
+                <b>Drop photos here</b>
+                <p>JPG, PNG, WebP, HEIC or GIF. They stay in this browser.</p>
+                <label class="btn primary" for="igAddFile">${ic('upload')} Choose photos</label>
+              </div>`}
+              ${S.busy ? `<div class="ig-busy">Working…</div>` : ''}
             </div>
           </div>
-          <div class="ig-viewport" data-ig-drop="stage">
-            ${hasCanvas ? `<div class="ig-view-layer" style="width:600px;height:400px">
-              <canvas class="ig-canvas" width="600" height="400"></canvas>
-              ${overlayHtml()}
-            </div>` : `<div class="ig-empty-preview">
-              <span class="ig-drop-ico">${ic('image')}</span>
-              <b>Drop photos here</b>
-              <p>JPG, PNG, WebP, HEIC or GIF. They stay in this browser.</p>
-              <label class="btn primary" for="igAddFile">${ic('upload')} Choose photos</label>
-            </div>`}
-            ${S.busy ? `<div class="ig-busy">Reading photos…</div>` : ''}
+          <div class="ig-promptrow">
+            <form class="ig-promptbar" data-ig-ai-form autocomplete="off">
+              <input type="text" data-ig-ai-prompt value="${esc(S.ai.prompt || '')}" placeholder="Describe your edit" aria-label="Describe your edit" ${S.ai.busy ? 'disabled' : ''} />
+              <button type="button" class="ig-prompt-model" data-ig-action="open-models" title="Uses the chat model from Models & Storage. Click to change it.">${model ? esc(model.label) : 'Local AI'}</button>
+              <button type="submit" class="ig-prompt-send" title="Send to local AI" aria-label="Send to local AI" ${S.ai.busy ? 'disabled' : ''}>${SEND_SVG}</button>
+            </form>
+            <div class="ig-preview-hint">${ic('bolt')} Scroll to zoom · hold Space and drag to pan${maskMode ? ' · paint on the photo to mask' : ''}${igMode ? ' · drag a photo to pan its 1:1 crop' : ''}</div>
           </div>
-          <div class="ig-preview-hint">${ic('bolt')} Scroll to zoom · hold Space and drag to pan</div>
         </section>
       </div>
-      ${filmstripHtml()}
     </div>`;
+    renderToolsSidebar(t);
     if (window.QDShell) QDShell.enhanceAll();
     paint(true);
     if (S.tool === 'compress') {
@@ -1863,6 +1993,44 @@ const ImageStudioUI = (function () {
     if (typeof buildRail === 'function') buildRail(parseRoute());
     requestAnimationFrame(fitOrApply);
   }
+  function renderToolsSidebar(t) {
+    const host = document.getElementById('docsSidebar');
+    if (!host) return;
+    if (document.body.classList.contains('models-sidebar-open') || document.body.classList.contains('ai-sidebar-open')) return;
+    if (!S.railOpen) {
+      document.body.classList.remove('docs-sidebar-open', 'ig-sidebar-open');
+      if (host.querySelector('.ig-side-panel')) {
+        host.innerHTML = '';
+        host.setAttribute('aria-hidden', 'true');
+      }
+      return;
+    }
+    const prevScroll = host.querySelector('.ig-side-body') ? host.querySelector('.ig-side-body').scrollTop : 0;
+    const optsMarkup = optionsHtml();
+    const replyMarkup = aiReplyHtml();
+    const hasOptions = Boolean((optsMarkup && optsMarkup.trim()) || (replyMarkup && replyMarkup.trim()));
+    host.innerHTML = `<div class="rd-panel ig-side-panel${hasOptions ? ' has-options' : ''}" aria-label="${esc(t.label)} options">
+      <div class="rd-head ig-side-head">
+        <div class="rd-title">
+          <p class="ig-kicker">Image studio</p>
+          <h2>${esc(t.label)}</h2>
+        </div>
+        <div class="rd-head-actions">
+          <button type="button" class="icon-btn" data-ig-action="close-tools-sidebar" aria-label="Close tools panel" title="Close">✕</button>
+        </div>
+      </div>
+      <div class="rd-list ig-side-body">
+        <p class="ig-panel-hint">${esc(t.hint)} Everything runs in this browser. Nothing is uploaded.</p>
+        ${hasOptions ? `<div class="ig-side-options-wrap"><div class="ig-rail-options">${optsMarkup}</div>${replyMarkup}</div>` : ''}
+        ${filmstripHtml()}
+      </div>
+    </div>`;
+    document.body.classList.add('docs-sidebar-open', 'ig-sidebar-open');
+    host.setAttribute('aria-hidden', 'false');
+    const nextBody = host.querySelector('.ig-side-body');
+    if (nextBody && prevScroll) nextBody.scrollTop = prevScroll;
+  }
+
   function fitOrApply() {
     const page = $('.ig-page');
     if (!page) return;
@@ -1880,10 +2048,11 @@ const ImageStudioUI = (function () {
      ============================================================ */
   function setTool(id) {
     if (!TOOLS[id]) id = 'stitch';
+    S.railOpen = true;
+    document.body.classList.remove('models-sidebar-open', 'ai-sidebar-open');
     if (S.tool !== id) {
       S.tool = id;
       S.view.fit = true;
-      if (!S.railOpen && window.innerWidth > 760) S.railOpen = true;
       if (id === 'crop') { initCrops(); S.crop.ratio = 'free'; }
       if (id === 'stitch') { S.stitch.auto = null; S.stitch.dirChosen = false; prepareStitch(); }
       if (id === 'bg') {
@@ -2262,6 +2431,23 @@ const ImageStudioUI = (function () {
       notify(`Downloaded stitched image (${lim.w} × ${lim.h} px).`);
       return;
     }
+    if (t === 'igsplit') {
+      if (!S.images.length) { notify('Add photos first.'); return; }
+      S.busy = true; render();
+      try {
+        const size = igTileSize();
+        const items = [];
+        for (let i = 0; i < S.images.length; i++) {
+          const src = S.images[i];
+          const cv = document.createElement('canvas'); cv.width = size; cv.height = size;
+          paintIgTile(cv.getContext('2d'), src, 0, 0, size);
+          const blob = await canvasBlob(cv, S.igsplit.format, S.igsplit.quality);
+          if (blob) items.push({ name: `${basename(src.name)}-1x1-${String(i + 1).padStart(2, '0')}.${extFor(S.igsplit.format)}`, blob });
+        }
+        await downloadAllBlobs(items, `instagram-1x1-${items.length}-tiles.zip`);
+      } finally { S.busy = false; render(); }
+      return;
+    }
     if (!it) { notify('Add a photo first.'); return; }
     if (t === 'mockup') {
       const c = document.createElement('canvas'); const out = drawMockup(c, it, true);
@@ -2364,13 +2550,24 @@ const ImageStudioUI = (function () {
   /* ============================================================
      Events
      ============================================================ */
+  function inStudio(node) {
+    return Boolean(node && node.closest && (node.closest('.ig-page') || node.closest('#docsSidebar .ig-side-panel')));
+  }
+
   function onClick(e) {
-    const page = e.target.closest && e.target.closest('.ig-page');
-    if (!page) return;
+    if (!inStudio(e.target)) return;
     const btn = e.target.closest('[data-ig-action]');
     if (!btn) return;
     const act = btn.dataset.igAction;
     if (act === 'tool') { setTool(btn.dataset.tool); return; }
+    if (act === 'close-tools-sidebar') {
+      S.railOpen = false;
+      document.body.classList.remove('docs-sidebar-open', 'ig-sidebar-open');
+      const host = document.getElementById('docsSidebar');
+      if (host) { host.innerHTML = ''; host.setAttribute('aria-hidden', 'true'); }
+      requestAnimationFrame(() => { if (S.view.fit) fitView(); else applyView(); });
+      return;
+    }
     if (act === 'rail-toggle') { S.railOpen = !S.railOpen; document.body.classList.toggle('ig-rail-open', S.railOpen); render(); requestAnimationFrame(() => { if (S.view.fit) fitView(); else applyView(); }); return; }
     if (act === 'select') { selectImage(Number(btn.dataset.index)); return; }
     if (act === 'remove') { removeImage(Number(btn.dataset.index)); return; }
@@ -2382,6 +2579,15 @@ const ImageStudioUI = (function () {
     if (act === 'zoom-100') { S.view.fit = false; const vp = $('.ig-viewport'), c = $('.ig-canvas'); if (vp && c) { S.view.zoom = 1; S.view.panX = Math.round((vp.clientWidth - c.width) / 2); S.view.panY = Math.round((vp.clientHeight - c.height) / 2); applyView(); } return; }
     if (act === 'download') { downloadPrimary(); return; }
     if (act === 'download-all') { downloadBatch(S.tool); return; }
+    if (act === 'open-models') { if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') window.QDRightSidebar.setMode('models'); return; }
+    if (act === 'ig-panorama') {
+      if (!S.images.length) { notify('Add photos first.'); return; }
+      const c = document.createElement('canvas');
+      const info = drawIgSplit(c, true);
+      downloadCanvas(c, `instagram-panorama-${info.n}-tiles.${extFor(S.igsplit.format)}`, S.igsplit.format, S.igsplit.quality);
+      notify(`Downloaded stitched panorama (${info.w} × ${info.h} px).`);
+      return;
+    }
     if (act === 'dir') {
       S.stitch.dir = btn.dataset.dir === 'vertical' ? 'vertical' : 'horizontal';
       S.stitch.dirChosen = true; arrangeStitch(); S.view.fit = true; render(); return;
@@ -2395,13 +2601,19 @@ const ImageStudioUI = (function () {
       render(); return;
     }
     if (act === 'bg-mode') {
-      S.bg.mode = btn.dataset.mode === 'color' ? 'color' : 'ai';
+      const nextMode = btn.dataset.mode;
+      S.bg.mode = nextMode === 'color' ? 'color' : nextMode === 'mask' ? 'mask' : 'ai';
+      S.bg.pick = false;
       const it = activeImage();
       if (it) {
         it._bgCache = null;
         if (S.bg.mode === 'ai' && !it._aiMask) runAiBgRemoval(it);
       }
       render(); return;
+    }
+    if (act === 'bg-mask-clear') {
+      const it = activeImage(); if (!it) return;
+      clearMask(it); render(); return;
     }
     if (act === 'bg-ai-run') { const it = activeImage(); if (it) runAiBgRemoval(it, { force: true }); return; }
     if (act === 'bg-pick') { S.bg.pick = !S.bg.pick; render(); return; }
@@ -2412,7 +2624,7 @@ const ImageStudioUI = (function () {
     if (act === 'bg-reset') {
       S.bg = defaultState().bg;
       const it = activeImage();
-      if (it) { it._bgCache = null; it.bgColor = null; it._aiMask = null; it._aiAttempted = ''; }
+      if (it) { it._bgCache = null; it.bgColor = null; it._aiMask = null; it._aiAttempted = ''; clearMask(it); }
       render(); return;
     }
     if (act === 'crop-ratio') {
@@ -2442,6 +2654,51 @@ const ImageStudioUI = (function () {
     }
   }
 
+  async function runAiPrompt(text) {
+    const ask = String(text || '').trim();
+    if (!ask) { notify('Describe the edit you want.'); return; }
+    if (S.ai.busy) return;
+    const ai = window.LocalAI;
+    if (!ai || typeof ai.ask !== 'function') { S.ai.error = 'Local AI is not available on this page.'; S.ai.prompt = ask; render(); return; }
+    S.ai.prompt = ask; S.ai.busy = true; S.ai.error = ''; S.ai.reply = '';
+    const model = aiBarModel();
+    const it = activeImage();
+    const photo = it ? `${it.name} (${it.w} × ${it.h} px)` : 'no photo loaded';
+    render();
+    try {
+      const out = await ai.ask(
+        `Photo: ${photo}. Current tool: ${S.tool}. Request: ${ask}`,
+        {
+          system: 'You help edit photos in a browser image editor. The user says what they want. Reply with one short instruction that names the tool and exact settings, such as dimensions in px, mm or inches, a crop ratio, or a target size in KB or MB. Do not use markdown.',
+          maxTokens: 160,
+          temperature: 0,
+          modelId: model ? model.id : undefined,
+        },
+      );
+      const reply = String((typeof ai.cleanModelText === 'function' ? ai.cleanModelText(out) : out) || '').trim();
+      S.ai.reply = reply || 'No suggestion came back. Try a more direct request.';
+      applyAiAdvice(reply, ask);
+    } catch (err) {
+      S.ai.error = String((err && err.message) || err || 'The local AI could not answer.');
+    } finally {
+      S.ai.busy = false;
+      render();
+    }
+  }
+  function onPromptSubmit(e) {
+    const form = e.target && e.target.closest && e.target.closest('[data-ig-ai-form]');
+    if (!form) return;
+    e.preventDefault();
+    const input = form.querySelector('[data-ig-ai-prompt]');
+    runAiPrompt(input ? input.value : '');
+  }
+  function onAiModelSelected() {
+    if (!$('.ig-page') || S.ai.busy) return;
+    const model = aiBarModel();
+    const chip = $('.ig-prompt-model');
+    if (chip && model) chip.textContent = model.label;
+  }
+
   function onFileChange(e) {
     const input = e.target.closest && e.target.closest('[data-ig-file]');
     if (!input) return;
@@ -2451,7 +2708,7 @@ const ImageStudioUI = (function () {
 
   function onInput(e) {
     const t = e.target;
-    if (!t || !t.closest || !t.closest('.ig-page')) return;
+    if (!inStudio(t)) return;
     if (t.matches('[data-stitch-x]')) { const it = activeImage(); if (it) { it.x = Math.round(Number(t.value) || 0); paint(); } return; }
     if (t.matches('[data-stitch-y]')) { const it = activeImage(); if (it) { it.y = Math.round(Number(t.value) || 0); paint(); } return; }
     if (t.matches('[data-ig-range]')) {
@@ -2459,6 +2716,7 @@ const ImageStudioUI = (function () {
       const span = t.closest('.ig-range-row') && t.closest('.ig-range-row').querySelector('[data-out]');
       const setOut = (txt) => { if (span) span.textContent = txt; };
       if (key === 'bg-tolerance') { S.bg.tolerance = val; setOut(String(val)); const it = activeImage(); if (it) it._bgCache = null; paint(); }
+      else if (key === 'bg-mask-size') { S.bg.maskSize = val; setOut(val + '%'); }
       else if (key === 'bg-ai-bias') { S.bg.aiBias = val; setOut((val > 0 ? '+' : '') + val); const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'bg-feather') { S.bg.feather = val; setOut(val + ' px'); const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'pad-blur') { S.pad.blur = val; setOut(val + ' px'); paint(); }
@@ -2536,7 +2794,7 @@ const ImageStudioUI = (function () {
 
   function onChange(e) {
     const t = e.target;
-    if (!t || !t.closest || !t.closest('.ig-page')) return;
+    if (!inStudio(t)) return;
     if (t.matches('[data-ig-select]')) {
       const key = t.dataset.igSelect, val = t.value;
       if (key === 'stitch-format') S.stitch.format = val;
@@ -2558,6 +2816,9 @@ const ImageStudioUI = (function () {
       else if (key === 'passport-quality') S.passport.quality = Number(val);
       else if (key === 'split-format') S.split.format = val;
       else if (key === 'split-quality') S.split.quality = Number(val);
+      else if (key === 'igsplit-size') { S.igsplit.size = Math.round(Number(val) || 1080); S.view.fit = true; paint(); return; }
+      else if (key === 'igsplit-format') { S.igsplit.format = val; paint(); return; }
+      else if (key === 'igsplit-quality') { S.igsplit.quality = Number(val); return; }
       else if (key === 'collage-fit') { S.collage.fit = val; paint(); return; }
       else if (key === 'collage-format') S.collage.format = val;
       else if (key === 'collage-quality') S.collage.quality = Number(val);
@@ -2606,6 +2867,7 @@ const ImageStudioUI = (function () {
       if (key === 'bg-edge') { S.bg.edge = on; const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'bg-defringe') { S.bg.defringe = on; const it = activeImage(); if (it) it._bgCache = null; paint(); }
       else if (key === 'bg-trim') { S.bg.trim = on; const it = activeImage(); if (it) it._bgCache = null; paint(); }
+      else if (key === 'bg-mask-erase') { S.bg.maskErase = on; }
       else if (key === 'resize-lock') { S.resize.lock = on; render(); }
       else if (key === 'passport-guides') { S.passport.guides = on; paint(); }
       else if (key === 'idsheet-guides') { S.idsheet.guides = on; paint(); }
@@ -2628,8 +2890,7 @@ const ImageStudioUI = (function () {
   }
 
   function onPointerDown(e) {
-    const page = e.target.closest && e.target.closest('.ig-page');
-    if (!page) return;
+    if (!inStudio(e.target)) return;
     const viewport = e.target.closest('.ig-viewport');
     if (viewport && (S.space || e.button === 1)) {
       panDrag = { x: e.clientX, y: e.clientY, px: S.view.panX, py: S.view.panY };
@@ -2672,6 +2933,29 @@ const ImageStudioUI = (function () {
       paint(); render();
       return;
     }
+    // direct mask brush for the background remover
+    if (S.tool === 'bg' && S.bg.mode === 'mask' && target.matches('.ig-canvas') && it) {
+      const pt = canvasPoint(target, e);
+      paintMaskAt(it, pt.x, pt.y, null);
+      drag = { type: 'mask', canvas: target, last: pt, moved: true };
+      try { target.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      e.preventDefault();
+      paintSoon();
+      return;
+    }
+    // Instagram split: drag a photo inside its 1:1 tile
+    if (S.tool === 'igsplit' && target.matches('.ig-canvas') && S.images.length) {
+      const pt = canvasPoint(target, e);
+      const n = S.images.length;
+      const idx = Math.max(0, Math.min(n - 1, Math.floor(pt.x * n)));
+      const picked = S.images[idx];
+      S.selected = idx;
+      drag = { type: 'igpan', index: idx, start: { x: pt.x, y: pt.y }, orig: { ...igPanOf(picked) }, canvas: target, moved: false };
+      try { target.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      e.preventDefault();
+      paint();
+      return;
+    }
     // stitch drag a photo
     if (S.tool === 'stitch' && target.matches('.ig-canvas') && S.images.length) {
       const pt = canvasPoint(target, e);
@@ -2708,6 +2992,30 @@ const ImageStudioUI = (function () {
       return;
     }
     if (!drag) return;
+    if (drag.type === 'mask') {
+      const itMask = activeImage(), canvas = $('.ig-canvas');
+      if (!itMask || !canvas) return;
+      const pt = canvasPoint(canvas, e);
+      paintMaskAt(itMask, pt.x, pt.y, drag.last || pt);
+      drag.last = pt; drag.moved = true;
+      paintSoon();
+      return;
+    }
+    if (drag.type === 'igpan') {
+      const item = S.images[drag.index]; if (!item) return;
+      const pt = canvasPoint(drag.canvas, e);
+      const n = S.images.length;
+      const sc = Math.max(1 / item.w, 1 / item.h);
+      const overX = Math.max(0, item.w * sc - 1);
+      const overY = Math.max(0, item.h * sc - 1);
+      const dx = (pt.x - drag.start.x) * n, dy = (pt.y - drag.start.y);
+      const pan = igPanOf(item);
+      pan.x = overX > 0.0001 ? Math.max(0, Math.min(1, drag.orig.x - dx / overX)) : 0.5;
+      pan.y = overY > 0.0001 ? Math.max(0, Math.min(1, drag.orig.y - dy / overY)) : 0.5;
+      drag.moved = true;
+      paint();
+      return;
+    }
     if (drag.type === 'stitch') {
       const canvas = $('.ig-canvas'), it = S.images[drag.index];
       if (!canvas || !it) return;
@@ -2767,6 +3075,8 @@ const ImageStudioUI = (function () {
     const was = drag; drag = null;
     if (was.type === 'stitch' && was.moved) render();
     else if (was.type === 'crop' && was.moved) render();
+    else if (was.type === 'igpan') { if (was.moved) render(); else paint(); }
+    else if (was.type === 'mask') render();
   }
 
   function onWheel(e) {
@@ -2858,6 +3168,8 @@ const ImageStudioUI = (function () {
     if (booted) return;
     booted = true;
     document.addEventListener('click', onClick);
+    document.addEventListener('submit', onPromptSubmit);
+    window.addEventListener('qd:ai-model-selected', onAiModelSelected);
     document.addEventListener('change', onFileChange);
     document.addEventListener('input', onInput);
     document.addEventListener('change', onChange);

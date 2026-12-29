@@ -17,7 +17,7 @@ import type {
 import type { WorkerEvent, WorkerRequest, WorkerToolDef } from './protocol';
 import { errorCodeFromMessage } from './protocol';
 import { MODEL_MANIFESTS, getManifest, requireManifest, manifestFromLegacy } from './manifest';
-import { checkQuotaFor, ensurePersisted, probeDevice, refreshStorage } from './device';
+import { checkQuotaFor, ensurePersisted, hasBuiltInAiApi, probeBuiltInAiAvailability, probeDevice, refreshStorage } from './device';
 import { assessModelCompatibility, checkOriginContext, type ModelCompatibility } from './compatibility';
 import {
   deleteMeta, getMeta, listMeta, putMeta, touchMeta, deleteModelCacheFiles,
@@ -138,6 +138,13 @@ interface JobWaiter {
   promise?: Promise<unknown>;
 }
 
+interface BuiltInSession {
+  prompt: (input: string, opts?: { signal?: AbortSignal }) => Promise<string>;
+  promptStreaming?: (input: string, opts?: { signal?: AbortSignal }) => AsyncIterable<string>;
+  clone?: (opts?: { signal?: AbortSignal }) => Promise<BuiltInSession>;
+  destroy?: () => void;
+}
+
 interface SlotInternal {
   id: SlotId;
   desiredModelId: string | null;
@@ -204,6 +211,8 @@ export class QuiktoolsResourceScheduler {
   private readonly listeners = new Set<(snap: RuntimeSnapshot[]) => void>();
   private readonly opts: SchedulerOptions;
   private localLocks = new Map<string, Promise<unknown>>();
+  private builtInSessions = new Map<SlotId, BuiltInSession>();
+  private builtInGenAborts = new Map<SlotId, AbortController>();
   private slotQueues: Record<SlotId, Promise<unknown>>;
   private requestSeq = 0;
   private lastProgress = new WeakMap<object, number>();
@@ -347,6 +356,7 @@ export class QuiktoolsResourceScheduler {
   /** Verify Cache Storage for complete cached model weights (device-level, works for guests too). */
   async isCached(modelId: string): Promise<boolean> {
     const manifest = getManifest(modelId);
+    if (manifest?.runtime === 'builtin') return hasBuiltInAiApi();
     if (typeof caches !== 'undefined') {
       try {
         const res = await verifyModelCache(modelId, manifest?.integrity, {
@@ -679,17 +689,21 @@ export class QuiktoolsResourceScheduler {
     slot.desiredModelId = slot.desiredModelId || options.modelId;
     if (signal.aborted) throw createAbortError('Cancelled');
 
-    if (slot.loadedModelId === modelId && slot.worker && (slot.state === 'ready' || slot.state === 'running') && !options.force) {
+    if (slot.loadedModelId === modelId && (slot.worker || this.builtInSessions.has(slotId)) && (slot.state === 'ready' || slot.state === 'running') && !options.force) {
       if (slot.desiredModelId !== modelId) slot.desiredModelId = modelId;
       await touchMeta(modelId);
       return { modelId, runtime, device: slot.device, manifest };
     }
 
     // Switching models: offload the resident one first (never deletes cache).
-    if (slot.worker || slot.loadedModelId || slot.loadWaiter) {
+    if (slot.worker || this.builtInSessions.has(slotId) || slot.loadedModelId || slot.loadWaiter) {
       await this.offloadInternal(slotId, 'switch-model');
     }
     if (signal.aborted) throw createAbortError('Cancelled');
+
+    if (runtime === 'builtin') {
+      return this.loadBuiltInModel(slot, options.modelId, manifest, options, signal);
+    }
 
     const loadStartedAt = Date.now();
     const originInfo = checkOriginContext();
@@ -970,6 +984,173 @@ export class QuiktoolsResourceScheduler {
     return job as JobWaiter & { promise: Promise<unknown> };
   }
 
+  private async loadBuiltInModel(
+    slot: SlotInternal,
+    desiredId: string,
+    manifest: ModelManifest,
+    options: LoadOptions,
+    signal: AbortSignal,
+  ): Promise<{ modelId: string; runtime: RuntimeKind; device: string; manifest: ModelManifest }> {
+    if (!hasBuiltInAiApi()) {
+      const msg = 'Chrome Built-in AI (Gemini Nano) is not available in this browser.';
+      this.setSlot(slot, { desiredModelId: desiredId, state: 'failed', loadState: 'ERROR', stage: 'Chrome Built-in AI unavailable', detail: msg });
+      throw new SchedulerError('compatibility', msg);
+    }
+    this.setSlot(slot, {
+      desiredModelId: desiredId,
+      state: 'loading',
+      loadState: 'CHECKING_CACHE',
+      cacheHit: true,
+      actualBytesDownloaded: 0,
+      percent: 10,
+      stage: 'Checking Chrome Built-in AI…',
+      device: 'chrome · gemini-nano',
+      detail: '',
+      runtime: 'builtin',
+      preferDevice: '',
+    });
+    options.onStatus?.({ status: 'thinking', stage: 'Checking Chrome Built-in AI…', stageKind: 'checking_cache', loadState: 'CHECKING_CACHE' });
+    const avail = await probeBuiltInAiAvailability();
+    if (avail === 'unavailable') {
+      const msg = 'Gemini Nano is currently unavailable in Chrome. Enable Chrome Built-in AI flags or choose a downloadable model.';
+      this.setSlot(slot, { state: 'failed', loadState: 'ERROR', stage: 'Chrome Built-in AI unavailable', detail: msg });
+      throw new SchedulerError('compatibility', msg);
+    }
+    if (signal.aborted) throw createAbortError('Cancelled');
+
+    const g = globalThis as unknown as {
+      LanguageModel?: { create: (opts?: Record<string, unknown>) => Promise<BuiltInSession> };
+      ai?: { languageModel?: { create: (opts?: Record<string, unknown>) => Promise<BuiltInSession> } };
+    };
+    const api = g.LanguageModel && typeof g.LanguageModel.create === 'function'
+      ? g.LanguageModel
+      : g.ai?.languageModel;
+    if (!api || typeof api.create !== 'function') {
+      throw new SchedulerError('compatibility', 'Chrome Prompt API is unavailable.');
+    }
+
+    const session = await api.create({
+      signal,
+      monitor: (m: { addEventListener?: (ev: string, cb: (e: { loaded?: number; total?: number }) => void) => void }) => {
+        if (m && typeof m.addEventListener === 'function') {
+          m.addEventListener('downloadprogress', (e) => {
+            const total = Number(e?.total) || 1;
+            const loaded = Number(e?.loaded) || 0;
+            const pct = Math.min(99, Math.max(0, Math.round((loaded / total) * 100)));
+            this.setSlot(slot, { state: 'loading', loadState: 'DOWNLOADING', percent: pct, stage: 'Preparing Gemini Nano…' });
+            options.onProgress?.({ percent: pct, loadedMB: 0, totalMB: 0, file: 'Gemini Nano (Chrome)', loadState: 'DOWNLOADING' });
+          });
+        }
+      },
+    });
+    if (signal.aborted) {
+      try { session.destroy?.(); } catch { /* ignore */ }
+      throw createAbortError('Cancelled');
+    }
+    this.builtInSessions.set(slot.id, session);
+    this.setSlot(slot, {
+      desiredModelId: desiredId,
+      loadedModelId: manifest.id,
+      state: 'ready',
+      loadState: 'READY',
+      cacheHit: true,
+      actualBytesDownloaded: 0,
+      percent: 100,
+      stage: 'Ready (Chrome Built-in AI)',
+      device: 'chrome · gemini-nano',
+      detail: 'Gemini Nano · 0 MB download',
+      runtime: 'builtin',
+    });
+    options.onStatus?.({ status: 'idle', stage: 'Ready (Chrome Built-in AI)', loadState: 'READY' });
+    this.scheduleIdleOffload(slot.id);
+    return { modelId: manifest.id, runtime: 'builtin', device: 'chrome · gemini-nano', manifest };
+  }
+
+  private async generateWithBuiltInAi(slot: SlotInternal, req: GenerateRequest): Promise<GenerateResult> {
+    const baseSession = this.builtInSessions.get(slot.id);
+    if (!baseSession) throw new SchedulerError('load', 'Chrome Built-in AI session is not ready.');
+    const requestId = this.nextRequestId('gen');
+    const ctrl = new AbortController();
+    const signal = combineAbortSignals(req.signal, ctrl.signal);
+    this.builtInGenAborts.set(slot.id, ctrl);
+    this.setSlot(slot, { state: 'running', stage: 'Thinking…' });
+
+    const g = globalThis as unknown as {
+      LanguageModel?: { create: (opts?: Record<string, unknown>) => Promise<BuiltInSession> };
+      ai?: { languageModel?: { create: (opts?: Record<string, unknown>) => Promise<BuiltInSession> } };
+    };
+    const isModernPromptApi = Boolean(g.LanguageModel && typeof g.LanguageModel.create === 'function');
+    let tempSession: BuiltInSession | null = null;
+    try {
+      const systemMsg = req.messages.find((m) => m.role === 'system')?.content || '';
+      const turns = req.messages.filter((m) => m.role !== 'system');
+      const lastUser = turns[turns.length - 1]?.content || '';
+      const prior = turns.slice(0, -1);
+
+      let activeSession = baseSession;
+      if (isModernPromptApi && g.LanguageModel) {
+        const initialPrompts: Array<{ role: string; content: string }> = [];
+        if (systemMsg) initialPrompts.push({ role: 'system', content: systemMsg });
+        for (const t of prior) {
+          if (t.role === 'user' || t.role === 'assistant') {
+            initialPrompts.push({ role: t.role, content: t.content });
+          }
+        }
+        tempSession = await g.LanguageModel.create({
+          ...(initialPrompts.length ? { initialPrompts } : {}),
+          signal,
+        });
+        activeSession = tempSession;
+      }
+
+      const promptInput = isModernPromptApi
+        ? lastUser
+        : [
+            systemMsg ? `System: ${systemMsg}` : '',
+            ...prior.map((t) => `${t.role === 'assistant' ? 'Assistant' : 'User'}: ${t.content}`),
+            `User: ${lastUser}`,
+          ].filter(Boolean).join('\n\n');
+
+      let fullText = '';
+      let stopped = false;
+      if (typeof activeSession.promptStreaming === 'function') {
+        const stream = activeSession.promptStreaming(promptInput, { signal });
+        for await (const chunk of stream) {
+          if (signal.aborted) { stopped = true; break; }
+          const part = String(chunk || '');
+          if (!part) continue;
+          if (!isModernPromptApi && part.startsWith(fullText)) {
+            const delta = part.slice(fullText.length);
+            fullText = part;
+            if (delta) req.onChunk?.(delta);
+          } else {
+            fullText += part;
+            req.onChunk?.(part);
+          }
+        }
+      } else {
+        fullText = String(await activeSession.prompt(promptInput, { signal }) || '');
+        if (fullText) req.onChunk?.(fullText);
+      }
+      this.setSlot(slot, { state: 'ready', stage: 'Ready (Chrome Built-in AI)' });
+      return { requestId, text: fullText, stopped, device: 'chrome · gemini-nano' };
+    } catch (err) {
+      if (signal.aborted || (err as { name?: string })?.name === 'AbortError') {
+        this.setSlot(slot, { state: 'ready', stage: 'Ready (Chrome Built-in AI)' });
+        return { requestId, text: '', stopped: true, device: 'chrome · gemini-nano' };
+      }
+      const msg = String((err as Error)?.message || err || 'Chrome Built-in AI generation failed.');
+      this.setSlot(slot, { state: 'ready', stage: 'Needs attention', detail: msg });
+      throw new SchedulerError(errorCodeFromMessage(msg), msg);
+    } finally {
+      this.builtInGenAborts.delete(slot.id);
+      if (tempSession) {
+        try { tempSession.destroy?.(); } catch { /* ignore */ }
+      }
+      this.scheduleIdleOffload(slot.id);
+    }
+  }
+
   async generate(slotId: SlotId, req: GenerateRequest): Promise<GenerateResult> {
     const slot = this.slots[slotId];
     const targetModelId = req.modelId || slot.desiredModelId || 'onnx-community/Qwen3-0.6B-ONNX';
@@ -978,7 +1159,8 @@ export class QuiktoolsResourceScheduler {
     const wantWasm = req.preferDevice === 'wasm';
     const currentWasm = slot.preferDevice === 'wasm' || slot.device.includes('wasm');
     const modeMismatch = req.preferDevice ? (wantWasm !== currentWasm && !slot.device.includes('onnx · webgpu') && !slot.device.includes('webllm')) || (wantWasm && slot.runtime !== 'transformers') : false;
-    const needsLoad = !slot.worker || slot.loadedModelId !== targetModelId || modeMismatch;
+    const hasResident = Boolean(slot.worker || this.builtInSessions.has(slotId));
+    const needsLoad = !hasResident || slot.loadedModelId !== targetModelId || (runtime !== 'builtin' && modeMismatch);
     if (needsLoad) {
       await this.load(slotId, {
         modelId: targetModelId,
@@ -1007,6 +1189,9 @@ export class QuiktoolsResourceScheduler {
         };
         tick();
       });
+    }
+    if (slot.runtime === 'builtin' && this.builtInSessions.has(slotId)) {
+      return this.generateWithBuiltInAi(slot, req);
     }
     const worker = this.ensureWorkerReady(slot);
     if (slot.jobs.size > 0) {
@@ -1100,6 +1285,10 @@ export class QuiktoolsResourceScheduler {
 
   stop(slotId: SlotId): void {
     const slot = this.slots[slotId];
+    const builtInAbort = this.builtInGenAborts.get(slotId);
+    if (builtInAbort) {
+      try { builtInAbort.abort(); } catch { /* ignore */ }
+    }
     try { slot.worker?.postMessage({ type: 'STOP', requestId: this.nextRequestId('stop') } satisfies WorkerRequest); } catch { /* ignore */ }
     slot.jobs.forEach((job) => {
       // Give the worker a moment to emit DONE(stopped). If it does not, reject.
@@ -1212,6 +1401,15 @@ export class QuiktoolsResourceScheduler {
         Promise.allSettled(pending.map((j) => j.promise)),
         new Promise((resolve) => setTimeout(resolve, 2500)),
       ]);
+    }
+    if (this.builtInSessions.has(slotId)) {
+      const s = this.builtInSessions.get(slotId);
+      this.builtInSessions.delete(slotId);
+      try { s?.destroy?.(); } catch { /* ignore */ }
+      slot.loadedModelId = null;
+      slot.device = '';
+      this.setSlot(slot, { state: 'offloaded', percent: 0, stage: 'Offloaded', device: '' });
+      return;
     }
     if (!slot.worker && !slot.loadedModelId) {
       if (slot.state !== 'offloaded' && slot.state !== 'idle') this.setSlot(slot, { state: 'offloaded', percent: 0, stage: 'Offloaded from GPU (cached on disk — instant wake)', device: '' });

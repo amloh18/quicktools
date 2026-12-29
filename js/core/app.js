@@ -1073,7 +1073,7 @@ function render() {
   const exitToPublicView = !sameRoute && ['home', 'tools', 'login', 'signup', 'share', 'join', 'terms', 'privacy'].includes(routeNow.view);
   if (exitToPublicView) {
     if (rightSidebarMode !== 'none') setRightSidebar('none');
-    document.body.classList.remove('rail-open', 'docs-sidebar-open', 'doc-studio-sidebar', 'ai-sidebar-open', 'models-sidebar-open');
+    document.body.classList.remove('rail-open', 'docs-sidebar-open', 'doc-studio-sidebar', 'ai-sidebar-open', 'models-sidebar-open', 'ig-sidebar-open');
     const sbHost = $('#docsSidebar');
     if (sbHost) sbHost.setAttribute('aria-hidden', 'true');
   }
@@ -1112,6 +1112,17 @@ function renderRoute(preserveScroll = false) {
     return;
   }
 
+  if (route.view === 'documents') {
+    /* Documents live in the right sidebar only. Never render a full documents page. */
+    if (window.LocalAIUI && typeof window.LocalAIUI.mount === 'function') {
+      document.body.dataset.view = 'local-ai';
+      window.LocalAIUI.mount({ view: 'local-ai', sub: '' }, app);
+      setRightSidebar('docs');
+      if (!preserveScroll) window.scrollTo(0, 0);
+      return;
+    }
+  }
+
   if (route.view === 'new') {
     if (isReadOnly()) {
       if (window.toast) window.toast('This workspace is view only.', 'bad');
@@ -1140,14 +1151,14 @@ function renderRoute(preserveScroll = false) {
 
   /* branding opens as a modal; sessions opens as the right-edge sidebar */
   if (route.view === 'brand') {
-    app.innerHTML = viewDocuments();
+    app.innerHTML = viewHome();
     buildRail(route);
     openPanel('brand');
     if (!preserveScroll) window.scrollTo(0, 0);
     return;
   }
   if (route.view === 'sessions') {
-    app.innerHTML = viewDocuments();
+    app.innerHTML = viewHome();
     buildRail(route);
     setRightSidebar('sessions');
     if (!preserveScroll) window.scrollTo(0, 0);
@@ -1210,6 +1221,11 @@ function renderRoute(preserveScroll = false) {
     return;
   }
 
+  if (window.DocsUI && window.DocsUI.handles(route.view)) {
+    window.DocsUI.mount(route, app);
+    return;
+  }
+
   if (route.view === 'doc') {
     const doc = ws.docs.find((d) => d.id === route.id);
     if (!doc) { location.replace('#/documents'); return; }
@@ -1229,7 +1245,6 @@ function renderRoute(preserveScroll = false) {
   const views = {
     home: viewHome,
     services: viewServices,
-    documents: viewDocuments,
     scan: viewScan,
     team: viewTeam,
     brand: viewBrand,

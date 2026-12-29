@@ -10,7 +10,17 @@ test('Document family classifier routes flow and specialised requests accurately
 
   const f2 = h.analyzeRequestIntent('Prepare a business report');
   // Generic report/proposal without full body still respects flow_document or general intent cleanly
-  assert.ok(['flow_document', undefined].includes(f2.documentFamily));
+  assert.ok(['flow_document', 'general_chat', undefined].includes(f2.intent === 'general_chat' ? 'general_chat' : f2.documentFamily));
+
+  // Conversational report query must NOT hijack chat into document creation; instead suggest a document tile
+  const btc = h.analyzeRequestIntent('Help me detailed price report of bitcoin');
+  assert.equal(btc.intent, 'general_chat');
+  const sug = h.suggestDocumentCandidate('Help me detailed price report of bitcoin');
+  assert.ok(sug && sug.title);
+
+  // Explicit document creation request DOES create a document
+  const explicit = h.analyzeRequestIntent('Create a report document about bitcoin');
+  assert.equal(explicit.intent, 'create_document');
 
   const m1 = h.analyzeRequestIntent('Create a student marksheet');
   assert.equal(m1.documentFamily, 'academic_record');

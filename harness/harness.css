@@ -125,14 +125,22 @@
 .qt-storage-note{font-size:11px;line-height:1.45;color:var(--ax-muted,rgba(22,22,5,.62));margin:0 0 4px}
 .qt-storage-tip{margin-top:2px}
 .qt-storage-list{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+.qt-storage-panel .qt-storage-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;margin-top:4px}
 .qt-runtime-list{display:flex;flex-direction:column;gap:12px;margin-top:4px}
 .qt-runtime-group{display:flex;flex-direction:column;gap:7px;padding:8px;border:1px solid var(--ax-line,rgba(22,22,5,.12));border-radius:14px;background:var(--ax-surface-2,rgba(22,22,5,.025))}
-.qt-runtime-models{display:flex;flex-direction:column;gap:8px;padding-left:6px;border-left:2px solid var(--ax-line,rgba(22,22,5,.12))}
+.qt-runtime-models{display:flex;flex-direction:column;gap:8px}
 .qt-model-slot,.qt-model-row{
+  position:relative;overflow:hidden;
   display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--ax-line,rgba(22,22,5,.12));border-radius:12px;
   background:var(--ax-surface,#fff);
 }
-.qt-storage-panel .qt-model-slot,.qt-storage-panel .qt-model-row{flex-direction:column;align-items:stretch;gap:7px}
+.qt-storage-panel .qt-model-slot,.qt-storage-panel .qt-model-row{flex-direction:column;align-items:stretch;justify-content:space-between;gap:7px;padding:10px}
+.qt-tile-fill{
+  position:absolute;inset:0 auto 0 0;width:0%;pointer-events:none;z-index:0;
+  background:rgba(22,22,5,.09);transition:width .2s ease;
+}
+.qt-model-row.is-downloading{border-color:var(--ax-ink,#161605)}
+.qt-model-row > *:not(.qt-tile-fill){position:relative;z-index:1}
 .qt-model-row.is-loaded,.qt-model-slot.is-loaded{border-color:rgba(22,163,74,.4);background:rgba(22,163,74,.04)}
 .qt-model-info{flex:1;min-width:0}
 .qt-model-info b{display:block;font-size:12px;line-height:1.35}
@@ -165,6 +173,7 @@
 }
 .qt-model-cat b{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;line-height:1.3}
 .qt-model-cat small{font-size:10px;line-height:1.35;opacity:.74}
+.qt-model-cat .qt-cat-warn{margin-top:3px;color:#fde68a;opacity:1;font-weight:500}
 
 /* Sidebar mascot status line (inside the rail pet card) */
 .rail-pet-status{font-size:10px;line-height:1.35;color:var(--ax-ink-2,rgba(22,22,5,.82));text-align:center;font-weight:600;margin:2px 0 0;max-width:170px}

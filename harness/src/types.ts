@@ -1,12 +1,12 @@
 /* Shared harness types. Keep this file free of DOM-only APIs so workers can import it. */
 
 export type SlotId = 'chat' | 'vision' | 'imggen' | 'voice';
-export type RuntimeKind = 'webllm' | 'transformers' | 'onnx';
+export type RuntimeKind = 'builtin' | 'webllm' | 'transformers' | 'onnx';
 export type ModelTask = 'chat' | 'vision_bg' | 'vision_inpaint' | 'vision_upscale' | 'image_gen' | 'voice_asr' | 'embedding';
 export type ModelCategory = 'lite' | 'standard' | 'advanced' | 'specialist';
 export type ModelModality = 'text' | 'image' | 'audio';
 export type DeviceTier = 'low' | 'mid' | 'high';
-export type BackendKind = 'webgpu' | 'wasm';
+export type BackendKind = 'webgpu' | 'wasm' | 'chrome-prompt-api';
 
 export interface ModelManifest {
   id: string;
@@ -19,7 +19,7 @@ export interface ModelManifest {
   runtime: RuntimeKind;
   compatibleRuntimes?: RuntimeKind[];
   artifactLocation?: string;
-  artifactFormat?: 'mlc-webgpu' | 'onnx';
+  artifactFormat?: 'mlc-webgpu' | 'onnx' | 'chrome-builtin';
   quantisation?: string;
   downloadBytes: number;
   estimatedRuntimeMemoryMB: number;

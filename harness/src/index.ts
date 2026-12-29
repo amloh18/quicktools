@@ -134,7 +134,7 @@ function legacyModelDef(id: string): LegacyModelDef | null {
   if (manifest) {
     return {
       id: manifest.id,
-      engine: manifest.runtime === 'webllm' ? 'webllm' : 'onnx',
+      engine: manifest.runtime === 'builtin' ? 'builtin' : manifest.runtime === 'webllm' ? 'webllm' : 'onnx',
       label: manifest.displayName,
       sizeMB: Math.round(manifest.downloadBytes / 1048576),
       fallbackId: manifest.fallbackModelId,

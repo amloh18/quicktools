@@ -16,7 +16,7 @@
 
   /* routes whose second segment is data (document id, invite token, country)
      and not a page name, so an unknown sub-path is not a 404 */
-  const DYNAMIC_ROOTS = new Set(['doc', 'new', 'pack', 'set', 'invoice', 'share', 'join', 'guide']);
+  const DYNAMIC_ROOTS = new Set(['doc', 'docs', 'new', 'pack', 'set', 'invoice', 'share', 'join', 'guide']);
   /* client-only workspace views that belong to a public parent page */
   const PARENT_VIEWS = { receivables: 'invoices', payables: 'invoices', sample: 'invoices', regions: 'invoices', privacy: 'terms' };
 
@@ -602,6 +602,14 @@
       category: 'SecurityApplication',
       indexable: true,
     },
+    docs: {
+      path: '/docs',
+      title: 'Documentation — Guides, Architecture, Local AI & Reference | QuikTools',
+      description: 'Public documentation for QuikTools: user guide, Local AI architecture, agent harness, tool authoring, privacy threat model, commands reference, and operations runbook.',
+      keywords: 'QuikTools documentation, Local AI architecture, agent harness docs, privacy threat model, tool authoring, commands reference',
+      category: 'DeveloperApplication',
+      indexable: true,
+    },
     /* Private / user-session / transient routes stay noindex */
     documents: { path: '/documents', title: 'Documents — QuikTools', description: 'Your local document workspace.', indexable: false },
     team: { path: '/team', title: 'People — QuikTools', description: 'Manage people and teams in your workspace.', indexable: false },
@@ -870,6 +878,7 @@
             <p class="qd-land-footer-h">Legal</p>
             <a href="${pre}privacy">Privacy Policy</a>
             <a href="${pre}terms">Terms &amp; Conditions</a>
+            <a href="${pre}docs">Documentation</a>
             <a href="${pre}tools">All Tools</a>
           </div>
         </nav>
@@ -1077,7 +1086,7 @@
       const CRUMB_NAMES = {
         tools: 'All tools', pdftools: 'PDF Studio', imagestudio: 'Image Studio', writing: 'Writing tools',
         filetools: 'File tools', services: 'Document generator', invoices: 'Invoicing', emailsig: 'Email signature',
-        bulk: 'Bulk create', scan: 'Scan & OCR', guide: 'Guided setup', 'local-ai': 'Local AI', promptgen: 'Prompt generator',
+        bulk: 'Bulk create', scan: 'Scan & OCR', guide: 'Guided setup', 'local-ai': 'Local AI', promptgen: 'Prompt generator', docs: 'Documentation',
       };
       let acc = SITE_URL;
       parts.forEach((seg, idx) => {

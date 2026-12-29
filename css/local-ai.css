@@ -1723,12 +1723,88 @@ input.ds-field-ai,textarea.ds-field-ai,select.ds-field-ai{
 }
 .lai-page .lai-chat-shell.is-idle .lai-compose-foot{max-width:720px}
 
-/* Runtime status dot sits inline in the chat box before the tone control. */
-.lai-runtime-dot{
-  width:9px;height:9px;flex:0 0 auto;padding:0;margin:0 3px 0 2px;border:0;border-radius:50%;
-  background:#9ca3af;cursor:pointer;transition:box-shadow .14s ease,transform .14s ease;
+/* Runtime status dot & model selector pill sits inline in the chat box before the tone control. */
+.lai-think-details{margin:0 0 8px}
+.lai-think-details > summary{list-style:none;cursor:pointer}
+.lai-think-details > summary::-webkit-details-marker{display:none}
+.lai-think-inline{
+  display:flex;align-items:center;gap:7px;max-width:100%;min-width:0;
+  padding:5px 10px;border-radius:999px;
+  background:var(--ax-surface-2);border:1px solid var(--ax-line);
+  font-size:11.5px;line-height:1.3;color:var(--ax-muted);
+  white-space:nowrap;overflow:hidden;user-select:none;
+  transition:border-color .14s ease,background .14s ease;
 }
-.lai-runtime-dot:hover{transform:scale(1.15);box-shadow:0 0 0 4px var(--ax-focus)}
+.lai-think-inline:hover{border-color:var(--ax-line-strong);background:var(--ax-surface)}
+.lai-think-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:var(--ax-ink,#161605);opacity:.65;animation:laiThinkPulse 1.2s ease-in-out infinite}
+@keyframes laiThinkPulse{0%,100%{opacity:.35;transform:scale(.88)}50%{opacity:.95;transform:scale(1)}}
+.lai-think-label{font-weight:700;color:var(--ax-ink);flex:0 0 auto}
+.lai-think-line{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lai-think-chev{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;color:var(--ax-muted);transition:transform .16s ease}
+.lai-think-chev .ico{width:13px;height:13px}
+.lai-think-details[open] .lai-think-chev{transform:rotate(180deg)}
+.lai-think-body{
+  margin-top:6px;padding:8px 11px;border-radius:10px;border:1px solid var(--ax-line);
+  background:var(--ax-surface-2);font-size:11.5px;line-height:1.5;color:var(--ax-muted);
+  white-space:pre-wrap;max-height:220px;overflow:auto;
+}
+
+.lai-p{margin:0 0 8px;line-height:1.6}
+.lai-p:last-child{margin-bottom:0}
+.lai-li-row{display:flex;align-items:flex-start;gap:7px;margin:3px 0;line-height:1.55}
+.lai-li-row .lai-li{flex:0 0 auto;font-weight:700;color:var(--ax-ink)}
+.lai-quote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--ax-line-strong);background:var(--ax-surface-2);border-radius:0 8px 8px 0;color:var(--ax-muted)}
+.lai-table-wrap{overflow-x:auto;margin:10px 0;border:1px solid var(--ax-line);border-radius:10px;background:var(--ax-surface)}
+.lai-table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.45;font-variant-numeric:tabular-nums}
+.lai-table th,.lai-table td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--ax-line);vertical-align:top}
+.lai-table th{background:var(--ax-surface-2);font-weight:700;color:var(--ax-ink);white-space:nowrap}
+.lai-table tr:last-child td{border-bottom:0}
+
+.lai-compose-box{position:relative}
+.lai-ac-menu{
+  position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:40;
+  max-height:260px;overflow-y:auto;padding:6px;border-radius:12px;
+  background:var(--ax-surface);border:1px solid var(--ax-line-strong);
+  box-shadow:0 12px 32px rgba(22,22,5,.14);display:flex;flex-direction:column;gap:2px;
+}
+.lai-ac-menu[hidden]{display:none}
+.lai-ac-item{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+  padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--ax-ink);
+  font:inherit;text-align:left;cursor:pointer;
+}
+.lai-ac-item:hover,.lai-ac-item.is-active{background:var(--ax-surface-2)}
+.lai-ac-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.lai-ac-main b{font-size:12.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lai-ac-main small{font-size:11px;color:var(--ax-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lai-ac-badge{
+  flex:0 0 auto;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;
+  padding:2px 7px;border-radius:999px;background:var(--ax-surface-2);border:1px solid var(--ax-line);color:var(--ax-muted);
+}
+.lai-ac-empty{padding:10px 12px;font-size:12px;color:var(--ax-muted)}
+
+.lai-confirm-banner{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:10px 14px;border-radius:12px;border:1px solid var(--ax-line-strong);
+  background:var(--ax-surface);box-shadow:0 4px 16px rgba(22,22,5,.08);
+}
+.lai-confirm-copy{flex:1 1 240px;min-width:0}
+.lai-confirm-copy b{display:block;font-size:12.5px;color:var(--ax-ink);margin-bottom:2px}
+.lai-confirm-copy p{margin:0;font-size:11.5px;line-height:1.45;color:var(--ax-muted)}
+.lai-confirm-btns{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+
+.lai-compose-model-btn{
+  display:inline-flex;align-items:center;gap:6px;max-width:210px;min-width:0;
+  padding:4px 10px 4px 8px;border-radius:999px;border:1px solid var(--ax-line);
+  background:var(--ax-surface-2);color:var(--ax-ink);font:inherit;font-size:11px;font-weight:600;
+  cursor:pointer;transition:border-color .14s ease,background .14s ease;
+}
+.lai-compose-model-btn:hover{border-color:var(--ax-line-strong);background:var(--ax-surface)}
+.lai-compose-model-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lai-runtime-dot{
+  width:8px;height:8px;flex:0 0 auto;padding:0;margin:0;border:0;border-radius:50%;
+  background:#9ca3af;
+}
 .lai-runtime-dot.is-ready{background:#16a34a}
 .lai-runtime-dot.is-error{background:#dc2626}
 /* The header runtime pill moved into the chat box dot on Local AI. */

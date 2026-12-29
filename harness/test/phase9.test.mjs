@@ -252,3 +252,74 @@ test('universal tool registry exposes metadata, executes ToolRequest, and runs P
   // Validate image_studio.batch schema for WebP + resize + ZIP workflow
   assert.equal(H.imageBatchSchema.safeParse({ format: 'webp', width: 1200, createZip: true }).success, true);
 });
+
+test('all chat models fit under 10GB browser limit with context headroom and Chrome Built-in AI defaults when available', () => {
+  const origWorker = globalThis.Worker;
+  const origCaches = globalThis.caches;
+  try {
+    globalThis.Worker = function FakeWorker() {};
+    globalThis.caches = {};
+    const chats = H.chatManifests();
+    assert.ok(chats.length >= 45, `expected expanded catalogue, got ${chats.length}`);
+    for (const m of chats) {
+      assert.ok(m.estimatedRuntimeMemoryMB <= 8500, `${m.id} runtime memory ${m.estimatedRuntimeMemoryMB}MB exceeds 10GB headroom`);
+      assert.ok(m.downloadBytes <= 6500 * 1024 * 1024, `${m.id} downloadBytes exceeds 10GB limit`);
+    }
+
+    const nano = H.getManifest('chrome-built-in-gemini-nano');
+    assert.ok(nano);
+    assert.equal(nano.runtime, 'builtin');
+    assert.equal(nano.downloadBytes, 0);
+
+    const highCapsNoChrome = {
+      hasWebGpu: true, hasF16: true, hasBuiltInAi: false, maxBufferMB: 2048, cores: 8, ramGB: 16,
+      tier: 'high', vramBudgetMB: 6144,
+      storageQuota: 20e9, storageUsage: 2e9, storageFree: 18e9,
+      persisted: true, checkedAt: new Date().toISOString(),
+    };
+    assert.equal(H.assessModelCompatibility(nano, highCapsNoChrome).verdict, 'blocked');
+    assert.equal(H.recommendDefaultModel(H.MODEL_MANIFESTS, highCapsNoChrome)?.id, 'Qwen2.5-3B-Instruct-q4f16_1-MLC');
+
+    const chromeCaps = { ...highCapsNoChrome, hasBuiltInAi: true };
+    const nanoCompat = H.assessModelCompatibility(nano, chromeCaps);
+    assert.equal(nanoCompat.verdict, 'recommended');
+    assert.equal(nanoCompat.allowed, true);
+    assert.equal(H.recommendDefaultModel(H.MODEL_MANIFESTS, chromeCaps)?.id, 'chrome-built-in-gemini-nano');
+  } finally {
+    if (origWorker === undefined) delete globalThis.Worker;
+    else globalThis.Worker = origWorker;
+    if (origCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = origCaches;
+  }
+});
+
+test('samplingProfileForModel tunes every WebLLM model and hasRepetitionLoop catches R1-style loops', () => {
+  const webllmModels = H.chatManifests().filter((m) => m.runtime === 'webllm');
+  assert.ok(webllmModels.length >= 45);
+  for (const m of webllmModels) {
+    const p = H.samplingProfileForModel(m.id, { temperature: 0, doSample: false });
+    assert.ok(p.temperature > 0, `${m.id} avoids greedy 0 temperature`);
+    assert.ok(p.frequency_penalty >= 0.2, `${m.id} sets frequency_penalty`);
+    assert.ok(p.repetition_penalty >= 1.05, `${m.id} sets repetition_penalty`);
+  }
+
+  const r1 = H.samplingProfileForModel('DeepSeek-R1-Distill-Qwen-7B-q4f16_1-MLC', { temperature: 0, doSample: false });
+  assert.ok(r1.temperature >= 0.55);
+  assert.equal(r1.disableQwenThinking, false);
+
+  const qwen3 = H.samplingProfileForModel('Qwen3-4B-q4f16_1-MLC', { temperature: 0, doSample: false });
+  assert.equal(qwen3.disableQwenThinking, true);
+
+  const toolTurn = H.samplingProfileForModel('Qwen2.5-3B-Instruct-q4f16_1-MLC', { hasTools: true });
+  assert.equal(toolTurn.temperature, 0);
+
+  const loopText = [
+    'Alright, let me parse the data from these sites.',
+    'Alright, I need to parse the data from these sites, and cite them as [1], [2], [2026-12-29].',
+    'Alright, I need to parse the data from these sites, and cite them as [1], [2], [1226-12-29].',
+    'Alright, I need to parse the data from these sites, and cite them as [1], [2], [126-12-29].',
+    'Alright, I need to parse the data from these sites, and cite them as {1}, {5}, {8}, {126-12-29}.',
+  ].join('\n');
+  assert.equal(H.hasRepetitionLoop(loopText), true);
+  assert.equal(H.hasRepetitionLoop('Line one is unique.\nLine two is also unique.\nLine three is fine.'), false);
+});

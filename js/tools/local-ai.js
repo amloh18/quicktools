@@ -669,7 +669,7 @@
   function ensureLoaded(opts) {
     const targetModel = (opts && opts.modelId) || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX';
     const modDef = (typeof laiModelDef === 'function' ? laiModelDef(targetModel) : null);
-    const targetEngine = (opts && opts.engine) || (modDef && modDef.engine) || (/-MLC$/i.test(targetModel) ? 'webllm' : 'onnx');
+    const targetEngine = (opts && opts.engine) || (modDef && modDef.engine) || (targetModel === 'chrome-built-in-gemini-nano' ? 'builtin' : /-MLC$/i.test(targetModel) ? 'webllm' : 'onnx');
     const targetFallback = (opts && opts.fallbackModelId) || (modDef && modDef.fallbackId) || 'onnx-community/Qwen3-0.6B-ONNX';
     const targetDevice = (opts && opts.preferDevice) || undefined;
     if (state.ready && state.modelId === targetModel && (!targetDevice || String(state.device || '').includes(targetDevice))) {
@@ -702,8 +702,8 @@
         state.cacheHit = true;
         state.loadState = 'LOADING_FROM_CACHE';
         hideProgress();
-        setStatus('thinking', targetEngine === 'webllm' ? 'Loading cached WebLLM model…' : 'Loading cached model…');
-        if (ui.state && !state.running) ui.state.textContent = 'Loading cached local AI into memory…';
+        setStatus('thinking', targetEngine === 'builtin' ? 'Connecting to Chrome Built-in AI…' : targetEngine === 'webllm' ? 'Loading cached WebLLM model…' : 'Loading cached model…');
+        if (ui.state && !state.running) ui.state.textContent = targetEngine === 'builtin' ? 'Connecting to Chrome Built-in AI…' : 'Loading cached local AI into memory…';
       } else {
         state.cacheHit = false;
         state.loadState = 'DOWNLOADING';
@@ -1207,7 +1207,9 @@
     } catch (err) { ready = false; }
     state.offlineReady = ready;
     if (ready && ui.badge) {
-      ui.badge.innerHTML = '<span aria-hidden="true">✓</span><span>AI files cached on this device. Runs 100% offline in your browser.</span>';
+      ui.badge.innerHTML = targetId === 'chrome-built-in-gemini-nano'
+        ? '<span aria-hidden="true">✓</span><span>Chrome Built-in AI (Gemini Nano) ready — 0 MB download.</span>'
+        : '<span aria-hidden="true">✓</span><span>AI files cached on this device. Runs 100% offline in your browser.</span>';
     }
     emit();
     return ready;
@@ -1221,7 +1223,7 @@
     resetOutput();
     const targetModel = (opts && opts.modelId) || state.modelId || 'onnx-community/Qwen3-0.6B-ONNX';
     const modDef = (typeof laiModelDef === 'function' ? laiModelDef(targetModel) : null);
-    const targetEngine = (opts && opts.engine) || (modDef && modDef.engine) || (/-MLC$/i.test(targetModel) ? 'webllm' : 'onnx');
+    const targetEngine = (opts && opts.engine) || (modDef && modDef.engine) || (targetModel === 'chrome-built-in-gemini-nano' ? 'builtin' : /-MLC$/i.test(targetModel) ? 'webllm' : 'onnx');
     const targetFallback = (opts && opts.fallbackModelId) || (modDef && modDef.fallbackId) || 'onnx-community/Qwen3-0.6B-ONNX';
     state.modelId = targetModel;
     const reqId = `req_${++reqSeq}_${Date.now()}`;
@@ -1697,18 +1699,19 @@
       if (Array.isArray(list) && list.length) {
         return list.map((m) => {
           const mb = Math.round(Number(m.downloadBytes || 0) / 1048576);
-          const size = mb >= 1000 ? `~${(mb / 1024).toFixed(1)} GB` : `~${mb} MB`;
+          const isBuiltIn = m.runtime === 'builtin';
+          const size = isBuiltIn ? '0 MB (Built-in)' : (mb >= 1000 ? `~${(mb / 1024).toFixed(1)} GB` : `~${mb} MB`);
           const paramB = Number(m.parameterCountB || 0.6);
           return {
             id: m.id,
-            engine: m.runtime === 'webllm' ? 'webllm' : 'onnx',
+            engine: isBuiltIn ? 'builtin' : m.runtime === 'webllm' ? 'webllm' : 'onnx',
             category: m.category || 'lite',
             fallbackId: m.fallbackModelId || '',
             label: m.displayName,
             params: paramB >= 1 ? `${paramB}B` : `${paramB}B`,
             paramB,
             size,
-            sizeMB: mb || 420,
+            sizeMB: isBuiltIn ? 0 : (mb || 420),
             minRamGB: m.minRamGB || 2,
             recRamGB: m.recRamGB || 4,
             minBufferMB: m.minBufferMB || 256,
@@ -1838,9 +1841,14 @@
   }
 
   const initPrefs = readLaiPrefs();
+  const hasChromeBuiltIn = typeof globalThis !== 'undefined'
+    && (typeof globalThis.LanguageModel !== 'undefined' || Boolean(globalThis.ai && globalThis.ai.languageModel))
+    && LAI_MODELS.some((m) => m.id === 'chrome-built-in-gemini-nano');
   const laiState = {
     mode: 'ask',
-    modelId: LAI_MODELS.some((m) => m.id === initPrefs.modelId) ? initPrefs.modelId : LAI_DEFAULT_MODEL,
+    modelId: LAI_MODELS.some((m) => m.id === initPrefs.modelId)
+      ? initPrefs.modelId
+      : (hasChromeBuiltIn ? 'chrome-built-in-gemini-nano' : LAI_DEFAULT_MODEL),
     preferDevice: initPrefs.preferDevice === 'wasm' ? 'wasm' : '',
     length: LENGTH_OPTS.some((l) => l.id === initPrefs.length) ? initPrefs.length : 'balanced',
     tone: TONE_OPTS.some((t) => t.id === initPrefs.tone) ? initPrefs.tone : 'natural',
@@ -1857,7 +1865,9 @@
     editContextDraft: '',
     error: '',
     banner: null,
+    confirmPrompt: null,
     docSession: null,
+    docSuggestion: null,
     lastFinished: null,
     sheetSel: null,
     sheetMsg: '',
@@ -2292,7 +2302,7 @@
       return;
     }
 
-    if (laiState.modelId !== LAI_DEFAULT_MODEL) {
+    if (laiState.modelId !== LAI_DEFAULT_MODEL && laiState.modelId !== 'chrome-built-in-gemini-nano') {
       laiState.fixAttempts += 1;
       laiState.modelId = LAI_DEFAULT_MODEL;
       state.modelId = LAI_DEFAULT_MODEL;
@@ -2594,6 +2604,38 @@
     }
   }
 
+  function formatRamLabel(mb) {
+    if (!Number.isFinite(mb) || mb <= 0) return '0 MB';
+    if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+    return `${Math.round(mb)} MB`;
+  }
+
+  function laiMemoryUsageText(ai) {
+    const modelId = (ai && ai.modelId) || laiState.modelId;
+    let modelMemMB = 0;
+    try {
+      const h = window.QuikHarness;
+      const m = h && h.models && typeof h.models.get === 'function' ? h.models.get(modelId) : null;
+      if (m && Number.isFinite(Number(m.estimatedRuntimeMemoryMB))) modelMemMB = Number(m.estimatedRuntimeMemoryMB);
+    } catch (err) { /* ignore */ }
+    if (!modelMemMB) {
+      const def = laiModelDef(modelId);
+      if (def && def.sizeMB) modelMemMB = Math.round(def.sizeMB * 1.5);
+    }
+    let heapMB = 0;
+    try {
+      const pm = typeof performance !== 'undefined' ? performance.memory : null;
+      if (pm && Number.isFinite(pm.usedJSHeapSize)) heapMB = pm.usedJSHeapSize / 1048576;
+    } catch (err) { /* ignore */ }
+    const usedMB = Math.max(0, modelMemMB + heapMB);
+    const totalGB = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0)
+      ? navigator.deviceMemory
+      : (laiState.deviceCap && laiState.deviceCap.ramGB) || 0;
+    if (!usedMB && !totalGB) return 'Free memory';
+    if (totalGB > 0) return `Free memory · ${formatRamLabel(usedMB)} / ${totalGB} GB`;
+    return `Free memory · ${formatRamLabel(usedMB)}`;
+  }
+
   function buildPrepareFixBtnHtml(ai) {
     if (ai.status === 'downloading') {
       return `<button class="btn mini" type="button" data-lai="cancel-dl" aria-label="Cancel download" title="Cancel download">${icoSvg('close', '×')}<span class="lai-btn-text">Cancel (${Number(ai.progress || 0)}%)</span></button>`;
@@ -2604,7 +2646,20 @@
     if (!ai.ready) {
       return `<button class="btn mini primary" type="button" data-lai="preload" aria-label="Prepare offline model" title="Download and prepare the offline model">${icoSvg('download', '')}<span class="lai-btn-text">Prepare offline model</span></button>`;
     }
-    return `<button class="btn mini ghost" type="button" data-lai="unload" aria-label="Free memory" title="Free model memory">${icoSvg('layers', '')}<span class="lai-btn-text">Free memory</span></button>`;
+    const memText = laiMemoryUsageText(ai);
+    return `<button class="btn mini ghost" type="button" data-lai="unload" aria-label="${escHtml(memText)}" title="Click to free model memory (${escHtml(memText)})">${icoSvg('layers', '')}<span class="lai-btn-text" data-lai-mem-label>${escHtml(memText)}</span></button>`;
+  }
+
+  if (typeof window !== 'undefined') {
+    setInterval(() => {
+      if (!state.ready) return;
+      const host = activeChatHost();
+      if (!host) return;
+      const el = host.querySelector('[data-lai-mem-label]');
+      if (!el) return;
+      const txt = laiMemoryUsageText(getState());
+      if (el.textContent !== txt) el.textContent = txt;
+    }, 2000);
   }
 
   function buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar) {
@@ -2618,13 +2673,7 @@
     const sideMode = window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function' ? window.QDRightSidebar.getMode() : '';
     const sideOpen = sideMode === 'chat-history' || sideMode === 'chat-controls';
     return `
-      ${!inSidebar ? `<label class="lai-model-pill" title="${escHtml(dotLabel)}">
-        <span class="lai-model-dot is-${escHtml(dotState)}" aria-hidden="true"></span>
-        <select class="lai-model-select" data-lai-opt="model" aria-label="Local model">
-          ${LAI_MODELS.map((item) => `<option value="${escHtml(item.id)}" ${item.id === laiState.modelId ? 'selected' : ''}>${escHtml(item.label)}</option>`).join('')}
-        </select>
-      </label>
-      <button class="btn mini ghost lai-history-btn" type="button" data-lai="toggle-history" aria-label="Chat history" aria-expanded="${sideOpen ? 'true' : 'false'}" title="Open chat history"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="lai-btn-text">Chats</span></button>` : ''}
+      ${!inSidebar ? `<button class="btn mini ghost lai-history-btn" type="button" data-lai="toggle-history" aria-label="Chat history" aria-expanded="${sideOpen ? 'true' : 'false'}" title="Open chat history"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="lai-btn-text">Chats</span></button>` : ''}
       ${inSidebar
         ? (ai.status === 'downloading'
           ? `<button class="btn mini" type="button" data-lai="cancel-dl" aria-label="Cancel download" title="Cancel download">${icoSvg('close', '×')}<span class="lai-btn-text">Cancel (${Number(ai.progress || 0)}%)</span></button>`
@@ -2737,10 +2786,14 @@
   function buildComposeOptionsCardHtml(idPrefix, dotState, dotLabel) {
     const cardId = `${idPrefix}OptsCard`;
     const btnId = `${idPrefix}OptsBtn`;
+    const mod = laiModelDef(laiState.modelId);
     const toneObj = TONE_OPTS.find((o) => o.id === laiState.tone) || TONE_OPTS[0];
     const statusState = dotState === 'ready' ? 'ready' : (dotState === 'error' ? 'error' : 'idle');
     return `
-      <button type="button" class="lai-runtime-dot is-${statusState}" data-lai="runtime-status" aria-label="Runtime status: ${escHtml(dotLabel || 'Idle')}. Open Models and Storage." title="${escHtml(dotLabel || 'Idle')}"></button>
+      <button type="button" class="lai-compose-model-btn" data-lai="runtime-status" aria-label="Model: ${escHtml(mod.label)}. Open Models and Storage." title="${escHtml(dotLabel || 'Open Models & Storage')}">
+        <span class="lai-runtime-dot is-${statusState}" aria-hidden="true"></span>
+        <span class="lai-compose-model-name">${escHtml(mod.label)}</span>
+      </button>
       <div class="lai-chev-wrap">
         <button id="${btnId}" class="lai-chev-btn" type="button" popovertarget="${cardId}" aria-expanded="false" aria-controls="${cardId}" title="Model settings and tone">
           <span class="lai-chev-text">${escHtml(toneObj.label)}</span>
@@ -2774,7 +2827,10 @@
     const m = laiModeDef(laiState.mode);
     const selMod = laiModelDef(laiState.modelId);
     const selCheck = evaluateModelForDevice(selMod);
-    const showNote = selCheck.level === 'blocked' || selCheck.level === 'warn';
+    const aiNow = getState();
+    const isDownloaded = Boolean((aiNow.ready || aiNow.offlineReady) && aiNow.modelId === selMod.id);
+    const showNote = selCheck.level === 'blocked'
+      || (selCheck.level === 'warn' && !isDownloaded && laiState.confirmedWarnModelId !== selMod.id);
     return `
       <div class="lai-filters-bar ${compact ? 'is-compact' : ''}">
         <div class="lai-modes" role="tablist" aria-label="Task filter">
@@ -2793,9 +2849,44 @@
       </div>`;
   }
 
+  function resolveConfirmPrompt(ok) {
+    const pending = laiState.confirmPrompt;
+    if (!pending) return;
+    laiState.confirmPrompt = null;
+    try { pending.resolve(Boolean(ok)); } catch (err) { /* ignore */ }
+    const host = activeChatHost();
+    if (host) renderLocalAiPage(host);
+  }
+
+  function confirmAboveChat(page, req) {
+    if (laiState.confirmPrompt) resolveConfirmPrompt(false);
+    return new Promise((resolve) => {
+      laiState.confirmPrompt = {
+        title: (req && req.title) || 'Confirm',
+        message: (req && req.message) || '',
+        confirmLabel: (req && req.confirmLabel) || 'Allow',
+        cancelLabel: (req && req.cancelLabel) || 'Cancel',
+        resolve,
+      };
+      if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
+      renderLocalAiPage(page || activeChatHost());
+    });
+  }
+
   function renderBannersHtml() {
-    if (!laiState.banner && !laiState.error) return '';
+    if (!laiState.banner && !laiState.error && !laiState.confirmPrompt) return '';
+    const cp = laiState.confirmPrompt;
     return `<div class="lai-banner-stack">
+      ${cp ? `<div class="lai-confirm-banner" role="alertdialog" aria-label="${escHtml(cp.title)}">
+        <div class="lai-confirm-copy">
+          <b>${escHtml(cp.title)}</b>
+          ${cp.message ? `<p>${escHtml(cp.message)}</p>` : ''}
+        </div>
+        <div class="lai-confirm-btns">
+          <button type="button" class="btn mini ghost" data-lai="confirm-no">${escHtml(cp.cancelLabel)}</button>
+          <button type="button" class="btn mini primary" data-lai="confirm-yes">${escHtml(cp.confirmLabel)}</button>
+        </div>
+      </div>` : ''}
       ${laiState.banner ? `<div class="lai-status-banner is-${escHtml(laiState.banner.kind || 'info')}" role="status">
         <span class="lai-status-dot" aria-hidden="true"></span>
         <span class="lai-status-text">${escHtml(laiState.banner.text)}</span>
@@ -2972,7 +3063,7 @@
       off: 'Web: Off — answer from the local model only. No internet requests.',
     };
     const title = air ? 'Web: Off (forced) — Privacy Mode is Air-gapped. No internet requests.' : titles[mode];
-    return `<button class="btn mini ghost lai-web-pill" type="button" data-lai="web-toggle" data-web-mode="${mode}" ${air ? 'disabled' : ''} aria-label="Web lookup: ${label}. Click to change." title="${escHtml(title)}"><span class="lai-web-dot" data-mode="${mode}" aria-hidden="true"></span><span class="lai-btn-text">Web: ${label}</span></button>`;
+    return `<button class="btn mini ghost lai-web-pill" type="button" data-lai="web-toggle" data-web-mode="${mode}" ${air ? 'disabled' : ''} aria-label="Web lookup: ${label}. Click to change." title="${escHtml(title)}">${icoSvg('globe', '')}<span class="lai-web-dot" data-mode="${mode}" aria-hidden="true"></span><span class="lai-btn-text">Web: ${label}</span></button>`;
   }
 
   function renderWebExtrasHtml(msg) {
@@ -3040,14 +3131,111 @@
             <button type="button" class="btn mini primary" data-lai="save-edit">Save</button>
             <button type="button" class="btn mini ghost" data-lai="cancel-edit">Cancel</button>
           </div>
-        </div>` : `${chatExtrasHtml(msg, idx)}${msg.webStatus ? `<div class="lai-web-status" role="status" aria-live="polite"><span class="lai-web-spinner" aria-hidden="true"></span><span>${escHtml(msg.webStatus)}</span></div>` : ''}<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'))}</div>${renderWebExtrasHtml(msg)}${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}${replyActions}`}
+        </div>` : `${chatExtrasHtml(msg, idx)}<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'), !!msg.streaming, msg)}</div>${renderWebExtrasHtml(msg)}${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}${replyActions}`}
       </div>
     </div>`;
   }
 
-  function formatChatHtml(raw) {
+  function splitThinkingAndAnswer(raw, isStreaming) {
+    let text = String(raw || '').replace(/\r\n?/g, '\n');
+    const thoughts = [];
+
+    // 1. Extract closed <think>...</think> blocks
+    text = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+      const cleaned = String(inner || '').trim();
+      if (cleaned) thoughts.push(cleaned);
+      return '\n';
+    });
+
+    // 2. Extract unclosed <think>... at the end while streaming
+    text = text.replace(/<think>([\s\S]*)$/i, (_, inner) => {
+      const cleaned = String(inner || '').trim();
+      if (cleaned) thoughts.push(cleaned);
+      return '';
+    });
+
+    // 3. Strip leaked internal/prompt tags (<final_answer>, <answer>, <untrusted_web_results...>)
+    text = text
+      .replace(/<\/?(?:final_answer|answer|think)\b[^>]*>/gi, '')
+      .replace(/<untrusted_web_results\b[^>]*>[\s\S]*?(?:<\/untrusted_web_results>|$)/gi, '')
+      .replace(/<\/?untrusted_web_results\b[^>]*>/gi, '');
+
+    // 4. Separate meta-reasoning self-talk lines ("Alright, ...", "Wait, ...", "Okay...", "Hmm...") into inline thought
+    const metaRe = /^(?:alright[,.\s]|wait[,.\s]|okay[,.\s]|hmm[,.\s]|let me think\b|now focus on\b|now i'?m confident\b|i think (?:i can|so)\b|but wait\b|so let'?s confirm\b)/i;
+    const lines = text.split('\n');
+    const kept = [];
+    for (const line of lines) {
+      const tr = line.trim();
+      if (tr && metaRe.test(tr) && !tr.includes('|')) {
+        thoughts.push(tr);
+      } else {
+        kept.push(line);
+      }
+    }
+
+    const answer = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const thoughtLines = thoughts
+      .join('\n')
+      .split('\n')
+      .map((l) => l.trim().replace(/\s+/g, ' '))
+      .filter(Boolean);
+    const fullThought = thoughtLines.join('\n');
+    const latestThought = thoughtLines.length ? thoughtLines[thoughtLines.length - 1] : '';
+
+    return {
+      latestThought,
+      fullThought,
+      answer,
+      showInlineThought: Boolean(latestThought),
+    };
+  }
+
+  function inlineChatMd(escaped) {
+    return escaped
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^\n*](?:[\s\S]*?[^\n*])?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^\n*]+)\*/g, '<em>$1</em>')
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+
+  function formatChatHtml(raw, isStreaming, msgMeta) {
+    const parsed = splitThinkingAndAnswer(raw, Boolean(isStreaming));
+    const activityLines = [];
+    if (msgMeta && Array.isArray(msgMeta.activity)) {
+      for (const st of msgMeta.activity) {
+        if (!st) continue;
+        const line = [st.label || st.tool, st.summary].filter(Boolean).join(' → ').trim();
+        if (line) activityLines.push(line);
+      }
+    }
+    if (msgMeta && msgMeta.webStatus) {
+      activityLines.push(String(msgMeta.webStatus).trim());
+    }
+    const mergedThoughts = activityLines.concat(
+      parsed.fullThought ? parsed.fullThought.split('\n').filter(Boolean) : [],
+    );
+    const latestMerged = mergedThoughts.length ? mergedThoughts[mergedThoughts.length - 1] : '';
+    const hasMergedBlock = Boolean(latestMerged);
+    const thinkLabel = isStreaming ? 'Thinking' : 'Thought';
+    const thinkHtml = hasMergedBlock
+      ? `<details class="lai-think-details">
+          <summary class="lai-think-inline" title="${escHtml(latestMerged)}">
+            ${isStreaming ? '<span class="lai-think-dot" aria-hidden="true"></span>' : ''}
+            <span class="lai-think-label">${thinkLabel}</span>
+            <span class="lai-think-line">${escHtml(latestMerged)}</span>
+            <span class="lai-think-chev" aria-hidden="true">${icoSvg('chevron', '⌄')}</span>
+          </summary>
+          <div class="lai-think-body">${escHtml(mergedThoughts.join('\n'))}</div>
+        </details>`
+      : '';
+
+    const answerRaw = parsed.answer;
+    if (!answerRaw) {
+      return thinkHtml || (isStreaming ? '<span class="lai-think-inline"><span class="lai-think-dot" aria-hidden="true"></span><span class="lai-think-label">Thinking…</span></span>' : '');
+    }
+
     const codeBlocks = [];
-    let s = escHtml(String(raw || ''));
+    let s = escHtml(answerRaw);
     s = s.replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (m, lang, code) => {
       const idx = codeBlocks.length;
       const label = escHtml(lang || 'code');
@@ -3055,13 +3243,46 @@
       codeBlocks.push(`<div class="lai-code"><div class="lai-code-head"><span class="lai-code-lang">${label}</span><button type="button" class="lai-code-copy" data-lai-code-copy>Copy</button></div><pre><code>${clean}</code></pre></div>`);
       return `\u0000CODE${idx}\u0000`;
     });
-    s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-    s = s.replace(/\*\*([^\n*](?:[\s\S]*?[^\n*])?)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/^#{1,4}\s+(.+)$/gm, '<strong class="lai-h">$1</strong>');
-    s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-    s = s.replace(/^[-*]\s+(.+)$/gm, '<span class="lai-li">• </span>$1');
-    s = s.replace(/\u0000CODE(\d+)\u0000/g, (m, i) => codeBlocks[Number(i)] || '');
-    return s;
+
+    // Render Markdown tables cleanly
+    const blocks = [];
+    const lines = s.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const cur = lines[i].trim();
+      if (cur.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+        const splitRow = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => inlineChatMd(c.trim()));
+        const headers = splitRow(cur);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().includes('|') && !lines[i].trim().startsWith('#')) {
+          rows.push(splitRow(lines[i]));
+          i += 1;
+        }
+        i -= 1;
+        blocks.push(
+          `<div class="lai-table-wrap"><table class="lai-table"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+        );
+        continue;
+      }
+      if (/^#{1,4}\s+(.+)$/.test(cur)) {
+        blocks.push(`<strong class="lai-h">${inlineChatMd(cur.replace(/^#{1,4}\s+/, ''))}</strong>`);
+      } else if (/^[-*]\s+(.+)$/.test(cur)) {
+        blocks.push(`<div class="lai-li-row"><span class="lai-li">•</span><span>${inlineChatMd(cur.replace(/^[-*]\s+/, ''))}</span></div>`);
+      } else if (/^\d+\.\s+(.+)$/.test(cur)) {
+        const numMatch = /^(\d+\.)\s+(.+)$/.exec(cur);
+        blocks.push(`<div class="lai-li-row"><span class="lai-li">${numMatch[1]}</span><span>${inlineChatMd(numMatch[2])}</span></div>`);
+      } else if (/^&gt;\s*(.+)$/.test(cur)) {
+        blocks.push(`<blockquote class="lai-quote">${inlineChatMd(cur.replace(/^&gt;\s*/, ''))}</blockquote>`);
+      } else if (cur.startsWith('\u0000CODE')) {
+        blocks.push(cur);
+      } else if (cur) {
+        blocks.push(`<p class="lai-p">${inlineChatMd(cur)}</p>`);
+      }
+    }
+
+    let out = blocks.join('');
+    out = out.replace(/\u0000CODE(\d+)\u0000/g, (m, i) => codeBlocks[Number(i)] || '');
+    return `${thinkHtml}${out}`;
   }
 
   /* ============================================================
@@ -5663,9 +5884,11 @@
 
   function matchRequestedDocType(text) {
     const low = String(text || '').toLowerCase().trim();
-    const createVerb = /\b(create|make|generate|prepare|build|draft|new|start|need|want|issue|write)\b/i.test(low);
-    const hasDocWord = /\b(cv|curriculum\s*vitae|resume|invoice|tax invoice|bill|proforma|quotation|quote|payslip|salary slip|letter|certificate|agreement|nda|contract|marksheet|degree|notice|receipt|circular|minutes|proposal|work order|purchase order|challan|noc|warning|promotion|relieving|experience|joining|termination|bonafide)\b/i.test(low);
-    if (!createVerb && !hasDocWord) return null;
+    const createVerb = /\b(create|make|generate|prepare|build|draft|new|start|issue|write)\b/i.test(low);
+    const explicitDocNoun = /\b(document|doc|template|printable|pdf)\b/i.test(low);
+    const explicitDocVerb = /\b(create|make|generate|prepare|build|draft|new|start|issue|write|open)\s+(?:me\s+)?(?:a|an|the|new)?\s*(?:[\w-]+\s+){0,3}(?:document|doc|template|printable|pdf)\b/i.test(low);
+    const specificTemplateNoun = /\b(cv|curriculum\s*vitae|resume|invoice|tax invoice|gst invoice|sales invoice|vat invoice|purchase\s*bill|vendor\s*bill|proforma|email\s*signature|payslip|salary slip|offer\s+letter|joining\s+letter|relieving\s+letter|experience\s+letter|resignation\s+letter|cover\s+letter|recommendation\s+letter|nda|non-disclosure|marksheet|degree\s+certificate|award\s+certificate|id\s+card)\b/i.test(low);
+    if (!explicitDocVerb && !(createVerb && specificTemplateNoun)) return null;
 
     if (/\b(cv|curriculum\s*vitae)\b/i.test(low)) {
       return { engine: 'doc', type: 'cv', label: 'CV (Curriculum Vitae)', prompt: text };
@@ -5697,13 +5920,12 @@
       }
       if (score > bestScore) { bestScore = score; best = item; }
     }
-    if (best && bestScore >= 4) {
+    if (best && bestScore >= 4 && (explicitDocNoun || specificTemplateNoun)) {
       return { engine: 'doc', type: best.id, label: best.label };
     }
-    // Unknown document type → build a custom DocumentBlueprint (same sidebar, same schema).
+    // Unknown document type → build a custom DocumentBlueprint only when user explicitly asks for a document.
     const docsApi = qhDocs();
-    if (docsApi && typeof docsApi.customDocTitleFromPrompt === 'function' && (createVerb || hasDocWord)
-      && /\b(checklist|handover|agreement|contract|mou|proposal|letter|memo|notice|policy|brief|report|minutes|schedule|summary|list|affidavit|declaration|undertaking|authorization|permission|receipt|estimate|job description|sop|handbook|invitation|announcement|plan)\b/i.test(low)) {
+    if (docsApi && typeof docsApi.customDocTitleFromPrompt === 'function' && explicitDocVerb) {
       return { engine: 'doc', type: 'custom', label: docsApi.customDocTitleFromPrompt(text), customPrompt: text };
     }
     return null;
@@ -5904,7 +6126,12 @@
             if (curPage) {
               const el = $(`[data-lai-msg-text="${msgIdx}"]`, curPage);
               if (el) {
-                el.innerHTML = formatChatHtml(text);
+                const wasOpen = Boolean(el.querySelector('.lai-think-details[open]'));
+                el.innerHTML = formatChatHtml(text, true, curMsg);
+                if (wasOpen) {
+                  const det = el.querySelector('.lai-think-details');
+                  if (det) det.open = true;
+                }
                 scrollChatToBottom(curPage);
               }
             }
@@ -6431,7 +6658,24 @@
         </div>`;
     }
     const sess = laiState.docSession;
-    if (!sess || !sess.active) return '';
+    if (!sess || !sess.active) {
+      if (laiState.docSuggestion) {
+        const sug = laiState.docSuggestion;
+        return `
+          <div class="lai-doc-bar is-suggestion" role="region" aria-label="Document suggestion">
+            <div class="lai-doc-bar-info">
+              <span class="lai-doc-bar-dot" aria-hidden="true"></span>
+              <b>Document: ${escHtml(sug.title)}</b>
+              <small>Create a formatted document from this?</small>
+            </div>
+            <div class="lai-doc-bar-btns">
+              <button type="button" class="btn mini primary" data-lai-doc-act="accept-doc-suggestion">Start document</button>
+              <button type="button" class="btn mini ghost" data-lai-doc-act="dismiss-doc-suggestion" aria-label="Dismiss document suggestion" title="Dismiss">✕</button>
+            </div>
+          </div>`;
+      }
+      return '';
+    }
     const rec = dsResolveRecord();
     if (!rec) { laiState.docSession = null; return ''; }
     const sp = sess.sidebarPanel || '';
@@ -6521,6 +6765,7 @@
     const needsCtxBox = m.id !== 'ask' || laiState.showContext || !!laiState.context;
     const composeHtml = `
       <div class="lai-compose-box ${active ? 'is-docked' : 'is-centered'}">
+        <div class="lai-ac-menu" id="laiAcMenu" role="listbox" aria-label="Tools and files" hidden></div>
         ${laiAttachBarHtml()}
         <input type="file" id="laiAttachInput" multiple hidden accept=".pdf,.csv,.xlsx,.xls,.txt,.md,.json,image/*" />
         ${needsCtxBox ? `
@@ -7430,7 +7675,7 @@
     let extras = '';
     try {
       const h = window.QuikHarness;
-      if (h && h.ui && typeof h.ui.renderMessageExtras === 'function') extras = h.ui.renderMessageExtras(msg.activity, msg.artifacts);
+      if (h && h.ui && typeof h.ui.renderMessageExtras === 'function') extras = h.ui.renderMessageExtras(null, msg.artifacts);
     } catch (err) { /* ignore render errors */ }
     const options = Array.isArray(msg.options) && msg.options.length
       ? `<div class="lai-widget-chips lai-option-chips">${msg.options.map((o) => {
@@ -7453,27 +7698,18 @@
       const msg = getMsg();
       if (!msg) return;
       const el = $(`[data-lai-msg-text="${msgIdx}"]`, page);
-      if (el) { el.innerHTML = formatChatHtml(msg.text || ''); scrollChatToBottom(page); }
+      if (el) {
+        const wasOpen = Boolean(el.querySelector('.lai-think-details[open]'));
+        el.innerHTML = formatChatHtml(msg.text || '', !!msg.streaming, msg);
+        if (wasOpen) {
+          const det = el.querySelector('.lai-think-details');
+          if (det) det.open = true;
+        }
+        scrollChatToBottom(page);
+      }
     };
     const paintWebStatus = () => {
-      const msg = getMsg();
-      if (!msg || !page || !document.contains(page)) return;
-      const bubble = page.querySelector(`[data-lai-msg-idx="${msgIdx}"] .lai-bubble`);
-      if (!bubble) return;
-      let el = bubble.querySelector('.lai-web-status');
-      if (msg.webStatus) {
-        if (!el) {
-          el = document.createElement('div');
-          el.className = 'lai-web-status';
-          el.setAttribute('role', 'status');
-          el.setAttribute('aria-live', 'polite');
-          const anchor = bubble.querySelector('.lai-msg-text');
-          if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(el, anchor); else bubble.appendChild(el);
-        }
-        el.innerHTML = `<span class="lai-web-spinner" aria-hidden="true"></span><span>${escHtml(msg.webStatus)}</span>`;
-      } else if (el) {
-        el.remove();
-      }
+      paintText();
     };
     const refresh = () => { if (page && document.contains(page)) renderLocalAiPage(page); };
     const syncDownloadChrome = () => {
@@ -7581,7 +7817,7 @@
             try { dsSetMascot(line ? 'searching_web' : 'thinking'); } catch (err2) { /* mascot is decorative */ }
             paintWebStatus();
           },
-          onConfirm: (req) => (h.ui && typeof h.ui.confirm === 'function') ? h.ui.confirm(req) : Promise.resolve(false),
+          onConfirm: (req) => confirmAboveChat(page, req),
         },
       });
       if (laiWatchRun) { laiWatchRun.gotToken = true; laiWatchRun.lastActivityAt = Date.now(); }
@@ -7672,7 +7908,17 @@
     if (!reuse && !keepFixState && !(opts && opts.skipSuperpower)) {
       // When files are attached, let the agent harness route the request (it reads attachments and still has the fast path).
       const attNow = harnessAttachments() ? harnessAttachments().list() : [];
-      if (!attNow.length && tryHandleSuperpowerPrompt(page, p, c)) return;
+      if (!attNow.length && tryHandleSuperpowerPrompt(page, p, c)) {
+        laiState.docSuggestion = null;
+        return;
+      }
+      if (!laiState.docSession || !laiState.docSession.active) {
+        let sug = null;
+        if (intentApiPre && typeof intentApiPre.suggestDocumentCandidate === 'function') {
+          try { sug = intentApiPre.suggestDocumentCandidate(p); } catch (err) { sug = null; }
+        }
+        if (sug) laiState.docSuggestion = sug;
+      }
     }
     if (!keepFixState) {
       laiState.autoRetriedWasm = false;
@@ -7789,7 +8035,12 @@
             msg.text = text;
             const el = $(`[data-lai-msg-text="${laiState.activeMsgIdx}"]`, page);
             if (el) {
-              el.innerHTML = formatChatHtml(text);
+              const wasOpen = Boolean(el.querySelector('.lai-think-details[open]'));
+              el.innerHTML = formatChatHtml(text, true, msg);
+              if (wasOpen) {
+                const det = el.querySelector('.lai-think-details');
+                if (det) det.open = true;
+              }
               scrollChatToBottom(page);
             }
           }
@@ -7851,10 +8102,197 @@
       handleAttachFiles(page, e.dataTransfer.files);
     });
     page.addEventListener('input', (e) => {
-      if (e.target.id === 'laiPrompt') { laiState.prompt = e.target.value; autoGrowPrompt(page); }
+      if (e.target.id === 'laiPrompt') {
+        laiState.prompt = e.target.value;
+        autoGrowPrompt(page);
+        updateMentionMenu(page, e.target);
+      }
       else if (e.target.id === 'laiContext') laiState.context = e.target.value;
       else if (e.target.matches('[data-lai-edit-input]')) laiState.editPromptDraft = e.target.value;
       else if (e.target.matches('[data-lai-edit-ctx]')) laiState.editContextDraft = e.target.value;
+    });
+
+    /* ---------------- / Tools & @ Files Autocomplete Menu ---------------- */
+    let acItems = [];
+    let acActiveIdx = 0;
+    let acTrigger = null; // { kind: '/' | '@', start: number, end: number }
+
+    function collectSlashItems(query) {
+      const q = String(query || '').toLowerCase();
+      const items = [
+        { kind: 'cmd', id: '/commands', label: '/commands', desc: 'List all local tools & slash commands', badge: 'Command' },
+        { kind: 'cmd', id: '/tools', label: '/tools', desc: 'Search the local tool catalogue', badge: 'Command' },
+        { kind: 'cmd', id: '/save', label: '/save', desc: 'Save a summary of this chat to session memory', badge: 'Memory' },
+        { kind: 'cmd', id: '/sessions', label: '/sessions', desc: 'List saved chat sessions', badge: 'Memory' },
+        { kind: 'cmd', id: '/resume', label: '/resume', desc: 'Resume a saved session in this chat', badge: 'Memory' },
+        { kind: 'cmd', id: '/memory', label: '/memory', desc: 'Show active session memory', badge: 'Memory' },
+      ];
+      try {
+        const h = window.QuikHarness;
+        const priv = laiPrivacyMode();
+        const tools = h && h.registry && typeof h.registry.list === 'function' ? h.registry.list() : [];
+        for (const t of tools) {
+          if (!t || t.name === 'tools.discover') continue;
+          if (priv === 'air-gapped' && t.permission === 'external_network') continue;
+          const cmd = `/${String(t.name).replace(/\./g, '-').toLowerCase()}`;
+          items.push({
+            kind: 'tool',
+            id: cmd,
+            label: cmd,
+            desc: String(t.description || '').split(/[.!?](\s|$)/)[0].slice(0, 90),
+            badge: (t.domains && t.domains[0]) || 'tool',
+          });
+        }
+      } catch (err) { /* ignore */ }
+      return (q ? items.filter((x) => x.label.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q) || x.badge.toLowerCase().includes(q)) : items).slice(0, 12);
+    }
+
+    function collectStorageFileItems(query) {
+      const q = String(query || '').toLowerCase();
+      const items = [];
+      try {
+        const att = harnessAttachments();
+        if (att) {
+          for (const a of att.list()) {
+            const name = a && a.manifest && a.manifest.name;
+            if (name) items.push({ kind: 'attached', id: a.manifest.id, label: name, desc: attachMetaText(a.manifest) || 'Attached', badge: 'Attached' });
+          }
+        }
+      } catch (err) { /* ignore */ }
+      try {
+        const b = dsBridge();
+        const docs = (b && b.ws && b.ws().docs) || [];
+        for (const d of docs) {
+          const title = (d.blueprint && d.blueprint.title) || d.subject || d.type || 'Untitled document';
+          items.push({
+            kind: 'doc',
+            id: d.id,
+            label: title,
+            desc: [d.type, d.date].filter(Boolean).join(' · ') || 'Saved document',
+            badge: 'Document',
+            record: d,
+          });
+        }
+      } catch (err) { /* ignore */ }
+      try {
+        if (window.InvoiceEngine && typeof window.InvoiceEngine.load === 'function') {
+          const st = window.InvoiceEngine.load();
+          const list = (st && st.invoices) || [];
+          for (const inv of list) {
+            const title = `${inv.number || inv.id}${inv.clientName ? ` — ${inv.clientName}` : ''}`;
+            items.push({
+              kind: 'invoice',
+              id: inv.id,
+              label: title,
+              desc: [inv.kind === 'bill' ? 'Purchase Bill' : 'Invoice', inv.date].filter(Boolean).join(' · '),
+              badge: inv.kind === 'bill' ? 'Bill' : 'Invoice',
+              record: inv,
+            });
+          }
+        }
+      } catch (err) { /* ignore */ }
+      return (q ? items.filter((x) => x.label.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q) || x.badge.toLowerCase().includes(q)) : items).slice(0, 12);
+    }
+
+    function closeMentionMenu() {
+      acItems = [];
+      acActiveIdx = 0;
+      acTrigger = null;
+      const menu = page.querySelector('#laiAcMenu');
+      if (menu) { menu.hidden = true; menu.innerHTML = ''; }
+    }
+
+    function renderMentionMenu() {
+      const menu = page.querySelector('#laiAcMenu');
+      if (!menu) return;
+      if (!acItems.length) {
+        menu.hidden = false;
+        menu.innerHTML = `<div class="lai-ac-empty">${acTrigger && acTrigger.kind === '@' ? 'No saved documents or files in storage yet.' : 'No matching tools.'}</div>`;
+        return;
+      }
+      menu.hidden = false;
+      menu.innerHTML = acItems.map((it, idx) => `
+        <button type="button" role="option" aria-selected="${idx === acActiveIdx ? 'true' : 'false'}" class="lai-ac-item${idx === acActiveIdx ? ' is-active' : ''}" data-lai-ac-idx="${idx}">
+          <span class="lai-ac-main">
+            <b>${escHtml(it.label)}</b>
+            <small>${escHtml(it.desc || '')}</small>
+          </span>
+          <span class="lai-ac-badge">${escHtml(it.badge || '')}</span>
+        </button>`).join('');
+    }
+
+    function updateMentionMenu(targetPage, ta) {
+      if (!ta) return;
+      const pos = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+      const before = ta.value.slice(0, pos);
+      const m = /(?:^|\s)([/@])([^\s/@]*)$/.exec(before);
+      if (!m) { closeMentionMenu(); return; }
+      const kind = m[1];
+      const query = m[2] || '';
+      const start = before.length - m[0].length + (m[0].length - query.length - 1);
+      acTrigger = { kind, start, end: pos };
+      acItems = kind === '/' ? collectSlashItems(query) : collectStorageFileItems(query);
+      acActiveIdx = 0;
+      renderMentionMenu();
+    }
+
+    async function applyMentionItem(idx) {
+      const it = acItems[idx];
+      const ta = page.querySelector('#laiPrompt');
+      const trig = acTrigger;
+      if (!it || !ta || !trig) { closeMentionMenu(); return; }
+
+      if (it.kind === 'cmd' || it.kind === 'tool') {
+        const insert = `${it.label} `;
+        const nextVal = ta.value.slice(0, trig.start) + insert + ta.value.slice(trig.end);
+        ta.value = nextVal;
+        laiState.prompt = nextVal;
+        const caret = trig.start + insert.length;
+        try { ta.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+        autoGrowPrompt(page);
+        closeMentionMenu();
+        ta.focus();
+        return;
+      }
+
+      // @ storage file / document / invoice -> attach into chat & insert @label
+      const insert = `@${it.label} `;
+      const nextVal = ta.value.slice(0, trig.start) + insert + ta.value.slice(trig.end);
+      ta.value = nextVal;
+      laiState.prompt = nextVal;
+      const caret = trig.start + insert.length;
+      try { ta.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+      autoGrowPrompt(page);
+      closeMentionMenu();
+
+      if (it.kind === 'doc' || it.kind === 'invoice') {
+        try {
+          const att = harnessAttachments();
+          if (att && typeof att.add === 'function' && typeof File === 'function') {
+            const payload = JSON.stringify(it.record, null, 2);
+            const safeSlug = String(it.label || 'document').replace(/[^a-z0-9._-]+/gi, '-').slice(0, 48);
+            const file = new File([payload], `${safeSlug}.json`, { type: 'application/json' });
+            await att.add(file);
+            renderLocalAiPage(page);
+            const restored = page.querySelector('#laiPrompt');
+            if (restored) {
+              restored.focus();
+              try { restored.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+            }
+          }
+        } catch (err) { /* ignore attach error */ }
+      }
+      ta.focus();
+    }
+
+    page.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-lai-ac-idx]') : null;
+      if (!btn) {
+        if (acTrigger && (!ev.target || !ev.target.closest || !ev.target.closest('.lai-compose-box'))) closeMentionMenu();
+        return;
+      }
+      ev.preventDefault();
+      void applyMentionItem(Number(btn.dataset.laiAcIdx));
     });
 
     function applyLaiOption(opt, val) {
@@ -7975,6 +8413,28 @@
           const msg = laiState.messages[laiState.editingIdx];
           if (msg && msg.role === 'user') saveInlineEdit(page, true);
           else saveInlineEdit(page, false);
+          return;
+        }
+      }
+      if (e.target.id === 'laiPrompt' && acTrigger) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (acItems.length) { acActiveIdx = (acActiveIdx + 1) % acItems.length; renderMentionMenu(); }
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (acItems.length) { acActiveIdx = (acActiveIdx - 1 + acItems.length) % acItems.length; renderMentionMenu(); }
+          return;
+        }
+        if ((e.key === 'Enter' || e.key === 'Tab') && acItems.length) {
+          e.preventDefault();
+          void applyMentionItem(acActiveIdx);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeMentionMenu();
           return;
         }
       }
@@ -8129,6 +8589,35 @@
         }
         if (dAct === 'open-sign') { dsOpenInlineSignPad(); return; }
         if (dAct === 'edit-text') { dsOpenInlineTextEditor(); return; }
+        if (dAct === 'accept-doc-suggestion') {
+          const sug = laiState.docSuggestion;
+          laiState.docSuggestion = null;
+          if (sug) {
+            const intentApiSug = qhIntent();
+            let bpSug = null;
+            if (intentApiSug && typeof intentApiSug.buildDynamicDocumentFromRequest === 'function') {
+              try {
+                const resSug = intentApiSug.buildDynamicDocumentFromRequest(`Create a document about ${sug.prompt}`);
+                if (resSug && resSug.blueprint) bpSug = resSug.blueprint;
+              } catch (err) { bpSug = null; }
+            }
+            dsStartNewDocument(page, {
+              engine: 'doc',
+              type: 'custom',
+              label: (bpSug && bpSug.title) || sug.title || 'Custom Document',
+              blueprint: bpSug || undefined,
+              customPrompt: sug.prompt,
+            });
+          } else {
+            renderLocalAiPage(page);
+          }
+          return;
+        }
+        if (dAct === 'dismiss-doc-suggestion') {
+          laiState.docSuggestion = null;
+          renderLocalAiPage(page);
+          return;
+        }
         if (dAct === 'keep-current') { dsPostAssistant(`Continuing with ${dsRecordTitle()}.`); return; }
         if (dAct === 'switch-new') {
           dsCloseSidebar();
@@ -8588,6 +9077,11 @@
         scrollChatToBottom(page, true);
       } else if (act === 'download-chat') {
         downloadChatTranscript();
+      } else if (act === 'confirm-yes') {
+        if (laiWatchRun) laiWatchRun.lastActivityAt = Date.now();
+        resolveConfirmPrompt(true);
+      } else if (act === 'confirm-no') {
+        resolveConfirmPrompt(false);
       } else if (act === 'dismiss-banner') {
         setLaiBanner('', '');
         renderLocalAiPage(page);

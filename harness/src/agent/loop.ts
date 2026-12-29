@@ -634,7 +634,7 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
 
       const allowedTools = new Map<string, ToolDef>();
       registry.knownNames().forEach((t, n) => {
-        if (allowedNames.has(n) || (privacyMode === 'air-gapped' && t.permission === 'external_network')) allowedTools.set(n, t);
+        allowedTools.set(n, t);
       });
       const adapted = adaptToolCalls({
         nativeToolCalls: result.toolCalls,

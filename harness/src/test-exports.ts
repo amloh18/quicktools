@@ -4,6 +4,7 @@ export { estimateTokens, truncateToTokens, truncateTailToTokens, contextBudget }
 export { Bm25Index, rankChunks, tokenize } from './context/bm25';
 export { buildContext, buildAttachmentManifest, wrapUntrusted, extractProtectedFacts, mergeFacts, summarizeTurns } from './context/builder';
 export { MODEL_MANIFESTS, MODEL_CATEGORY_INFO, getManifest, chatManifests, manifestsByCategory } from './models/manifest';
+export { samplingProfileForModel, hasRepetitionLoop } from './models/sampling';
 export { computeTier, checkQuotaFor, ensurePersisted, resetDeviceProbeCache } from './models/device';
 export { checkBrowserSupport, checkOriginContext, assessModelCompatibility, assessCatalogue, recommendDefaultModel } from './models/compatibility';
 export { SchedulerAIModelRuntime, createSchedulerRuntime } from './models/runtime';
@@ -184,7 +185,7 @@ export {
   requestIntentSchema, documentFieldSchema, documentDefinitionSchema,
   extractKnownInformation, analyzeRequestIntent, generateDocumentDefinition,
   buildDynamicBlueprint, syncDynamicBlueprintContent, editDynamicBlueprint,
-  validateDynamicDocument, buildDynamicDocumentFromRequest, interpretWithModel,
+  validateDynamicDocument, buildDynamicDocumentFromRequest, interpretWithModel, suggestDocumentCandidate,
 } from './artifacts/intent-engine';
 export { INTENT_TOOLS } from './tools/intent-tools';
 

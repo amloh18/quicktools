@@ -524,8 +524,12 @@ function detectDomainIntent(text: string): {
   }
 
   // Named flow-document categories (notice, announcement, memo, proposal, report, policy, meeting minutes)
+  // Require an explicit document-creation cue so conversational chat like "Help me detailed price report of bitcoin"
+  // answers normally in chat instead of hijacking the conversation with a document.
   const structuredFlowMatch = /\b(notice|announcement|circular|memo|memorandum|proposal|report|minutes\s+of\s+meeting|meeting\s+minutes|policy|resignation\s+letter|offer\s+letter|cover\s+letter|recommendation\s+letter)\b/i.exec(low);
-  if (structuredFlowMatch && !/\bletter\b/i.test(low.replace(structuredFlowMatch[0], ''))) {
+  const explicitFlowCue = /\b(?:create|make|generate|prepare|build|draft|write|start|open)\s+(?:me\s+)?(?:a|an|the|new)?\s*(?:[\w-]+\s+){0,3}(?:document|doc|pdf|template|notice|announcement|circular|memo|memorandum|proposal|report|minutes(?:\s+of\s+meeting)?|policy|resignation\s+letter|offer\s+letter|cover\s+letter|recommendation\s+letter)\b/i.test(low)
+    || /\b(?:document|doc|template|printable|pdf)\b/i.test(low);
+  if (structuredFlowMatch && explicitFlowCue && !/\bletter\b/i.test(low.replace(structuredFlowMatch[0], ''))) {
     const cleanTopic = customDocTitleFromPrompt(s);
     const kind = structuredFlowMatch[1].toLowerCase().replace(/\s+/g, '_');
     const isGenericKindOnly = cleanTopic.toLowerCase() === structuredFlowMatch[1].toLowerCase();
@@ -905,6 +909,22 @@ export function analyzeRequestIntent(input: string, opts: AnalyzeIntentOptions =
     needsClarification: false,
     confidence: 0.72,
   });
+}
+
+/** Suggest a document creation tile above chat when the user mentions a report/plan/memo/etc. without explicitly asking to create a document. */
+export function suggestDocumentCandidate(prompt: string): { title: string; prompt: string; kind: string } | null {
+  const s = String(prompt || '').trim();
+  if (s.length < 6) return null;
+  const low = s.toLowerCase();
+  const explicitDoc = /\b(?:create|make|generate|prepare|build|draft|write|start|open)\s+(?:me\s+)?(?:a|an|the|new)?\s*(?:[\w-]+\s+){0,3}(?:document|doc|pdf|template)\b/i.test(low);
+  if (explicitDoc) return null;
+  const domain = detectDomainIntent(s);
+  if (domain.documentType || domain.needsClarification) return null;
+  const match = /\b(report|proposal|memo|memorandum|policy|brief|summary|checklist|plan|minutes|guide|handover|sop|agreement|contract)\b/i.exec(low);
+  if (!match) return null;
+  const title = customDocTitleFromPrompt(s);
+  if (!title || /^custom\s+document$/i.test(title)) return null;
+  return { title, prompt: s, kind: match[1].toLowerCase() };
 }
 
 function fieldVal(known: Record<string, unknown>, key: string): string | number | boolean | undefined {

@@ -5,6 +5,7 @@ import { DEVICE_VRAM_BUDGET_MB } from './manifest';
 export interface DeviceCapabilities {
   hasWebGpu: boolean;
   hasF16: boolean;
+  hasBuiltInAi?: boolean;
   maxBufferMB: number;
   cores: number;
   ramGB: number | null;
@@ -40,6 +41,45 @@ export function computeTier(input: { hasWebGpu: boolean; hasF16: boolean; maxBuf
   return 'mid';
 }
 
+export function hasBuiltInAiApi(): boolean {
+  if (typeof globalThis === 'undefined') return false;
+  const g = globalThis as unknown as {
+    LanguageModel?: { create?: unknown; availability?: unknown };
+    ai?: { languageModel?: { create?: unknown; capabilities?: unknown } };
+  };
+  return Boolean(
+    (g.LanguageModel && typeof g.LanguageModel.create === 'function')
+    || (g.ai && g.ai.languageModel && typeof g.ai.languageModel.create === 'function'),
+  );
+}
+
+export async function probeBuiltInAiAvailability(): Promise<'available' | 'downloadable' | 'downloading' | 'unavailable'> {
+  if (typeof globalThis === 'undefined') return 'unavailable';
+  const g = globalThis as unknown as {
+    LanguageModel?: { create?: unknown; availability?: () => Promise<string> };
+    ai?: { languageModel?: { create?: unknown; capabilities?: () => Promise<{ available?: string }> } };
+  };
+  try {
+    if (g.LanguageModel && typeof g.LanguageModel.availability === 'function') {
+      const status = String(await g.LanguageModel.availability()).toLowerCase();
+      if (status === 'available' || status === 'readily') return 'available';
+      if (status === 'downloadable' || status === 'after-download') return 'downloadable';
+      if (status === 'downloading') return 'downloading';
+      return 'unavailable';
+    }
+    if (g.ai && g.ai.languageModel && typeof g.ai.languageModel.capabilities === 'function') {
+      const caps = await g.ai.languageModel.capabilities();
+      const status = String(caps?.available || '').toLowerCase();
+      if (status === 'readily' || status === 'available') return 'available';
+      if (status === 'after-download' || status === 'downloadable') return 'downloadable';
+      return 'unavailable';
+    }
+  } catch {
+    return 'unavailable';
+  }
+  return 'unavailable';
+}
+
 export async function probeDevice(force = false): Promise<DeviceCapabilities> {
   if (cached && !force) return cached;
   let hasWebGpu = false;
@@ -64,6 +104,11 @@ export async function probeDevice(force = false): Promise<DeviceCapabilities> {
   const nav = navigator as unknown as { deviceMemory?: number };
   const ramGB = typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 ? nav.deviceMemory : null;
   const tier = computeTier({ hasWebGpu, hasF16, maxBufferMB, cores, ramGB });
+  let hasBuiltInAi = false;
+  if (hasBuiltInAiApi()) {
+    const avail = await probeBuiltInAiAvailability();
+    hasBuiltInAi = avail === 'available' || avail === 'downloadable' || avail === 'downloading';
+  }
 
   let storageQuota = 0;
   let storageUsage = 0;
@@ -84,6 +129,7 @@ export async function probeDevice(force = false): Promise<DeviceCapabilities> {
   cached = {
     hasWebGpu,
     hasF16,
+    hasBuiltInAi,
     maxBufferMB,
     cores,
     ramGB,

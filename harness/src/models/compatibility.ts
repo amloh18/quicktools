@@ -2,7 +2,7 @@
    Never assumes WebGPU or RAM from device names alone. Checks whether a model can
    realistically run before downloading large weights, while keeping non-AI utilities working. */
 import type { BackendKind, ModelCategory, ModelManifest, RuntimeKind } from '../types';
-import type { DeviceCapabilities } from './device';
+import { hasBuiltInAiApi, type DeviceCapabilities } from './device';
 import { tierAllows } from './manifest';
 
 export interface BrowserSupportReport {
@@ -151,13 +151,15 @@ export function assessModelCompatibility(
   const effectiveRuntime: RuntimeKind = (manifest.runtime === 'webllm' && wantsWasm && manifest.fallbackModelId)
     ? 'transformers'
     : manifest.runtime;
-  const effectiveBackend: BackendKind | 'none' = !browser.supported
-    ? 'none'
-    : (caps.hasWebGpu && opts.preferDevice !== 'wasm' && manifest.backends.includes('webgpu'))
-      ? 'webgpu'
-      : supportsWasm
-        ? 'wasm'
-        : 'none';
+  const effectiveBackend: BackendKind | 'none' = manifest.runtime === 'builtin'
+    ? ((caps.hasBuiltInAi ?? hasBuiltInAiApi()) ? 'chrome-prompt-api' : 'none')
+    : !browser.supported
+      ? 'none'
+      : (caps.hasWebGpu && opts.preferDevice !== 'wasm' && manifest.backends.includes('webgpu'))
+        ? 'webgpu'
+        : supportsWasm
+          ? 'wasm'
+          : 'none';
 
   const make = (verdict: CompatibilityVerdict, allowed: boolean, badge: string, reason: string): ModelCompatibility => ({
     modelId: manifest.id,
@@ -174,6 +176,24 @@ export function assessModelCompatibility(
     contextWindowTokens,
     benchmarkSummary,
   });
+
+  if (manifest.runtime === 'builtin') {
+    const builtInOk = Boolean(caps.hasBuiltInAi ?? hasBuiltInAiApi());
+    if (!builtInOk) {
+      return make(
+        'blocked',
+        false,
+        'Chrome only',
+        'Chrome Built-in AI (Gemini Nano) is not available in this browser. Choose a downloadable model instead.',
+      );
+    }
+    return make(
+      'recommended',
+      true,
+      'Built-in · 0 MB',
+      'Gemini Nano is built into Chrome — ready to use with zero model download.',
+    );
+  }
 
   if (!browser.supported) {
     return make('blocked', false, 'Browser unsupported', browser.reason);
@@ -309,13 +329,15 @@ export function recommendDefaultModel(
   cachedIds: Set<string> = new Set(),
 ): ModelManifest | null {
   const browser = checkBrowserSupport(caps);
-  if (!browser.supported) return null;
+  const builtInAvailable = Boolean(caps.hasBuiltInAi ?? hasBuiltInAiApi());
+  if (!browser.supported && !builtInAvailable) return null;
   const chat = manifests.filter((m) => m.task === 'chat');
   const checks = assessCatalogue(chat, caps, cachedIds);
 
-  // Prefer already cached compatible model? Caller handles cached auto-load; here pick best device match.
-  // Priority: Standard recommended (3B) if verdict is recommended/compatible, else Lite WebLLM 1.7B, else Lite ONNX 1.5B, else Lite 0.6B.
+  // Prefer Chrome Built-in AI (Gemini Nano) when available so Chrome users need zero downloads.
+  // Otherwise prefer Standard recommended (3B) if compatible, else Lite WebLLM/ONNX.
   const order = [
+    ...(builtInAvailable ? ['chrome-built-in-gemini-nano'] : []),
     'Qwen2.5-3B-Instruct-q4f16_1-MLC',
     'Qwen3-1.7B-q4f16_1-MLC',
     'onnx-community/Qwen2.5-1.5B-Instruct',

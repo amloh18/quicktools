@@ -436,27 +436,31 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
         meta?.verifiedAt ? `Verified: ${new Date(meta.verifiedAt).toLocaleDateString()}` : '',
       ].filter(Boolean).join(' · ');
 
+      const loadingPct = st.loading ? Math.min(100, Math.max(0, Math.round(slotSnap?.percent || 0))) : 0;
       const loadingBadge = st.loading
-        ? `<span class="qt-model-tag is-warn">${slotSnap?.loadState === 'DOWNLOADING' ? 'Downloading' : 'Loading cached'}${slotSnap?.percent ? ` ${Math.round(slotSnap.percent)}%` : ''}</span>`
+        ? `<span class="qt-model-tag is-warn">${slotSnap?.loadState === 'DOWNLOADING' ? 'Downloading' : 'Loading'}${loadingPct ? ` ${loadingPct}%` : ''}</span>`
         : '';
       const diskBadge = st.cached
         ? '<span class="qt-model-tag is-cached">On disk</span>'
-        : (st.partial ? '<span class="qt-model-tag is-warn">Partial cache</span>' : '');
+        : (st.partial ? '<span class="qt-model-tag is-warn">Partial</span>' : '');
 
-      return `<div class="qt-model-row${st.loaded ? ' is-loaded' : ''}${compat && !compat.allowed && !st.cached ? ' is-blocked' : ''}">
+      const isBuiltInReady = m.runtime === 'builtin' && Boolean(compat?.allowed);
+      const isReadyToSwitch = st.cached || isBuiltInReady;
+      const hideTileCompatReason = compat?.verdict === 'caution' && compat.badge === 'High-memory model';
+      return `<div class="qt-model-row${st.loaded ? ' is-loaded' : ''}${st.loading ? ' is-downloading' : ''}${compat && !compat.allowed && !isReadyToSwitch ? ' is-blocked' : ''}" data-qt-model-id="${escapeHtml(m.id)}">
+        <span class="qt-tile-fill" aria-hidden="true" style="width:${loadingPct}%"></span>
         <div class="qt-model-info">
-          <b>${escapeHtml(m.displayName)}${diskBadge}${st.loaded ? '<span class="qt-model-tag is-loaded">In memory</span>' : ''}${loadingBadge}${upd ? '<span class="qt-model-tag is-exp">Update available</span>' : ''}${compat ? `<span class="qt-model-tag ${compatClass}">${escapeHtml(compat.badge)}</span>` : ''}${m.experimental ? '<span class="qt-model-tag is-exp">Experimental</span>' : ''}</b>
-          <small>Download ${formatBytes(m.downloadBytes)}${st.cached ? ` · cached ${formatBytes(st.cachedBytes)}` : st.partial ? ` · partial ${formatBytes(st.cachedBytes)} on disk` : ''}${m.intendedUse ? ` · ${escapeHtml(m.intendedUse)}` : m.note ? ` · ${escapeHtml(m.note)}` : ''}</small>
-          ${m.recommendedRequirements ? `<small>${escapeHtml(m.recommendedRequirements)}</small>` : ''}
-          ${compat && (compat.verdict === 'blocked' || compat.verdict === 'caution') ? `<small class="qt-compat-msg ${compatClass}">${escapeHtml(compat.reason)}</small>` : ''}
+          <b>${escapeHtml(m.displayName)}${diskBadge}${st.loaded ? '<span class="qt-model-tag is-loaded">In memory</span>' : ''}${loadingBadge}${upd ? '<span class="qt-model-tag is-exp">Update</span>' : ''}${compat ? `<span class="qt-model-tag ${compatClass}">${escapeHtml(compat.badge)}</span>` : ''}${m.experimental ? '<span class="qt-model-tag is-exp">Exp</span>' : ''}</b>
+          <small>${formatBytes(m.downloadBytes)}${st.cached ? ` · cached ${formatBytes(st.cachedBytes)}` : st.partial ? ` · partial ${formatBytes(st.cachedBytes)}` : ''}${m.intendedUse ? ` · ${escapeHtml(m.intendedUse)}` : m.note ? ` · ${escapeHtml(m.note)}` : ''}</small>
+          ${compat && (compat.verdict === 'blocked' || compat.verdict === 'caution') && !hideTileCompatReason ? `<small class="qt-compat-msg ${compatClass}">${escapeHtml(compat.reason)}</small>` : ''}
           <details class="qt-adv-details">
-            <summary>Advanced model info</summary>
+            <summary>Details</summary>
             <small>${escapeHtml(advItems)}</small>
           </details>
         </div>
         <div class="qt-model-actions">
-          ${!st.cached && !st.loading && compat?.allowed ? `<button type="button" class="btn mini primary" data-qt-install="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${st.partial ? 'Resume / Download' : (slotBusy ? 'Switch &amp; download' : 'Download')}</button>` : ''}
-          ${canAct && st.cached && !st.loaded && !st.loading ? `<button type="button" class="btn mini${isSelected ? '' : ' primary'}" data-qt-use="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${isSelected ? 'Load' : 'Switch &amp; load'}</button>` : ''}
+          ${!isReadyToSwitch && !st.loading && compat?.allowed ? `<button type="button" class="btn mini primary" data-qt-install="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${st.partial ? 'Resume / Download' : (slotBusy ? 'Switch &amp; download' : 'Download')}</button>` : ''}
+          ${canAct && isReadyToSwitch && !st.loaded && !st.loading ? `<button type="button" class="btn mini${isSelected ? '' : ' primary'}" data-qt-use="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">${isSelected ? 'Load' : 'Switch'}</button>` : ''}
           ${canAct && upd ? `<button type="button" class="btn mini" data-qt-update="${escapeHtml(m.id)}" data-qt-slot="${targetSlot}">Update</button>` : ''}
           ${st.loaded && st.loadedSlot ? `<button type="button" class="btn mini" data-qt-offload="${st.loadedSlot}">Offload</button>` : ''}
           ${st.cached || st.partial ? `<button type="button" class="btn mini qt-danger" data-qt-delete="${escapeHtml(m.id)}" data-qt-name="${escapeHtml(m.displayName)}">Delete from disk</button>` : ''}
@@ -487,10 +491,15 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
       const slotModelsHtml = slotCats.map((group) => {
         const rows = group.models.map((m) => renderModelRow(m, s)).join('');
         if (s.slot === 'chat') {
+          const ramText = deviceCaps && deviceCaps.ramGB !== null ? `${deviceCaps.ramGB}+ GB reported RAM` : 'device RAM unreported';
+          const advWarn = group.key === 'advanced'
+            ? `<small class="qt-cat-warn">7B models need 12–16+ GB RAM and a strong GPU (${escapeHtml(ramText)}). Standard (3B–4B) or Lite models load much faster.</small>`
+            : '';
           return `<div class="qt-model-category" data-qt-category="${escapeHtml(group.key)}">
             <div class="qt-model-cat">
               <b>${escapeHtml(group.title)}</b>
               <small>${escapeHtml(group.subtitle)}</small>
+              ${advWarn}
             </div>
             <div class="qt-storage-list">${rows}</div>
           </div>`;
@@ -556,11 +565,21 @@ export function mountStorageSidebar(host: HTMLElement, deps: StorageModalDeps): 
             : 'Nothing selected';
         lineEl.textContent = `${activeLine}${loadingText}${s.stage ? ` · ${s.stage}` : ''}`;
       }
-      if (s.loadedModelId) {
-        const badge = body.querySelector(`[data-qt-install="${s.loadedModelId}"]`)?.closest('.qt-model-row')?.querySelector('.qt-model-tag.is-warn');
-        if (badge) {
-          badge.textContent = `${s.loadState === 'DOWNLOADING' ? 'Downloading' : 'Loading cached'}${s.percent ? ` ${Math.round(s.percent)}%` : ''}`;
-        }
+      const activeId = s.loadedModelId || (s.state === 'loading' ? s.desiredModelId : null);
+      if (activeId) {
+        const tiles = body.querySelectorAll('.qt-model-row[data-qt-model-id]');
+        tiles.forEach((tile) => {
+          const el = tile as HTMLElement;
+          if (el.dataset.qtModelId !== activeId) return;
+          const pct = s.state === 'loading' ? Math.min(100, Math.max(0, Math.round(s.percent || 0))) : 0;
+          el.classList.toggle('is-downloading', s.state === 'loading');
+          const fill = el.querySelector('.qt-tile-fill') as HTMLElement | null;
+          if (fill) fill.style.width = `${pct}%`;
+          const badge = el.querySelector('.qt-model-tag.is-warn');
+          if (badge) {
+            badge.textContent = `${s.loadState === 'DOWNLOADING' ? 'Downloading' : 'Loading'}${pct ? ` ${pct}%` : ''}`;
+          }
+        });
       }
     }
   };

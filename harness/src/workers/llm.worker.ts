@@ -5,6 +5,7 @@
    DELETE_CACHE is the only path that removes downloaded weights. */
 import type { WorkerEvent, WorkerRequest, WorkerToolDef } from '../models/protocol';
 import { errorCodeFromMessage } from '../models/protocol';
+import { hasRepetitionLoop, samplingProfileForModel } from '../models/sampling';
 import type { ToolCall } from '../types';
 
 const WEBLLM_URLS = [
@@ -354,16 +355,24 @@ async function handleGenerate(req: Extract<WorkerRequest, { type: 'GENERATE' }>)
   const toolAcc = new Map<number, ToolCall>();
   let raw = '';
   let sentLen = 0;
+  let loopDetected = false;
 
   try {
+    const profile = samplingProfileForModel(loadedModelId, {
+      temperature,
+      doSample,
+      hasTools: nativeTools.length > 0,
+    });
     const createOpts: Record<string, unknown> = {
       messages: req.messages,
       stream: true,
       max_tokens: maxTokens,
-      temperature: doSample ? Math.min(1.2, Math.max(0.05, temperature)) : 0,
-      top_p: doSample ? 0.92 : 1,
-      frequency_penalty: 0.12,
-      extra_body: { enable_thinking: false },
+      temperature: profile.temperature,
+      top_p: profile.top_p,
+      frequency_penalty: profile.frequency_penalty,
+      presence_penalty: profile.presence_penalty,
+      repetition_penalty: profile.repetition_penalty,
+      ...(profile.disableQwenThinking ? { extra_body: { enable_thinking: false } } : {}),
     };
     if (nativeTools.length) {
       createOpts.tools = nativeTools;
@@ -388,6 +397,10 @@ async function handleGenerate(req: Extract<WorkerRequest, { type: 'GENERATE' }>)
           sentLen = raw.length;
           post({ type: 'CHUNK', requestId: req.requestId, text: out });
         }
+        if (piece.includes('\n') && hasRepetitionLoop(raw)) {
+          loopDetected = true;
+          break;
+        }
       }
       if (Array.isArray(delta.tool_calls)) {
         for (const tc of delta.tool_calls) {
@@ -411,7 +424,7 @@ async function handleGenerate(req: Extract<WorkerRequest, { type: 'GENERATE' }>)
     post({ type: 'ERROR', requestId: req.requestId, code, message });
     return;
   }
-  if (abortGenerate) {
+  if (abortGenerate || loopDetected) {
     try { if (engine && typeof engine.interruptGenerate === 'function') engine.interruptGenerate(); } catch { /* ignore */ }
   }
   const toolCalls = Array.from(toolAcc.values()).filter((c) => c.function.name);

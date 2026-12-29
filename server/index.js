@@ -2361,11 +2361,67 @@ app.post('/api/agent/sources/:id/crawled', requireAgent, async (req, res, next) 
   }
 });
 
+/* ---------------- public documentation ---------------- */
+const PUBLIC_DOCS = [
+  { slug: 'guide', title: 'User Guide', category: 'Guides', file: 'docs/guide.md', summary: 'Getting started with QuikTools document generation, PDF, image, and Local AI workflows.' },
+  { slug: 'local-ai-architecture', title: 'Local AI Architecture', category: 'AI & Harness', file: 'docs/LOCAL_AI_ARCHITECTURE.md', summary: 'How WebLLM, Transformers.js, Chrome Built-in AI, and browser storage work on-device.' },
+  { slug: 'harness-architecture', title: 'Harness Architecture', category: 'AI & Harness', file: 'docs/HARNESS_ARCHITECTURE.md', summary: 'In-browser agent loop, resource scheduler, context budget, and worker isolation.' },
+  { slug: 'document-agent', title: 'Document Agent', category: 'AI & Harness', file: 'docs/DOCUMENT_AGENT.md', summary: 'Conversational document creation, structured schemas, and live preview editing.' },
+  { slug: 'docgen-progress', title: 'Document Generation Progress', category: 'AI & Harness', file: 'docs/DOCGEN_IMPLEMENTATION_PROGRESS.md', summary: 'Implementation notes for flow, certificate, and slide document engines.' },
+  { slug: 'tool-authoring', title: 'Tool Authoring', category: 'AI & Harness', file: 'docs/TOOL_AUTHORING.md', summary: 'Adding strict Zod-validated tools, domain routing, and registry checks.' },
+  { slug: 'skills', title: 'Skills Registry', category: 'AI & Harness', file: 'docs/SKILLS.md', summary: 'Modular prompt rules and domain skills loaded on demand.' },
+  { slug: 'evaluation', title: 'Evaluation & Benchmarks', category: 'AI & Harness', file: 'docs/EVALUATION.md', summary: 'Golden routing evals, tool-choice checks, and regression gates.' },
+  { slug: 'commands-quick-ref', title: 'Commands Quick Reference', category: 'Reference', file: 'COMMANDS-QUICK-REF.md', summary: 'Complete reference of slash commands and registered agent tools.' },
+  { slug: 'privacy-threat-model', title: 'Privacy Threat Model', category: 'Security & Ops', file: 'docs/PRIVACY_THREAT_MODEL.md', summary: 'Air-gapped vs local-first guarantees, zero telemetry, and data boundaries.' },
+  { slug: 'runbook', title: 'Operations Runbook', category: 'Security & Ops', file: 'docs/RUNBOOK.md', summary: 'Production deployment, health checks, database migrations, and troubleshooting.' },
+  { slug: 'vps-setup', title: 'VPS Setup Guide', category: 'Security & Ops', file: 'docs/VPS_SETUP.md', summary: 'Nginx, TLS, systemd/Docker, and environment configuration.' },
+  { slug: 'hermes-skill', title: 'Hermes Skill', category: 'Integrations', file: 'docs/HERMES_SKILL.md', summary: 'Hermes skill integration specification.' },
+  { slug: 'hermes-telegram', title: 'Hermes Telegram Integration', category: 'Integrations', file: 'docs/HERMES_TELEGRAM_INTEGRATION.md', summary: 'Connecting Hermes workflows with Telegram.' },
+  { slug: 'readme', title: 'Project Overview (README)', category: 'Reference', file: 'README.md', summary: 'Repository overview, scripts, and local development setup.' },
+  { slug: 'changelog', title: 'Changelog', category: 'Reference', file: 'CHANGELOG.md', summary: 'Release history and notable changes.' },
+  { slug: 'security', title: 'Security Policy', category: 'Security & Ops', file: 'SECURITY.md', summary: 'Vulnerability reporting and security practices.' },
+  { slug: 'contributing', title: 'Contributing', category: 'Reference', file: 'CONTRIBUTING.md', summary: 'Contribution guidelines and code quality checks.' },
+  { slug: 'code-of-conduct', title: 'Code of Conduct', category: 'Reference', file: 'CODE_OF_CONDUCT.md', summary: 'Community standards and expectations.' },
+];
+const PUBLIC_DOC_BY_SLUG = new Map(PUBLIC_DOCS.map((d) => [d.slug, d]));
+
+app.get('/api/docs', (req, res) => {
+  res.json({
+    docs: PUBLIC_DOCS.map((d) => ({
+      slug: d.slug,
+      title: d.title,
+      category: d.category,
+      file: d.file,
+      summary: d.summary,
+    })),
+  });
+});
+
+app.get('/api/docs/:slug', (req, res, next) => {
+  const slug = String(req.params.slug || '').trim().toLowerCase();
+  const doc = PUBLIC_DOC_BY_SLUG.get(slug);
+  if (!doc) return fail(res, 404, 'doc_not_found');
+  try {
+    const fullPath = path.join(ROOT, doc.file);
+    const markdown = fs.readFileSync(fullPath, 'utf8');
+    return res.json({
+      slug: doc.slug,
+      title: doc.title,
+      category: doc.category,
+      file: doc.file,
+      summary: doc.summary,
+      markdown,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 /* ---------------- static app (local development) ---------------- */
 if (SERVE_STATIC) {
-  /* Only the browser app is public. Source, tests, server code, docs, tooling
+  /* Only the browser app is public. Source, tests, server code, tooling
      files and dot-folders are never served as static files. */
-  const blocked = /^\/(server|docs|src|node_modules|scripts|\.github|\.freebuff|\.cloud-attachments|harness\/(?:src|test|vendor|evals|build\.mjs)|package(?:-lock)?\.json|Dockerfile|docker-compose\.yml|nginx\.conf|(?:README|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|AGENTS)\.md|LICENSE\.txt|tsconfig(?:\.worker)?\.json)|\/\.[^/]|^\/\./;
+  const blocked = /^\/(server|src|node_modules|scripts|\.github|\.freebuff|\.cloud-attachments|harness\/(?:src|test|vendor|evals|build\.mjs)|package(?:-lock)?\.json|Dockerfile|docker-compose\.yml|nginx\.conf|(?:README|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|AGENTS)\.md|LICENSE\.txt|tsconfig(?:\.worker)?\.json)|\/\.[^/]|^\/\./;
   app.use((req, res, next) => {
     if (blocked.test(req.path)) return res.status(404).end();
     return next();
