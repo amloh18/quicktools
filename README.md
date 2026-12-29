@@ -8,7 +8,7 @@
 
 *Zero uploads. Zero paywalls. Meet **Quik**, your local AI & document studio assistant.*
 
-[![Live Domain](https://img.shields.io/badge/web-thequiktools.com-161605?style=for-the-badge)](https://thequiktools.com)
+[![Live Domain](https://img.shields.io/badge/web-howbowdat.com-161605?style=for-the-badge)](https://howbowdat.com)
 [![Privacy](https://img.shields.io/badge/privacy-100%25%20local%20in%20browser-16a34a?style=for-the-badge)](#-privacy--architecture)
 [![AI Engine](https://img.shields.io/badge/Local%20AI-WebLLM%20%2B%20Transformers.js-2563eb?style=for-the-badge)](#-home-ai-chat--conversational-studio)
 [![License & Free](https://img.shields.io/badge/access-Free%20for%20everyone-f59e0b?style=for-the-badge)](#-support-quiktools)
@@ -29,7 +29,7 @@
 
 Too many everyday web tools lock basic tasks—making a clean payslip, signing a PDF, removing an image background, or generating a GST/VAT invoice—behind subscriptions, watermarks, or remote server uploads.
 
-**QuikTools** ([thequiktools.com](https://thequiktools.com)) puts an entire office studio inside a single browser tab:
+**QuikTools** ([howbowdat.com](https://howbowdat.com)) puts an entire office studio inside a single browser tab:
 
 - **Zero AI setup & no file uploads** — QuikTools is a hosted web application whose AI models run directly inside your browser. Just visit, pick a compatible model (or use the device-recommended default), download once into browser storage, and start working—no Ollama, Python, Docker, local servers, or API keys needed. Non-AI tools work immediately even without downloading a model.
 - **Instant guest mode** — Open and build right away with no mandatory sign-up. Optional WebAuthn passkeys add cross-device workspace sync when you want it.
@@ -178,5 +178,5 @@ Third-party scripts: Google Fonts and Google AdSense load only after the visitor
 ---
 
 <div align="center">
-  Made with care for an open, private, and free web · <a href="https://thequiktools.com">thequiktools.com</a>
+  Made with care for an open, private, and free web · <a href="https://howbowdat.com">howbowdat.com</a>
 </div>

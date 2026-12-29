@@ -20,7 +20,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 5000;
 const MAX_REDIRECTS = 3;
 const MAX_RESULTS = 5;
-const USER_AGENT = 'QuiktoolsBot/1.0 (+https://thequiktools.com)';
+const USER_AGENT = 'QuiktoolsBot/1.0 (+https://howbowdat.com)';
 const ALLOWED_TYPES = new Set(['text/html', 'application/xhtml+xml', 'text/plain', 'application/json', 'text/markdown']);
 
 class WebToolError extends Error {
@@ -695,7 +695,7 @@ async function searchWeb(query, env = process.env) {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Accept: 'text/html',
-        'User-Agent': 'Mozilla/5.0 (compatible; QuiktoolsBot/1.0; +https://thequiktools.com)',
+        'User-Agent': 'Mozilla/5.0 (compatible; QuiktoolsBot/1.0; +https://howbowdat.com)',
       },
       body: `q=${encodeURIComponent(q)}&kl=us-en`,
     }, 6000);

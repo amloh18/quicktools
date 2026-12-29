@@ -2547,7 +2547,17 @@ function viewHome() {
             <a href="/emailsig">Email Signature</a>
             <a href="/scan">Online OCR</a>
           </nav>
-          <p class="qd-launch-legal"><a href="#/terms">Terms &amp; Conditions · How we keep your data private →</a></p>
+          <p class="qd-launch-legal"><a href="#/privacy">Privacy Policy</a> · <a href="#/terms">Terms &amp; Conditions · How we keep your data private →</a></p>
+        </div>
+      </section>
+
+      <!-- 06 FAQ + footer -->
+      <section class="qd-snap-sec qd-sec-faq is-visible" data-sec-idx="3">
+        <div class="qd-snap-inner qd-land-faq">
+          <span class="qd-land-kicker">Answers</span>
+          <h2>Frequently asked questions</h2>
+          <div class="qd-faq-list">${(window.QDSeo && window.QDSeo.faqHtml && window.QDSeo.HOME_FAQ) ? window.QDSeo.faqHtml(window.QDSeo.HOME_FAQ) : ''}</div>
+          ${(window.QDSeo && window.QDSeo.footerHtml) ? window.QDSeo.footerHtml('#') : ''}
         </div>
       </section>
     </div>
@@ -3384,7 +3394,7 @@ function sessionsSidebarHtml() {
               <span class="user-avatar" id="userAvatarMenu">AC</span>
               <span>
                 <b id="userNameMenu">Demo user</b>
-                <small id="userEmail">demo@thequiktools.com</small>
+                <small id="userEmail">demo@howbowdat.com</small>
               </span>
             </div>
             <div class="user-menu-meta">
@@ -10200,8 +10210,8 @@ function viewTerms() {
     <header class="page-head">
       <div>
         <p class="kicker">Trust &amp; architecture</p>
-        <h1>Terms, Conditions &amp; Data Privacy</h1>
-        <p class="lede">How QuikTools (thequiktools.com) processes your files locally, what never leaves your device, and the simple terms for using these tools.</p>
+        <h1>Privacy Policy, Terms &amp; Data Privacy</h1>
+        <p class="lede">How QuikTools (howbowdat.com) processes your files locally, how Google AdSense ads and cookies work, what never leaves your device, and the simple terms for using these tools.</p>
       </div>
       <div class="page-actions">
         <a class="btn primary" href="#/services">Open Studio</a>
@@ -10228,6 +10238,17 @@ function viewTerms() {
         </article>
       </div>
 
+      <section class="terms-card" id="privacy-policy">
+        <h2>Privacy Policy: Cookies, Ads &amp; Google AdSense</h2>
+        <ul class="terms-list">
+          <li><strong>Google AdSense ads:</strong> howbowdat.com displays ads from Google AdSense to keep QuikTools free. Google and its partners may use cookies and similar technologies to show ads that are relevant to you.</li>
+          <li><strong>Your files are never shared:</strong> Documents, PDFs, images, scans and generated files stay in your browser. Advertisers do not receive the files or documents you work on.</li>
+          <li><strong>Consent choice:</strong> QuikTools uses Google Consent Mode. Ad storage, ad user data and ad personalisation are set to denied until you click Accept in the consent banner. If you click Decline, personalised ads do not load.</li>
+          <li><strong>Opt out of personalised ads:</strong> Turn off personalised advertising from Google at <a href="https://www.google.com/settings/ads" target="_blank" rel="noopener">Google Ads Settings</a>, or opt out of third-party vendor cookies at <a href="https://www.aboutads.info/choices/" target="_blank" rel="noopener">aboutads.info/choices</a>.</li>
+          <li><strong>Privacy Policy page:</strong> Read the full policy at <a href="#/privacy">howbowdat.com/privacy</a>.</li>
+        </ul>
+      </section>
+
       <section class="terms-card">
         <h2>1. How QuikTools Keeps Your Data Private</h2>
         <ul class="terms-list">
@@ -10235,7 +10256,7 @@ function viewTerms() {
           <li><strong>Image Studio, Scan &amp; PDF Studio:</strong> Cropping, passport sheet layout, background removal, HEIC decoding, EXIF GPS stripping, OCR text recognition, PDF merge/split, and permanent flat-image redaction run locally without transmitting files to any server.</li>
           <li><strong>Local AI &amp; Writing Tools:</strong> Compatible browser models (Lite, Standard, and Advanced tiers via WebLLM WebGPU and Transformers.js / ONNX Runtime Web WASM fallback) run inside isolated browser Web Workers. Model files are downloaded once into your browser's Cache Storage and automatically reused on future visits—no local server, Python, or Ollama setup required. Prompts, drafts, and uploaded files are never sent to remote LLM APIs, and all non-AI QuikTools utilities work immediately without downloading any AI model.</li>
           <li><strong>Browser Storage &amp; Backups:</strong> In guest mode, your company details, team roster, saved documents, snapshots, and writing history live inside your own browser storage. You can export your entire workspace as a JSON file or clear it anytime.</li>
-          <li><strong>Optional Cloud Accounts &amp; Passkeys:</strong> Creating an account at <code>thequiktools.com</code> is strictly optional. If you sign up with a passkey (WebAuthn), your private cryptographic key stays on your device or password manager—QuikTools stores only your public key. Only workspace data you explicitly save to a signed-in account or share via a link is stored on our API database.</li>
+          <li><strong>Optional Cloud Accounts &amp; Passkeys:</strong> Creating an account at <code>howbowdat.com</code> is strictly optional. If you sign up with a passkey (WebAuthn), your private cryptographic key stays on your device or password manager—QuikTools stores only your public key. Only workspace data you explicitly save to a signed-in account or share via a link is stored on our API database.</li>
           <li><strong>Private Share Links:</strong> When you create a share link for a document, a read-only copy is stored so recipients with the link (and optional password) can view or sign it. You can revoke any share link at any time.</li>
           <li><strong>Guided Setup &amp; Official Forms:</strong> QuikTools links directly to official government and authority websites for immigration, travel, and tax forms. We never submit forms on your behalf and never ask for or store your government portal passwords.</li>
           <li><strong>Optional Website Metadata Lookup &amp; Ads:</strong> If you click "Fetch details" in Branding, the server reads public logo/contact tags from the website URL you enter. If advertisements are enabled on a hosted deployment, ad units load independently and never receive your document contents, uploaded files, or AI prompts.</li>
@@ -10245,13 +10266,13 @@ function viewTerms() {
       <section class="terms-card">
         <h2>2. Terms &amp; Conditions of Use</h2>
         <ul class="terms-list">
-          <li><strong>Your Content &amp; Ownership:</strong> You retain full ownership and responsibility for all documents, text, spreadsheets, images, and PDFs you create, import, or export using QuikTools (<code>thequiktools.com</code>).</li>
+          <li><strong>Your Content &amp; Ownership:</strong> You retain full ownership and responsibility for all documents, text, spreadsheets, images, and PDFs you create, import, or export using QuikTools (<code>howbowdat.com</code>).</li>
           <li><strong>Lawful &amp; Authorized Use:</strong> You agree to use QuikTools only for lawful purposes. In particular, PDF password recovery and unlocking tools must only be used on files you own or have explicit permission to access.</li>
           <li><strong>Accuracy &amp; Verification:</strong> Templates, tax/region defaults, guided checklists, and AI-assisted drafts are provided as productivity tools on an "as-is" basis. Always review generated payslips, invoices, contracts, and official packs for accuracy and local legal compliance before filing or issuing them.</li>
           <li><strong>Local Data Responsibility:</strong> Because guest workspaces live inside your browser, clearing browser site data or switching browsers without exporting a backup or signing in will remove your local workspace. Use <em>Export workspace</em> or <em>Sessions</em> to keep independent backups.</li>
-          <li><strong>Service Availability &amp; Updates:</strong> We may update templates, tools, and these terms as QuikTools evolves. Continued use of <code>thequiktools.com</code> after updates constitutes acceptance of the revised terms.</li>
+          <li><strong>Service Availability &amp; Updates:</strong> We may update templates, tools, and these terms as QuikTools evolves. Continued use of <code>howbowdat.com</code> after updates constitutes acceptance of the revised terms.</li>
         </ul>
-        <p class="terms-foot">Last updated: December 2026 · QuikTools (thequiktools.com)</p>
+        <p class="terms-foot">Last updated: December 2026 · QuikTools (howbowdat.com)</p>
       </section>
     </div>
   </div>`;
@@ -10271,7 +10292,7 @@ function renderSessionChip() {
   set('userName', user.name || 'Demo user');
   set('userNameMenu', user.name || 'Demo user');
   set('userRole', user.role || org.name || 'Demo workspace');
-  set('userEmail', user.email || 'demo@thequiktools.com');
+  set('userEmail', user.email || 'demo@howbowdat.com');
   set('userOrg', org.name || 'Demo workspace');
   set('userVisits', visits ? visits + (visits === 1 ? ' visit' : ' visits') : 'First visit');
 }

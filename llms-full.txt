@@ -1,6 +1,6 @@
 # QuikTools — Complete Technical & Feature Reference
 
-> QuikTools (`https://thequiktools.com`) is a free, zero-upload browser office suite providing PDF editing and compression, AI background removal, payslip and GST/VAT invoice generation, 312 printable document templates, bulk CSV automation, offline AI writing utilities, HTML email signatures, OCR scanning, metadata/AES-256 PDF security, and on-device WebGPU/WASM LLM chat (Quik).
+> QuikTools (`https://howbowdat.com`) is a free, zero-upload browser office suite providing PDF editing and compression, AI background removal, payslip and GST/VAT invoice generation, 312 printable document templates, bulk CSV automation, offline AI writing utilities, HTML email signatures, OCR scanning, metadata/AES-256 PDF security, and on-device WebGPU/WASM LLM chat (Quik).
 
 ## 1. Core Principles & Privacy Architecture
 
@@ -12,7 +12,7 @@
 
 ---
 
-## 2. Quik Local AI Chat & Universal Tool Harness (`https://thequiktools.com/local-ai`)
+## 2. Quik Local AI Chat & Universal Tool Harness (`https://howbowdat.com/local-ai`)
 
 - **Browser Inference Runtimes (`AIModelRuntime`):** Runs WebLLM (`@mlc-ai/web-llm`) with WebGPU acceleration alongside Transformers.js / ONNX Runtime Web (WebGPU with automatic CPU/WASM fallback) inside Dedicated Web Workers (`llm.worker.ts`, `onnx.worker.ts`, `vision.worker.ts`, `voice.worker.ts`).
 - **Curated Device-Checked Model Tiers:**
@@ -23,7 +23,7 @@
 
 ---
 
-## 3. Document Generator (`https://thequiktools.com/services`) — 312 Templates
+## 3. Document Generator (`https://howbowdat.com/services`) — 312 Templates
 
 Covers **312 printable templates** organized across **14 functional categories**:
 1. **Hiring & onboarding:** Offer letters, appointment/joining letters, employment contracts, NDA/confidentiality, probation confirmations, background check consent.
@@ -45,7 +45,7 @@ Every template supports shared organization branding, 10 letterhead designs, fil
 
 ---
 
-## 4. PDF Studio (`https://thequiktools.com/pdftools`) — 27 Tools
+## 4. PDF Studio (`https://howbowdat.com/pdftools`) — 27 Tools
 
 All tools process PDFs locally without upload or watermarks (up to 120 MB per file):
 - **Edit & Sign:** PDF Editor (`/pdftools/editor`), Add Signature & Fill (`/pdftools/fillsign`), Create Fillable Forms (`/pdftools/forms`), Page Stamp & Watermarks (`/pdftools/stamp`), Real Permanent Redactor (`/pdftools/redact` — flattens pages to pixels so redacted text cannot be copied).
@@ -55,7 +55,7 @@ All tools process PDFs locally without upload or watermarks (up to 120 MB per fi
 
 ---
 
-## 5. Image Studio (`https://thequiktools.com/imagestudio`) — 15 Tools
+## 5. Image Studio (`https://howbowdat.com/imagestudio`) — 15 Tools
 
 Runs locally in browser Canvas + WebAssembly / WebGPU workers:
 - **AI Background Remover (`/imagestudio/bg`):** Uses `@imgly/background-removal` (ISNet FP16/Quantized) + solid flood-fill mode, edge de-halo decontamination, foreground bias tuning, and transparent PNG or colored backdrop export.
@@ -65,7 +65,7 @@ Runs locally in browser Canvas + WebAssembly / WebGPU workers:
 
 ---
 
-## 6. AI Writing Studio (`https://thequiktools.com/writing`) — 8 Tools
+## 6. AI Writing Studio (`https://howbowdat.com/writing`) — 8 Tools
 
 Powered by Local AI (100% offline in browser once model is cached):
 - **Paraphraser (`/writing/paraphraser`):** 10 rewrite styles (`Standard`, `Fluency`, `Humanize`, `Formal`, `Academic`, `Simple`, `Creative`, `Expand`, `Shorten`, `Custom`) with synonym strength control.

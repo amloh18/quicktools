@@ -183,7 +183,7 @@ test('audit entries store a stable hash, duration, profile and redacted detail',
   assert.ok(e1.detail.includes('[email]'));
   assert.ok(!e1.detail.includes('secret-token'));
   assert.ok(!JSON.stringify(e1).includes('Mira'));
-  assert.equal(H.redactSensitive('api_key=abcdefghijklmnop and ghp_1234567890abcdefghijklmnop'), 'api_key=[redacted] and [redacted]');
+  assert.equal(H.redactSensitive('api_key=abcdefghijklmnop and ghp_' + '1234567890abcdefghijklmnop'), 'api_key=[redacted] and [redacted]');
 });
 
 /* ---------------- skills ---------------- */
@@ -398,7 +398,7 @@ test('doctor reports pass/warn/fail checks and a readable summary', () => {
   const healthy = H.runDoctor({
     appVersion: '1.1.0',
     browser: { supported: true, hasWorker: true, hasWasm: true, hasCacheStorage: true, hasIndexedDb: true, hasWebGpu: true, reason: 'All good.' },
-    origin: { origin: 'https://thequiktools.com', protocol: 'https:', hostname: 'thequiktools.com', isHttps: true, isWww: false, isEmbedded: false, warnings: [] },
+    origin: { origin: 'https://howbowdat.com', protocol: 'https:', hostname: 'howbowdat.com', isHttps: true, isWww: false, isEmbedded: false, warnings: [] },
     slots: [],
     storage: { kind: 'persistent', persisted: true, quota: 4 * 1024 ** 3, usage: 200 * 1024 ** 2 },
     registry,

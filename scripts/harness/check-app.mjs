@@ -19,7 +19,7 @@ check(/<html lang="[a-z]{2}/i.test(html), 'index.html: missing <html lang>');
 for (const [name, pattern] of [
   ['viewport', /<meta name="viewport" content="width=device-width, initial-scale=1/],
   ['description', /<meta name="description" content="[^"]{50,}/],
-  ['canonical', /<link rel="canonical" href="https:\/\/thequiktools\.com\//],
+  ['canonical', /<link rel="canonical" href="https:\/\/howbowdat\.com\//],
   ['og:title', /<meta property="og:title"/],
   ['twitter:card', /<meta name="twitter:card" content="summary_large_image"/],
   ['theme-color', /<meta name="theme-color"/],
@@ -27,6 +27,10 @@ for (const [name, pattern] of [
 ]) check(pattern.test(html), `index.html: missing or weak ${name} meta`);
 
 check(/class="skip-link" href="#app"/.test(html), 'index.html: missing skip-to-content link');
+check(/<h2>Frequently asked questions<\/h2>/.test(html), 'index.html: missing FAQ section');
+check(/<footer class="site-footer"/.test(html), 'index.html: missing site footer');
+check(/adsbygoogle\.js\?client=ca-pub-/.test(html), 'index.html: missing static AdSense loader script');
+check(/href="\/privacy"/.test(html), 'index.html: missing privacy policy link');
 check(/<main id="app"/.test(html), 'index.html: missing <main id="app"> landmark');
 check(/<noscript>/.test(html), 'index.html: missing <noscript> fallback message');
 check(/id="toast"[^>]*role="status"[^>]*aria-live="polite"|id="toast"[^>]*aria-live="polite"/.test(html), 'index.html: toast is missing aria-live');

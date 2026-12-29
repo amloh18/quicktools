@@ -1,55 +1,55 @@
 # QuikTools
 
-> Free, zero-upload browser office and AI utility suite at https://thequiktools.com — edit & compress PDFs without watermarks, remove image backgrounds with AI, generate payslips and GST/VAT invoices, paraphrase and humanize writing offline, build HTML email signatures, extract OCR text, and chat with Quik Local AI directly on your device.
+> Free, zero-upload browser office and AI utility suite at https://howbowdat.com — edit & compress PDFs without watermarks, remove image backgrounds with AI, generate payslips and GST/VAT invoices, paraphrase and humanize writing offline, build HTML email signatures, extract OCR text, and chat with Quik Local AI directly on your device.
 
 QuikTools is a hosted web application with a browser-based local AI inference engine. Users do not install Ollama, Python, Docker, or any local server—they simply visit QuikTools, download a compatible model once into browser storage (or use all non-AI tools immediately without downloading a model), and run PDF, image, document, presentation, spreadsheet, and AI workflows locally in their browser tab using WebGPU, WebAssembly, Canvas, Cache Storage, and IndexedDB. Optional passkey accounts add cross-device workspace sync.
 
 ## Core Studios & High-Traffic Tools
 
-- [QuikTools Overview](https://thequiktools.com/): Landing suite overview covering free online PDF, image, document, invoice, bulk CSV, writing, and Local AI tools.
-- [Quik Local AI Chat & Document Assistant](https://thequiktools.com/local-ai): Private in-browser AI assistant (WebLLM WebGPU + Transformers.js ONNX WASM) with conversational document creation, inline signature pad, and text editing.
-- [Document & Template Generator (312 Templates)](https://thequiktools.com/services): Free printable payslip generator, offer letter, joining letter, relieving letter, NDA, rent agreement, and certificate maker across 14 categories with PDF/PNG/JPG/HTML export.
-- [PDF Studio (27 PDF Tools)](https://thequiktools.com/pdftools): Free online PDF editor without watermarks, PDF compressor, exact KB/MB fit-to-size, permanent pixel-flattened redactor, merger, splitter, cropper, form creator, and PDF-to-Word converter.
-- [Image Studio & AI Background Remover (15 Tools)](https://thequiktools.com/imagestudio): Open-source AI background remover (`@imgly/background-removal`), target-KB image compressor, passport & ID card print sheet maker, image stitcher, HEIC converter, UI phone mockups, and EXIF stripper.
-- [AI Writing Tools (8 Offline Utilities)](https://thequiktools.com/writing): Free offline paraphraser (10 modes), grammar checker, AI content detector, AI humanizer, plagiarism/originality checker, translator (11 languages), summarizer, and APA/MLA/Chicago/IEEE/BibTeX citation generator.
-- [Invoice Generator & Tax Books (47 Jurisdictions)](https://thequiktools.com/invoices): Free GST, VAT, and sales tax invoice creator, purchase bills, receivables/payables ageing, statement of account, and CSV/PDF bank reconciliation.
-- [Bulk CSV to PDF & Extractor Studio](https://thequiktools.com/bulk): Generate hundreds of numbered PDFs, payslips, or certificates in one ZIP from CSV/Excel, or extract structured CSV tables from folders of files.
-- [Email Signature Generator (26 Layouts)](https://thequiktools.com/emailsig): Free responsive inline-CSS HTML email signature maker with one-click rich copy for Gmail and Outlook.
-- [Scan & Online OCR Converter](https://thequiktools.com/scan): Free client-side Tesseract OCR image-to-text extractor, page perspective cleanup, and document attachment workflow.
-- [File Metadata & AES-256 PDF Protection](https://thequiktools.com/filetools): Inspect, edit, or strip PDF and PNG metadata, clone metadata blocks, protect PDFs with AES-256 encryption and permissions, or run local password recovery.
-- [Guided Country Document Setup](https://thequiktools.com/guide): Country-aware document checklists and curated visa, immigration, HR onboarding, and tax packs.
+- [QuikTools Overview](https://howbowdat.com/): Landing suite overview covering free online PDF, image, document, invoice, bulk CSV, writing, and Local AI tools.
+- [Quik Local AI Chat & Document Assistant](https://howbowdat.com/local-ai): Private in-browser AI assistant (WebLLM WebGPU + Transformers.js ONNX WASM) with conversational document creation, inline signature pad, and text editing.
+- [Document & Template Generator (312 Templates)](https://howbowdat.com/services): Free printable payslip generator, offer letter, joining letter, relieving letter, NDA, rent agreement, and certificate maker across 14 categories with PDF/PNG/JPG/HTML export.
+- [PDF Studio (27 PDF Tools)](https://howbowdat.com/pdftools): Free online PDF editor without watermarks, PDF compressor, exact KB/MB fit-to-size, permanent pixel-flattened redactor, merger, splitter, cropper, form creator, and PDF-to-Word converter.
+- [Image Studio & AI Background Remover (15 Tools)](https://howbowdat.com/imagestudio): Open-source AI background remover (`@imgly/background-removal`), target-KB image compressor, passport & ID card print sheet maker, image stitcher, HEIC converter, UI phone mockups, and EXIF stripper.
+- [AI Writing Tools (8 Offline Utilities)](https://howbowdat.com/writing): Free offline paraphraser (10 modes), grammar checker, AI content detector, AI humanizer, plagiarism/originality checker, translator (11 languages), summarizer, and APA/MLA/Chicago/IEEE/BibTeX citation generator.
+- [Invoice Generator & Tax Books (47 Jurisdictions)](https://howbowdat.com/invoices): Free GST, VAT, and sales tax invoice creator, purchase bills, receivables/payables ageing, statement of account, and CSV/PDF bank reconciliation.
+- [Bulk CSV to PDF & Extractor Studio](https://howbowdat.com/bulk): Generate hundreds of numbered PDFs, payslips, or certificates in one ZIP from CSV/Excel, or extract structured CSV tables from folders of files.
+- [Email Signature Generator (26 Layouts)](https://howbowdat.com/emailsig): Free responsive inline-CSS HTML email signature maker with one-click rich copy for Gmail and Outlook.
+- [Scan & Online OCR Converter](https://howbowdat.com/scan): Free client-side Tesseract OCR image-to-text extractor, page perspective cleanup, and document attachment workflow.
+- [File Metadata & AES-256 PDF Protection](https://howbowdat.com/filetools): Inspect, edit, or strip PDF and PNG metadata, clone metadata blocks, protect PDFs with AES-256 encryption and permissions, or run local password recovery.
+- [Guided Country Document Setup](https://howbowdat.com/guide): Country-aware document checklists and curated visa, immigration, HR onboarding, and tax packs.
 
 ## Popular Single-Purpose Tool Pages
 
-- [Free Online PDF Editor](https://thequiktools.com/pdftools/editor): Add text, whiteout, images, shapes, and handwritten signatures to any PDF locally.
-- [Compress PDF Online Free](https://thequiktools.com/pdftools/compress): Shrink PDF file size without watermarks or server uploads.
-- [Fit PDF to Exact Size (KB / MB)](https://thequiktools.com/pdftools/targetcompress): Automatically compress PDF pages to meet government or portal upload limits like 200 KB or 2 MB.
-- [Permanent PDF Redactor](https://thequiktools.com/pdftools/redact): Black out sensitive details and flatten pages into clean raster PDFs so redacted text cannot be copied.
-- [Merge & Split PDF](https://thequiktools.com/pdftools/merge): Combine, reorder, split by pages, bookmarks, size, or text markers in the browser.
-- [Fill & Sign PDF Free](https://thequiktools.com/pdftools/fillsign): Draw, type, or place saved signatures and dates onto PDFs with instant download.
-- [Free AI Background Remover](https://thequiktools.com/imagestudio/bg): Erase image backgrounds cleanly with edge de-halo and export transparent PNGs or solid studio backdrops.
-- [Passport Photo & ID Card Sheet Maker](https://thequiktools.com/imagestudio/passport): Lay out 35x45mm, US 2x2 inch passport photos, and front/back ID cards onto printable 4x6 or A4 sheets.
-- [Compress Image to Exact KB](https://thequiktools.com/imagestudio/compress): Compress JPG, PNG, and WebP photos to exact KB/MB portal targets offline.
-- [Free AI Paraphraser](https://thequiktools.com/writing/paraphraser): Rewrite sentences across Standard, Fluency, Humanize, Formal, Academic, Simple, Creative, Expand, and Shorten modes.
-- [Free AI Humanizer & Detector](https://thequiktools.com/writing/humanizer): Reduce robotic AI phrasing and scan text burstiness locally.
+- [Free Online PDF Editor](https://howbowdat.com/pdftools/editor): Add text, whiteout, images, shapes, and handwritten signatures to any PDF locally.
+- [Compress PDF Online Free](https://howbowdat.com/pdftools/compress): Shrink PDF file size without watermarks or server uploads.
+- [Fit PDF to Exact Size (KB / MB)](https://howbowdat.com/pdftools/targetcompress): Automatically compress PDF pages to meet government or portal upload limits like 200 KB or 2 MB.
+- [Permanent PDF Redactor](https://howbowdat.com/pdftools/redact): Black out sensitive details and flatten pages into clean raster PDFs so redacted text cannot be copied.
+- [Merge & Split PDF](https://howbowdat.com/pdftools/merge): Combine, reorder, split by pages, bookmarks, size, or text markers in the browser.
+- [Fill & Sign PDF Free](https://howbowdat.com/pdftools/fillsign): Draw, type, or place saved signatures and dates onto PDFs with instant download.
+- [Free AI Background Remover](https://howbowdat.com/imagestudio/bg): Erase image backgrounds cleanly with edge de-halo and export transparent PNGs or solid studio backdrops.
+- [Passport Photo & ID Card Sheet Maker](https://howbowdat.com/imagestudio/passport): Lay out 35x45mm, US 2x2 inch passport photos, and front/back ID cards onto printable 4x6 or A4 sheets.
+- [Compress Image to Exact KB](https://howbowdat.com/imagestudio/compress): Compress JPG, PNG, and WebP photos to exact KB/MB portal targets offline.
+- [Free AI Paraphraser](https://howbowdat.com/writing/paraphraser): Rewrite sentences across Standard, Fluency, Humanize, Formal, Academic, Simple, Creative, Expand, and Shorten modes.
+- [Free AI Humanizer & Detector](https://howbowdat.com/writing/humanizer): Reduce robotic AI phrasing and scan text burstiness locally.
 
 ## Tool Directory & Detail Pages
 
-- [All QuikTools Tools](https://thequiktools.com/tools): Directory of every tool with a short guide for each.
-- [Local AI](https://thequiktools.com/tools/local-ai): Private browser AI chat for drafting, editing, and summarizing.
-- [Document Generator](https://thequiktools.com/tools/doc-generator): Printable payslips, letters, agreements, and certificates.
-- [Writing Tools](https://thequiktools.com/tools/writing-tools): Paraphraser, grammar checker, humanizer, summarizer, and citations.
-- [Prompt Generator](https://thequiktools.com/tools/prompt-generator) and [Prompt Generator studio](https://thequiktools.com/promptgen): Build detailed prompts by clicking word choices.
-- [Invoicing](https://thequiktools.com/tools/invoicing): Invoices, bills, statements, and reconciliation across 47 regions.
-- [Bulk Create](https://thequiktools.com/tools/bulk-create): CSV to PDF batches and folder-to-CSV extraction.
-- [Guided Setup](https://thequiktools.com/tools/guided-setup): Country-aware checklists and document packs.
-- [Email Signature](https://thequiktools.com/tools/email-signature): HTML signatures for Gmail and Outlook.
-- [PDF Studio](https://thequiktools.com/tools/pdf-studio): Edit, compress, sign, redact, merge, and split PDFs.
-- [Image Studio](https://thequiktools.com/tools/image-studio): Background remover, ID photos, and exact-size compression.
-- [Scan & OCR](https://thequiktools.com/tools/scan-ocr): Document scanner and image-to-text converter.
-- [File Tools](https://thequiktools.com/tools/file-tools): Metadata editor, EXIF stripper, and AES-256 PDF protection.
+- [All QuikTools Tools](https://howbowdat.com/tools): Directory of every tool with a short guide for each.
+- [Local AI](https://howbowdat.com/tools/local-ai): Private browser AI chat for drafting, editing, and summarizing.
+- [Document Generator](https://howbowdat.com/tools/doc-generator): Printable payslips, letters, agreements, and certificates.
+- [Writing Tools](https://howbowdat.com/tools/writing-tools): Paraphraser, grammar checker, humanizer, summarizer, and citations.
+- [Prompt Generator](https://howbowdat.com/tools/prompt-generator) and [Prompt Generator studio](https://howbowdat.com/promptgen): Build detailed prompts by clicking word choices.
+- [Invoicing](https://howbowdat.com/tools/invoicing): Invoices, bills, statements, and reconciliation across 47 regions.
+- [Bulk Create](https://howbowdat.com/tools/bulk-create): CSV to PDF batches and folder-to-CSV extraction.
+- [Guided Setup](https://howbowdat.com/tools/guided-setup): Country-aware checklists and document packs.
+- [Email Signature](https://howbowdat.com/tools/email-signature): HTML signatures for Gmail and Outlook.
+- [PDF Studio](https://howbowdat.com/tools/pdf-studio): Edit, compress, sign, redact, merge, and split PDFs.
+- [Image Studio](https://howbowdat.com/tools/image-studio): Background remover, ID photos, and exact-size compression.
+- [Scan & OCR](https://howbowdat.com/tools/scan-ocr): Document scanner and image-to-text converter.
+- [File Tools](https://howbowdat.com/tools/file-tools): Metadata editor, EXIF stripper, and AES-256 PDF protection.
 
 ## Documentation & Reference
 
-- [Full LLM Reference (Markdown)](https://thequiktools.com/llms-full.txt): Detailed inventory of all QuikTools modules, 312 templates, export formats, Local AI models, and browser-native privacy architecture.
-- [Terms & Zero-Upload Privacy Policy](https://thequiktools.com/terms): Plain-language explanation of browser storage, optional WebAuthn passkeys, and file handling.
+- [Full LLM Reference (Markdown)](https://howbowdat.com/llms-full.txt): Detailed inventory of all QuikTools modules, 312 templates, export formats, Local AI models, and browser-native privacy architecture.
+- [Terms & Zero-Upload Privacy Policy](https://howbowdat.com/terms): Plain-language explanation of browser storage, optional WebAuthn passkeys, and file handling.

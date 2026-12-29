@@ -71,23 +71,26 @@
     return loading;
   }
 
-  function placeholder(el) {
-    el.innerHTML = '<div class="ad-ph"><span>Advertisement</span><b>Ad space</b><small>Your Google Ads unit will show here.</small></div>';
-    el.dataset.adState = 'placeholder';
+  function clearSlot(el) {
+    /* No fake placeholder boxes: an empty slot stays hidden until a real unit exists. */
+    el.innerHTML = '';
+    el.hidden = true;
+    el.dataset.adState = 'empty';
   }
 
   function mount(el, cfg) {
     const key = el.dataset.adSlot || 'rail';
     const slot = cfg.slots[key] || (key === 'float' ? (cfg.slots.page || cfg.slots.rail) : '') || '';
-    if (!cfg.client || !slot || !consentAllows()) { placeholder(el); return; }
+    if (!cfg.client || !slot || !consentAllows()) { clearSlot(el); return; }
     el.innerHTML = '';
+    el.hidden = false;
     const ins = document.createElement('ins');
     ins.className = 'adsbygoogle';
     ins.style.display = 'block';
     ins.dataset.adClient = cfg.client;
     ins.dataset.adSlot = slot;
     ins.dataset.adFormat = 'auto';
-    ins.dataset.fullWidthResponsive = 'false';
+    ins.dataset.fullWidthResponsive = 'true';
     el.appendChild(ins);
     el.dataset.adState = 'mounted';
     try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (err) { /* the script may be blocked */ }
@@ -144,6 +147,7 @@
       return;
     }
     const cfg = await loadConfig();
+    if (!cfg.client || !cfg.slots.float) return;
     if (floatCard || !floatDue() || floatBusy()) return;
     if (cfg.client && cfg.script) await loadScript(cfg.script);
 
@@ -186,13 +190,13 @@
 
   let scheduled = 0;
   async function hydrate() {
-    if (!consentAllows()) return;
-    const cfg = await loadConfig();
     const boxes = Array.from(document.querySelectorAll('.ad-slot[data-ad-slot]'));
     if (!boxes.length) return;
-    if (cfg.client && cfg.script) await loadScript(cfg.script);
+    if (!consentAllows()) { boxes.forEach(clearSlot); return; }
+    const cfg = await loadConfig();
+    if (cfg.client && cfg.script && (cfg.slots.rail || cfg.slots.page)) await loadScript(cfg.script);
     boxes.forEach((el) => {
-      if (el.dataset.adState) return;
+      if (el.dataset.adState === 'mounted') return;
       mount(el, cfg);
     });
   }

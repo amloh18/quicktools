@@ -777,7 +777,7 @@ app.get('/api/health', rateLimit('health', 120, 60000), async (req, res) => {
 app.get('/api/config', (req, res) => {
   const env = process.env;
   const script = String(env.GOOGLE_ADS_SCRIPT || env.GOOGLE_ADS_LINK || env.ADSENSE_SCRIPT || '').trim();
-  let client = String(env.GOOGLE_ADS_CLIENT || env.ADSENSE_CLIENT || '').trim();
+  let client = String(env.GOOGLE_ADS_CLIENT || env.ADSENSE_CLIENT || 'ca-pub-1184207247928913').trim();
   if (!client && script) {
     const match = /[?&]client=([^&]+)/.exec(script);
     if (match) client = decodeURIComponent(match[1]);

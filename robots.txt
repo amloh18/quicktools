@@ -1,4 +1,4 @@
-# Robots directives for QuikTools (https://thequiktools.com)
+# Robots directives for QuikTools (https://howbowdat.com)
 # Static assets (.js, .css, images, fonts) remain crawlable so Googlebot and AI
 # search crawlers can render every single-page application tool route cleanly.
 
@@ -95,6 +95,6 @@ Disallow: /sessions
 Disallow: /new/
 Disallow: /doc/
 
-Sitemap: https://thequiktools.com/sitemap.xml
-# LLM Discovery: https://thequiktools.com/llms.txt
-# Complete LLM Reference: https://thequiktools.com/llms-full.txt
+Sitemap: https://howbowdat.com/sitemap.xml
+# LLM Discovery: https://howbowdat.com/llms.txt
+# Complete LLM Reference: https://howbowdat.com/llms-full.txt

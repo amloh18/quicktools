@@ -1,13 +1,26 @@
 /* ============================================================
    QuikTools — consent gate for third-party services
-   Google Fonts and Google AdSense are not loaded until the visitor
-   says yes. The choice is stored in localStorage under qd_consent.
+   Google AdSense loads with Google Consent Mode defaults set to
+   denied (ad storage, ad user data, ad personalisation). Google
+   Fonts and personalised ads only start after the visitor agrees.
+   The choice is stored in localStorage under qd_consent.
    ============================================================ */
 'use strict';
 
 (function () {
   const KEY = 'qd_consent';
   const FONT_URL = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap';
+
+  /* Google Consent Mode v2: denied until the visitor accepts. The external
+     AdSense script reads this queue when it loads. */
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = window.gtag || function gtag() { window.dataLayer.push(arguments); };
+  window.gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'denied',
+  });
 
   function readChoice() {
     try { return localStorage.getItem(KEY) || ''; } catch (err) { return ''; }
@@ -19,6 +32,15 @@
 
   function allowsAds() {
     return readChoice() === 'granted';
+  }
+
+  function grantConsent() {
+    window.gtag('consent', 'update', {
+      ad_storage: 'granted',
+      ad_user_data: 'granted',
+      ad_personalization: 'granted',
+      analytics_storage: 'denied',
+    });
   }
 
   function loadFonts() {
@@ -41,6 +63,7 @@
 
   function apply(choice, announce) {
     if (choice === 'granted') {
+      grantConsent();
       loadFonts();
       if (announce) window.dispatchEvent(new CustomEvent('qd:consent', { detail: { granted: true } }));
     }
@@ -58,7 +81,7 @@
     banner.className = 'qd-consent';
     banner.setAttribute('role', 'dialog');
     banner.setAttribute('aria-label', 'Privacy choices');
-    banner.innerHTML = '<p><b>Your choice.</b> QuikTools runs in your browser. To keep it free, the site can load Google Fonts and Google ads. Nothing loads until you accept. <a href="#/terms">Privacy notes</a></p>'
+    banner.innerHTML = '<p><b>Your choice.</b> QuikTools runs in your browser. To keep it free, the site uses Google AdSense ads. Accept to allow ad cookies, personalised ads and Google Fonts. <a href="#/privacy">Privacy Policy</a></p>'
       + '<div class="qd-consent-actions"><button class="btn mini primary" type="button" data-consent="granted">Accept</button><button class="btn mini" type="button" data-consent="denied">Decline</button></div>';
     document.body.appendChild(banner);
     banner.addEventListener('click', (event) => {

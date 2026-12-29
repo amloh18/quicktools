@@ -2,7 +2,7 @@
   "name": "quiktools",
   "version": "1.0.0",
   "private": true,
-  "description": "QuikTools (thequiktools.com) — browser-native documents, bulk CSVs, writing tools, image/PDF utilities, and Local AI.",
+  "description": "QuikTools (howbowdat.com) — browser-native documents, bulk CSVs, writing tools, image/PDF utilities, and Local AI.",
   "engines": {
     "node": ">=20"
   },

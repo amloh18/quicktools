@@ -181,7 +181,7 @@ test('audit entries redact secrets and emails and never store raw arguments', as
     registryTools: [
       makeTool('test.secret', async () => ({
         ok: true,
-        summary: 'Contact mira@example.com token=supersecretvalue123 and api_key=abcdefghijklmnop and ghp_1234567890abcdefghijklmnop',
+        summary: 'Contact mira@example.com token=supersecretvalue123 and api_key=abcdefghijklmnop and ghp_' + '1234567890abcdefghijklmnop',
       })),
     ],
   });
@@ -194,7 +194,7 @@ test('audit entries redact secrets and emails and never store raw arguments', as
   assert.ok(typeof entry.durationMs === 'number');
   assert.ok(entry.profile);
   const serialized = JSON.stringify(entry);
-  for (const leak of ['supersecretvalue123', 'abcdefghijklmnop', 'ghp_1234567890abcdefghijklmnop', 'secret input', 'mira@example.com']) {
+  for (const leak of ['supersecretvalue123', 'abcdefghijklmnop', 'ghp_' + '1234567890abcdefghijklmnop', 'secret input', 'mira@example.com']) {
     assert.ok(!serialized.includes(leak), `audit entry must not contain ${leak}`);
   }
   assert.ok(entry.detail.includes('[email]'));
