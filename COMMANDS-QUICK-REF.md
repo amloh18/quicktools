@@ -19,7 +19,7 @@ or ask in plain words and the router selects the tool. Commands run without a mo
 ## All tool commands
 
 ```text
-Local tools and commands (54 tools).
+Local tools and commands (55 tools).
 Each tool runs locally; typing /help shows quick studio shortcuts.
 
 Workspace (people, branding, invoicing):
@@ -27,6 +27,7 @@ Workspace (people, branding, invoicing):
   /people-get — Get one person from the workspace by id or name.
   /branding-get_profile — Get the workspace branding profile (company name, address, tax ids, contact details…
   /invoice-create_complete — Create a complete draft invoice or bill end to end: looks up the person/customer, a…
+  /email_signature-create — Create a copy-ready inline-CSS HTML email signature for Gmail or Outlook from a nam…
 
 Documents (letters, payslips, certificates, bulk):
   /docs-generate_for_person — Create a draft document (joining letter, payslip, offer letter, NDA, certificate an…

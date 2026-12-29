@@ -1448,7 +1448,7 @@ input.ds-field-ai,textarea.ds-field-ai,select.ds-field-ai{
   .lai-chev-btn .lai-chev-text{display:none}
   .lai-send-btn,.lai-stop-btn{padding:6px 11px;min-height:32px;min-width:36px;gap:0}
   .lai-send-btn .lai-btn-text,.lai-stop-btn .lai-btn-text{display:none}
-  .lai-compose-foot{display:none}
+  .lai-compose-foot{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 8px;font-size:9.5px;padding:4px 2px 0;text-align:center}
 
   /* Thread and document bar */
   .lai-thread{padding:6px 2px}
@@ -1467,3 +1467,272 @@ input.ds-field-ai,textarea.ds-field-ai,select.ds-field-ai{
   body:not([data-view="local-ai"]) .qd-ai-float-pill{display:none}
   body:not([data-view="local-ai"]) .qd-ai-float-ring{width:48px;height:48px}
 }
+
+/* ============================================================
+   Open WebUI-style chat surface (#/local-ai) + right chat sidebar
+   ============================================================ */
+.lai-page .lai-chat-shell{position:relative;gap:12px}
+.lai-page .lai-surface{background:var(--ax-bg)}
+.lai-page.is-dragging .lai-surface{box-shadow:inset 0 0 0 2px var(--ax-accent);border-radius:18px}
+
+/* Header: model selector and history toggle */
+.lai-model-pill{
+  display:inline-flex;align-items:center;gap:6px;max-width:236px;min-width:0;
+  padding:4px 8px;border:1px solid var(--ax-line);border-radius:10px;background:var(--ax-surface);
+}
+.lai-model-dot{width:7px;height:7px;border-radius:50%;background:var(--ax-line-strong);flex:0 0 auto}
+.lai-model-dot.is-ready{background:#16a34a}
+.lai-model-dot.is-downloading,.lai-model-dot.is-thinking{background:#d97706}
+.lai-model-dot.is-error{background:#dc2626}
+.lai-model-select{
+  border:0;background:transparent;box-shadow:none;padding:0 2px;min-width:0;max-width:196px;
+  font:inherit;font-size:11.5px;font-weight:620;color:var(--ax-ink);cursor:pointer;text-overflow:ellipsis;
+}
+.lai-model-select:focus{outline:none;box-shadow:none}
+.lai-history-btn[aria-expanded="true"]{background:var(--ax-surface-2);border-color:var(--ax-line-strong)}
+
+/* Empty state */
+.lai-page .lai-center-stage{gap:14px;padding:22px 10px 26px}
+.lai-page .lai-hero-head{max-width:620px;gap:8px}
+.lai-page .lai-hero-head h1{font-size:clamp(1.7rem,3vw,2.25rem);font-weight:700;letter-spacing:-.03em}
+.lai-page .lai-hero-head p{font-size:13.5px;line-height:1.55;max-width:560px}
+.lai-page .lai-starters{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+  width:100%;max-width:760px;justify-content:stretch;
+}
+.lai-page .lai-starter{
+  text-align:left;padding:11px 13px;border-radius:12px;border:1px solid var(--ax-line);
+  background:var(--ax-surface);color:var(--ax-ink);font-size:12px;font-weight:560;
+  white-space:normal;line-height:1.35;
+}
+.lai-page .lai-starter:hover{border-color:var(--ax-line-strong);background:var(--ax-surface-2)}
+.lai-page .lai-chat-shell.is-idle .lai-filters-bar,
+.lai-page .lai-chat-shell.is-idle .lai-filters-bar.is-compact,
+.lai-page .lai-chat-shell.is-idle .lai-compose-box.is-centered,
+.lai-page .lai-chat-shell.is-idle .lai-banner-stack{max-width:760px}
+.lai-page .lai-chat-shell.is-idle .lai-filters-bar + .lai-compose-box{margin-top:0}
+
+/* Thread and messages */
+.lai-page .lai-thread{
+  width:100%;max-width:820px;padding:18px 20px 26px;gap:22px;
+  scrollbar-width:thin;scrollbar-color:var(--ax-line-strong) transparent;
+}
+.lai-page .lai-thread::-webkit-scrollbar{display:block;width:8px;height:8px}
+.lai-page .lai-thread::-webkit-scrollbar-thumb{background:var(--ax-line-strong);border-radius:999px}
+.lai-page .lai-msg{gap:12px;align-items:flex-start}
+.lai-page .lai-msg.is-assistant{width:100%}
+.lai-page .lai-msg-avatar{position:static;flex:0 0 auto;width:32px;height:32px;margin-top:2px}
+.lai-page .lai-msg-pip .pet-svg{width:32px;height:32px}
+.lai-page .lai-bubble{padding:0;border-radius:0;font-size:14px;line-height:1.65}
+.lai-page .lai-bubble.is-assistant{flex:1 1 auto;min-width:0;width:auto;background:transparent;border:0;padding:0;color:var(--ax-ink)}
+.lai-page .lai-bubble.is-user{
+  max-width:min(680px,82%);padding:10px 14px 11px;border-radius:18px 18px 5px 18px;
+  background:var(--ax-surface-2);border:1px solid var(--ax-line);color:var(--ax-ink);
+  box-shadow:0 1px 2px rgba(22,22,5,.04);
+}
+.lai-page .lai-bubble.is-user .lai-msg-meta{color:var(--ax-muted);font-size:10.5px;margin-bottom:2px}
+.lai-page .lai-bubble.is-user .lai-msg-role{font-weight:650;letter-spacing:.01em}
+.lai-page .lai-bubble.is-user .lai-icon-btn{color:var(--ax-muted)}
+.lai-page .lai-bubble.is-user .lai-icon-btn:hover{background:var(--ax-surface);color:var(--ax-ink)}
+.lai-page .lai-bubble.is-user .lai-inline-textarea{background:var(--ax-surface);border-color:var(--ax-line-strong);color:var(--ax-ink)}
+.lai-page .lai-bubble.is-user .lai-inline-textarea:focus{border-color:var(--ax-ink)}
+.lai-page .lai-bubble.is-user .lai-inline-edit-btns .btn.primary{background:#161605;color:#F5F4ED;border-color:#161605}
+.lai-page .lai-bubble.is-user .lai-inline-edit-btns .btn:not(.primary):not(.ghost){background:var(--ax-surface);color:var(--ax-ink);border-color:var(--ax-line)}
+.lai-page .lai-bubble.is-user .lai-inline-edit-btns .btn.ghost{color:var(--ax-muted)}
+.lai-page .lai-bubble.is-user .lai-inline-edit-btns .btn.ghost:hover{background:var(--ax-surface);color:var(--ax-ink)}
+.lai-page .lai-bubble.is-user p{font-size:13.5px;line-height:1.55}
+.lai-page .lai-msg-meta{margin-bottom:4px;min-height:20px;font-size:11.5px}
+.lai-page .lai-msg-meta b{font-weight:650;color:var(--ax-ink)}
+.lai-page .lai-msg-writing{font-size:10.5px;color:var(--ax-muted);animation:qdLaiPulse 1.2s ease-in-out infinite}
+@keyframes qdLaiPulse{0%,100%{opacity:.45}50%{opacity:1}}
+.lai-page .lai-msg-text{font-size:14px;line-height:1.68;white-space:pre-wrap;word-break:break-word}
+.lai-page .lai-msg-text a{color:var(--ax-accent-strong,var(--ax-ink));text-decoration:underline;text-underline-offset:2px}
+.lai-page .lai-msg-text code{font-family:var(--ax-mono,ui-monospace,monospace);font-size:12px;padding:1.5px 5px;border-radius:5px;background:rgba(22,22,5,.07)}
+.lai-page .lai-msg-text strong.lai-h{display:block;margin:10px 0 2px;font-size:14.5px}
+.lai-page .lai-msg-text .lai-li{color:var(--ax-muted);font-weight:700}
+.lai-page .lai-code{margin:10px 0;border:1px solid var(--ax-line);border-radius:12px;overflow:hidden;background:#1c1b17;color:#f5f4ed;white-space:normal}
+.lai-page .lai-code-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:#272620;border-bottom:1px solid rgba(245,244,237,.1)}
+.lai-page .lai-code-lang{font-size:10.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:rgba(245,244,237,.62)}
+.lai-page .lai-code-copy{border:1px solid rgba(245,244,237,.2);background:transparent;color:rgba(245,244,237,.82);border-radius:7px;padding:2px 8px;font:inherit;font-size:10.5px;font-weight:600;cursor:pointer}
+.lai-page .lai-code-copy:hover{background:rgba(245,244,237,.12);color:#fff}
+.lai-page .lai-code pre{margin:0;padding:11px 12px;overflow-x:auto;white-space:pre;font-family:var(--ax-mono,ui-monospace,monospace);font-size:12px;line-height:1.55}
+.lai-page .lai-code code{padding:0;background:transparent;color:inherit;font-size:inherit;border-radius:0}
+
+/* Reply action row (Open WebUI style, below the reply) */
+.lai-page .lai-msg-actions{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-top:8px;min-height:28px}
+.lai-action-btn{
+  display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;border-radius:8px;
+  padding:4px 7px;color:var(--ax-muted);font:inherit;font-size:11px;font-weight:580;cursor:pointer;
+}
+.lai-action-btn:hover{background:var(--ax-surface-2);color:var(--ax-ink)}
+.lai-action-btn .ico{width:13.5px;height:13.5px}
+.lai-page .lai-msg-hover-actions{opacity:.55}
+.lai-page .lai-msg:hover .lai-msg-hover-actions,.lai-page .lai-msg:focus-within .lai-msg-hover-actions{opacity:1}
+
+/* Composer */
+.lai-page .lai-chat-shell.is-active .lai-filters-bar,
+.lai-page .lai-chat-shell.is-active .lai-filters-bar.is-compact,
+.lai-page .lai-chat-shell.is-active .lai-compose-box.is-docked,
+.lai-page .lai-chat-shell.is-active .lai-banner-stack{max-width:800px}
+.lai-page .lai-chat-shell.is-active .lai-filters-bar{gap:6px;margin-top:2px}
+.lai-page .lai-chat-shell.is-active .lai-modes{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+.lai-page .lai-chat-shell.is-active .lai-modes::-webkit-scrollbar{display:none}
+.lai-page .lai-mode-chip{padding:5px 10px;font-size:11px;background:transparent;border-color:transparent;color:var(--ax-muted)}
+.lai-page .lai-mode-chip:hover{background:var(--ax-surface-2);color:var(--ax-ink);border-color:var(--ax-line)}
+.lai-page .lai-mode-chip.is-on{background:var(--ax-surface-2);border-color:var(--ax-line-strong);color:var(--ax-ink)}
+.lai-page .lai-compose-box{
+  border:1px solid var(--ax-line);border-radius:18px;padding:12px 14px 10px;gap:7px;
+  background:var(--ax-surface);box-shadow:0 3px 18px rgba(22,22,5,.07),0 1px 3px rgba(22,22,5,.04);
+}
+.lai-page .lai-compose-box:focus-within{border-color:var(--ax-line-strong);box-shadow:0 6px 26px rgba(22,22,5,.1),0 1px 4px rgba(22,22,5,.05)}
+.lai-page .lai-chat-input{font-size:14px;line-height:1.55;min-height:46px;max-height:220px;padding:2px 1px;overflow-y:auto}
+.lai-page .lai-compose-btns{gap:6px;flex-wrap:nowrap}
+.lai-page .lai-compose-left,.lai-page .lai-compose-right{gap:2px;flex-wrap:wrap;min-width:0}
+.lai-page .lai-compose-right{margin-left:auto;flex-wrap:nowrap}
+.lai-page .lai-send-btn{border-radius:12px;min-height:34px;padding:7px 16px;font-weight:650}
+.lai-page .lai-stop-btn{border-radius:12px;min-height:34px;padding:7px 14px}
+.lai-page .lai-compose-foot{font-size:10.5px;padding:0 2px;opacity:.9}
+.lai-page .lai-chev-btn{padding:5px 8px;border-radius:9px;color:var(--ax-muted);font-size:11px;font-weight:600}
+.lai-page .lai-chev-btn:hover{background:var(--ax-surface-2);color:var(--ax-ink)}
+
+/* Scroll to latest */
+.lai-scroll-bottom{
+  position:absolute;left:50%;bottom:168px;transform:translateX(-50%);z-index:5;
+  width:34px;height:34px;border-radius:50%;border:1px solid var(--ax-line-strong);
+  background:var(--ax-surface);color:var(--ax-ink);display:grid;place-items:center;
+  padding:0;cursor:pointer;box-shadow:var(--ax-shadow-sm);
+}
+.lai-scroll-bottom:hover{background:var(--ax-surface-2)}
+.lai-scroll-bottom[hidden]{display:none}
+.lai-scroll-bottom .ico{width:15px;height:15px}
+
+/* ---- Right sidebar: Chats + Controls ---- */
+.chat-side-panel .chat-side-head{padding:10px 10px 10px 12px;gap:8px}
+.chat-side-tabs{
+  display:inline-flex;align-items:center;gap:2px;padding:3px;flex:1 1 auto;min-width:0;
+  border:1px solid var(--ax-line);border-radius:10px;background:var(--ax-surface-2);
+}
+.chat-side-tab{
+  flex:1 1 0;min-width:0;border:0;background:transparent;border-radius:7px;padding:5px 10px;
+  font:inherit;font-size:12px;font-weight:650;color:var(--ax-muted);cursor:pointer;
+  transition:background .14s,color .14s;
+}
+.chat-side-tab:hover{color:var(--ax-ink)}
+.chat-side-tab.is-on{background:var(--ax-surface);color:var(--ax-ink);box-shadow:var(--ax-shadow-sm)}
+.chat-side-search{padding:10px 12px 6px}
+.chat-history-list{padding:4px 8px 18px}
+.chat-hist-group h3{
+  margin:10px 6px 4px;font-size:10px;font-weight:700;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--ax-muted);
+}
+.chat-hist-row{display:flex;align-items:center;gap:2px;border-radius:10px;transition:background .12s}
+.chat-hist-row:hover{background:var(--ax-surface-2)}
+.chat-hist-row.is-active{background:var(--ax-surface-2);box-shadow:inset 0 0 0 1px var(--ax-line)}
+.chat-hist-open{
+  flex:1 1 auto;min-width:0;border:0;background:transparent;text-align:left;cursor:pointer;
+  display:flex;flex-direction:column;gap:1px;padding:7px 8px;border-radius:10px;color:var(--ax-ink);
+}
+.chat-hist-title{font-size:12.5px;font-weight:600;color:var(--ax-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.chat-hist-open small{font-size:10px;color:var(--ax-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-hist-actions{display:flex;align-items:center;gap:1px;padding-right:4px;opacity:0;transition:opacity .12s;flex:0 0 auto}
+.chat-hist-row:hover .chat-hist-actions,.chat-hist-row:focus-within .chat-hist-actions,.chat-hist-row.is-active .chat-hist-actions{opacity:1}
+@media (hover:none){.chat-hist-actions{opacity:1}}
+.chat-hist-act{
+  width:24px;height:24px;border:0;background:transparent;border-radius:7px;color:var(--ax-muted);
+  display:grid;place-items:center;padding:0;cursor:pointer;
+}
+.chat-hist-act:hover{background:var(--ax-surface);color:var(--ax-ink)}
+.chat-hist-act .ico{width:13px;height:13px}
+.chat-hist-rename{
+  flex:1 1 auto;min-width:0;width:100%;margin:2px 0;border:1px solid var(--ax-accent,var(--ax-ink));
+  border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;background:var(--ax-surface);color:var(--ax-ink);
+}
+.chat-hist-empty{padding:28px 16px;text-align:center;display:flex;flex-direction:column;gap:5px}
+.chat-hist-empty b{font-size:12.5px;color:var(--ax-ink)}
+.chat-hist-empty small{font-size:11px;line-height:1.5;color:var(--ax-muted)}
+
+.chat-side-scroll{flex:1 1 0;min-height:0;overflow-y:auto}
+.chat-ctrl-body{padding:12px 12px 22px;display:flex;flex-direction:column;gap:15px}
+.chat-ctrl-sec h4{
+  margin:0 0 6px;font-size:10.5px;font-weight:700;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--ax-muted);
+}
+.chat-ctrl-models{display:flex;flex-direction:column;gap:4px}
+.chat-ctrl-model{
+  display:flex;flex-direction:column;gap:1px;text-align:left;padding:7px 9px;border-radius:10px;
+  border:1px solid var(--ax-line);background:var(--ax-surface);color:var(--ax-ink);font:inherit;cursor:pointer;
+}
+.chat-ctrl-model:hover{background:var(--ax-surface-2)}
+.chat-ctrl-model.is-on{border-color:var(--ax-ink);background:var(--ax-surface-2)}
+.chat-ctrl-model b{font-size:11.5px;font-weight:620}
+.chat-ctrl-model small{font-size:10px;color:var(--ax-muted)}
+.chat-ctrl-select{
+  width:100%;border:1px solid var(--ax-line);border-radius:9px;background:var(--ax-surface);
+  color:var(--ax-ink);padding:7px 9px;font:inherit;font-size:12px;cursor:pointer;
+}
+.chat-ctrl-pills{display:flex;flex-wrap:wrap;gap:4px}
+.chat-ctrl-pill{
+  border:1px solid var(--ax-line);background:var(--ax-surface);border-radius:999px;
+  padding:4px 10px;font:inherit;font-size:11px;font-weight:600;color:var(--ax-ink-2);cursor:pointer;
+}
+.chat-ctrl-pill:hover{background:var(--ax-surface-2);color:var(--ax-ink)}
+.chat-ctrl-pill.is-on{background:#161605;border-color:#161605;color:#F5F4ED}
+.chat-ctrl-pill:disabled{opacity:.45;cursor:not-allowed}
+.chat-ctrl-textarea{
+  width:100%;border:1px solid var(--ax-line);border-radius:10px;background:var(--ax-surface);
+  color:var(--ax-ink);padding:8px 9px;font:inherit;font-size:12px;line-height:1.45;resize:vertical;
+}
+.chat-ctrl-textarea:focus{outline:none;border-color:var(--ax-line-strong)}
+.chat-ctrl-hint{margin:5px 0 0;font-size:10.5px;line-height:1.45;color:var(--ax-muted)}
+
+@media (max-width:900px){
+  .lai-model-pill{max-width:170px}
+  .lai-model-select{max-width:132px}
+  .lai-page .lai-thread{padding:12px 6px 20px;gap:18px}
+  .lai-page .lai-bubble.is-user{max-width:90%}
+  .lai-page .lai-starters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .lai-model-pill{max-width:118px;padding:3px 6px}
+  .lai-model-select{max-width:86px;font-size:11px}
+  .lai-page .lai-center-stage{padding:10px 2px 14px;gap:10px}
+  .lai-page .lai-starters{grid-template-columns:1fr 1fr;gap:6px}
+  .lai-page .lai-starter{padding:8px 9px;font-size:11px;white-space:normal}
+  .lai-page .lai-thread{padding:8px 2px 14px;gap:16px}
+  .lai-page .lai-msg{gap:8px}
+  .lai-page .lai-msg-avatar{width:26px;height:26px}
+  .lai-page .lai-msg-pip .pet-svg{width:26px;height:26px}
+  .lai-page .lai-bubble.is-user{max-width:92%;padding:8px 11px 9px;border-radius:16px 16px 5px 16px}
+  .lai-page .lai-msg-text{font-size:13.5px}
+  .lai-page .lai-msg-actions{gap:0;margin-top:6px}
+  .lai-action-btn{padding:5px 6px}
+  .lai-action-btn span{display:none}
+  .lai-page .lai-compose-box{padding:8px 9px 7px;border-radius:16px}
+  .lai-page .lai-compose-left{flex-wrap:nowrap}
+  .lai-page .lai-chat-input{font-size:16px;min-height:42px;padding:2px 1px 0}
+  .lai-scroll-bottom{bottom:126px}
+  .lai-page .lai-chat-shell.is-active .lai-filters-bar{padding:0 2px}
+}
+
+
+/* Helper text sits below the composer, outside the chat box. */
+.lai-page .lai-compose-foot{
+  width:100%;max-width:800px;margin:6px auto 0;padding:0 4px;
+  display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;
+  font-size:10.5px;color:var(--ax-muted);opacity:.9;
+}
+.lai-page .lai-chat-shell.is-idle .lai-compose-foot{max-width:720px}
+
+/* Runtime status dot sits inline in the chat box before the tone control. */
+.lai-runtime-dot{
+  width:9px;height:9px;flex:0 0 auto;padding:0;margin:0 3px 0 2px;border:0;border-radius:50%;
+  background:#9ca3af;cursor:pointer;transition:box-shadow .14s ease,transform .14s ease;
+}
+.lai-runtime-dot:hover{transform:scale(1.15);box-shadow:0 0 0 4px var(--ax-focus)}
+.lai-runtime-dot.is-ready{background:#16a34a}
+.lai-runtime-dot.is-error{background:#dc2626}
+/* The header runtime pill moved into the chat box dot on Local AI. */
+.lai-page .page-tools .qt-runtime-pill,
+.lai-surface .page-tools .qt-runtime-pill{display:none !important}
+/* Floating bottom-right mascot widget is removed. */
+.qd-ai-float{display:none !important}

@@ -218,6 +218,8 @@ export const INTENT_TOOLS: ToolDef[] = [
       properties: {
         blueprint: { type: 'object' },
         variantId: { type: 'string' },
+        expectedVersion: { type: 'integer' },
+        force: { type: 'boolean' },
       },
       required: ['blueprint', 'variantId'],
       additionalProperties: false,

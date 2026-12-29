@@ -610,7 +610,7 @@ export async function imageStudioBatch(args: ImageBatchArgs, ctx: ToolContext): 
 export const IMAGE_TOOLS: ToolDef[] = [
   {
     name: 'image_studio.process',
-    description: 'Edit an attached image locally without changing the original. Ops: crop (aspect "16:9" or region), resize (width/height), convert (format webp/jpeg/png with optional width/height), thumbnail (320px WebP or custom size), stitch (two or more images, horizontal/vertical), compress (quality or maxKB), strip_metadata (remove EXIF/GPS), erase_object (region to fill), remove_bg (local AI background removal), upscale (local 2x AI upscale). Returns an image artifact for preview and download.',
+    description: 'Edit an attached image locally without changing the original. Ops: crop, resize, convert, thumbnail, stitch, compress (quality/maxKB), strip_metadata (EXIF/GPS), erase_object, remove_bg (local AI), upscale (2x AI). Returns an image artifact for preview and download.',
     permission: 'write_local',
     executionLocation: 'browser',
     domains: ['image_studio'],

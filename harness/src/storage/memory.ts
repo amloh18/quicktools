@@ -17,6 +17,8 @@ export interface SavedSession {
 }
 
 export interface SaveSessionInput {
+  /** Bind a memory snapshot to a chat conversation id. */
+  id?: string;
   title?: string;
   summary: string;
   facts?: Record<string, unknown>;
@@ -51,6 +53,7 @@ export class SessionMemoryStore {
   private entries: SavedSession[] | null = null;
   private activeId: string | null = null;
   private loadedFor: UserDataStore | null = null;
+  private boundConversationId: string | null = null;
 
   constructor(private store: UserDataStore, private maxEntries = 30) {}
 
@@ -60,6 +63,13 @@ export class SessionMemoryStore {
     this.entries = null;
     this.activeId = null;
     this.loadedFor = null;
+    this.boundConversationId = null;
+  }
+
+  /** Bind memory snapshots and the active summary to one chat conversation. */
+  bindConversation(id: string | null): void {
+    this.boundConversationId = id || null;
+    this.activeId = id || null;
   }
 
   private async load(): Promise<void> {
@@ -111,8 +121,27 @@ export class SessionMemoryStore {
       if (latestAuto && latestAuto.messageCount === input.messageCount) return { ...latestAuto };
     }
     const summary = clip(input.summary || '', 2400);
+    const boundId = input.id || (input.auto ? this.boundConversationId : null);
+    const existingIdx = boundId ? this.entries.findIndex((e) => e.id === boundId) : -1;
+    if (existingIdx >= 0) {
+      const prev = this.entries[existingIdx]!;
+      if (input.auto && prev.auto && prev.messageCount === input.messageCount) return { ...prev };
+      const updated: SavedSession = {
+        ...prev,
+        title: clip(input.title || prev.title || autoTitle(summary, new Date()), 70) || 'Session',
+        summary,
+        facts: input.facts && typeof input.facts === 'object' ? { ...input.facts } : {},
+        messageCount: Math.max(0, Math.round(input.messageCount || 0)),
+        updatedAt: now,
+      };
+      this.entries.splice(existingIdx, 1);
+      this.entries.unshift(updated);
+      if (boundId === this.boundConversationId) this.activeId = updated.id;
+      await this.persist();
+      return { ...updated };
+    }
     const entry: SavedSession = {
-      id: makeId(),
+      id: boundId || makeId(),
       title: clip(input.title || autoTitle(summary, new Date()), 70) || 'Session',
       summary,
       facts: input.facts && typeof input.facts === 'object' ? { ...input.facts } : {},
@@ -122,6 +151,7 @@ export class SessionMemoryStore {
       updatedAt: now,
     };
     this.entries.unshift(entry);
+    if (boundId && boundId === this.boundConversationId) this.activeId = entry.id;
     // Replace older auto snapshots when the list grows past the cap.
     while (this.entries.length > this.maxEntries) {
       const autoIndex = this.findLastIndex((e) => Boolean(e.auto));
@@ -155,6 +185,7 @@ export class SessionMemoryStore {
     await this.load();
     this.entries = [];
     this.activeId = null;
+    this.boundConversationId = null;
     await this.persist();
   }
 

@@ -109,6 +109,7 @@ function refreshAuth(): void {
   currentAuth = next;
   userStore = createUserDataStore(next);
   sessionMemory.rebind(userStore);
+  sessionMemory.bindConversation(null);
   metrics.clear();
   prefs.clearView();
   if (sheetSession.hasActive()) sheetSession.clearView();
@@ -148,20 +149,29 @@ function createChatWorker(): LegacyWorkerLike {
 
 /* --------------------------- conversation helpers --------------------------- */
 
+function titleFromStoredMessages(messages: StoredMessage[]): string {
+  const first = messages.find((m) => m && m.role === 'user' && (m.prompt || m.text));
+  const raw = String((first && (first.prompt || first.text)) || 'New chat').replace(/\s+/g, ' ').trim();
+  return raw.length > 60 ? `${raw.slice(0, 60)}…` : (raw || 'New chat');
+}
+
 async function persistCurrentChat(messages: StoredMessage[], summaryTitle?: string): Promise<void> {
   if (!Array.isArray(messages) || !messages.length) return;
   if (!currentConversationId) currentConversationId = makeConversationId();
   const existing = await userStore.getConversation(currentConversationId);
   const now = new Date().toISOString();
+  const cleanMessages = messages.filter((m) => m && m.role).map((m) => ({ ...m, streaming: false }));
+  const keepTitle = existing && existing.title && existing.title !== 'New chat';
   const record: ConversationRecord = {
     id: currentConversationId,
-    title: (existing && existing.title) || summaryTitle || '',
+    title: keepTitle ? existing.title : (summaryTitle || titleFromStoredMessages(cleanMessages)),
     createdAt: (existing && existing.createdAt) || now,
     updatedAt: now,
-    messages: messages.filter((m) => m && m.role),
+    messages: cleanMessages,
     summary: (existing && existing.summary) || undefined,
   };
   await userStore.saveConversation(record);
+  sessionMemory.bindConversation(record.id);
 }
 
 async function loadCurrentChat(): Promise<StoredMessage[]> {
@@ -169,11 +179,48 @@ async function loadCurrentChat(): Promise<StoredMessage[]> {
   if (!conversations.length) return [];
   const latest = conversations[0]!;
   currentConversationId = latest.id;
+  sessionMemory.bindConversation(latest.id);
   return Array.isArray(latest.messages) ? latest.messages : [];
 }
 
 async function startNewPersistedChat(): Promise<void> {
   currentConversationId = '';
+  sessionMemory.bindConversation(null);
+}
+
+async function listConversations(): Promise<ConversationRecord[]> {
+  return userStore.getConversations();
+}
+
+async function openConversation(id: string): Promise<ConversationRecord | null> {
+  const rec = await userStore.getConversation(id);
+  if (!rec) return null;
+  currentConversationId = rec.id;
+  sessionMemory.bindConversation(rec.id);
+  return rec;
+}
+
+async function renameConversation(id: string, title: string): Promise<ConversationRecord | null> {
+  const rec = await userStore.getConversation(id);
+  if (!rec) return null;
+  const nextTitle = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'New chat';
+  const updated: ConversationRecord = { ...rec, title: nextTitle, updatedAt: new Date().toISOString() };
+  await userStore.saveConversation(updated);
+  return updated;
+}
+
+async function deleteConversation(id: string): Promise<boolean> {
+  await userStore.deleteConversation(id);
+  await sessionMemory.remove(id);
+  if (currentConversationId === id) {
+    currentConversationId = '';
+    sessionMemory.bindConversation(null);
+  }
+  return true;
+}
+
+function activeConversationId(): string {
+  return currentConversationId;
 }
 
 async function saveRollingSummary(text: string, facts: Record<string, unknown>, coveredUpTo: number): Promise<void> {
@@ -200,7 +247,7 @@ async function saveCurrentSession(title?: string): Promise<SavedSession> {
   const history = recentFromStored(messages);
   const facts = extractProtectedFacts(history);
   const built = summarizeTurns(history, facts);
-  return sessionMemory.save({ title, summary: built.text, facts: built.protectedFacts || facts, messageCount: history.length });
+  return sessionMemory.save({ ...(currentConversationId ? { id: currentConversationId } : {}), title, summary: built.text, facts: built.protectedFacts || facts, messageCount: history.length });
 }
 
 /* ------------------------------ runtime services ------------------------------ */
@@ -370,9 +417,14 @@ export interface QuikHarnessApi {
   prefs: PrefsStore;
   createChatWorker: () => LegacyWorkerLike;
   chat: {
-    persist: (messages: StoredMessage[]) => Promise<void>;
+    persist: (messages: StoredMessage[], summaryTitle?: string) => Promise<void>;
     load: () => Promise<StoredMessage[]>;
     newChat: () => Promise<void>;
+    listConversations: () => Promise<ConversationRecord[]>;
+    openConversation: (id: string) => Promise<ConversationRecord | null>;
+    renameConversation: (id: string, title: string) => Promise<ConversationRecord | null>;
+    deleteConversation: (id: string) => Promise<boolean>;
+    activeConversationId: () => string;
     saveSummary: typeof saveRollingSummary;
     saveSession: (title?: string) => Promise<SavedSession>;
     sessions: () => Promise<SavedSession[]>;
@@ -540,6 +592,11 @@ const api: QuikHarnessApi & Record<string, unknown> = {
     persist: persistCurrentChat,
     load: loadCurrentChat,
     newChat: startNewPersistedChat,
+    listConversations,
+    openConversation,
+    renameConversation,
+    deleteConversation,
+    activeConversationId,
     saveSummary: saveRollingSummary,
     saveSession: saveCurrentSession,
     sessions: () => sessionMemory.list(),

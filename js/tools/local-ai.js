@@ -547,45 +547,12 @@
   }
 
   function ensureFloatProgress() {
-    if (floatEl) return floatEl;
-    if (!document.body) return null;
-    const wrap = document.createElement('div');
-    wrap.id = 'qdAiFloatProgress';
-    wrap.className = 'qd-ai-float';
-    wrap.hidden = true;
-    wrap.setAttribute('role', 'status');
-    wrap.setAttribute('aria-live', 'polite');
-    wrap.innerHTML = `
-      <div class="qd-ai-float-pill" id="qdAiFloatPill">
-        <span id="qdAiFloatText">Preparing local AI…</span>
-        <button type="button" class="qd-ai-float-cancel" data-ai-float="cancel" title="Cancel download" aria-label="Cancel download" hidden>✕</button>
-      </div>
-      <div class="qd-ai-float-ring" id="qdAiFloatRing" data-state="idle">
-        <div class="qd-ai-float-inner">${pipHtml('qd-ai-float-pip')}</div>
-      </div>`;
-    document.body.appendChild(wrap);
-    wrap.addEventListener('click', (e) => {
-      if (e.target.closest('[data-ai-float="cancel"]')) {
-        cancelDownload();
-        return;
-      }
-      if (state.status === 'idle' && !location.hash.startsWith('#/writing')) {
-        openStatusCard();
-        return;
-      }
-      if (!location.hash.startsWith('#/writing') && !location.hash.startsWith('#/local-ai')) {
-        openPanel({ sidebar: true });
-      } else {
-        openStatusCard();
-      }
-    });
-    floatEl = wrap;
-    return floatEl;
+    /* The floating mascot was removed. Runtime state lives in the chat box dot and the header status. */
+    return null;
   }
 
   function syncFloatProgress() {
-    const wrap = ensureFloatProgress();
-    if (!wrap) return;
+    return;
     const st = state.status;
     const ls = state.loadState;
     const activePhase = st === 'downloading' || st === 'thinking' || st === 'writing' || st === 'error';
@@ -1647,7 +1614,14 @@
     close: closePanel,
     mountSidebar,
     onSidebarClose,
+    mountChatSidebar: (host, mode) => mountChatSidebar(host, mode),
+    onChatSidebarClose: () => onChatSidebarClose(),
+    noteChatStudioOpen: () => noteChatStudioOpen(),
+    openChatConversation: (id) => openChatConversation(id),
+    newChat: () => startFreshChat(fullPageHost()),
     mountDocSidebar: (host) => dsRenderSidebar(host),
+    openDocumentInSidebar: (id) => openDocumentInSidebar(id),
+    onDocumentDeleted: (id) => onDocumentDeleted(id),
     onDocSidebarClose: () => {
       if (laiState.docSession) laiState.docSession.sidebarPanel = '';
     },
@@ -1850,6 +1824,7 @@
       tone: laiState.tone,
       creativity: laiState.creativity,
       webMode: laiState.webMode,
+      systemPrompt: laiState.systemPrompt || '',
     };
     try {
       const harness = window.QuikHarness;
@@ -1902,6 +1877,12 @@
     autoRetriedWasm: false,
     fixAttempts: 0,
     unsub: null,
+    conversations: [],
+    historyQuery: '',
+    activeConvId: '',
+    renamingId: '',
+    systemPrompt: typeof initPrefs.systemPrompt === 'string' ? initPrefs.systemPrompt : '',
+    autoScroll: true,
   };
   state.modelId = laiState.modelId;
 
@@ -2452,9 +2433,20 @@
     }, 2000);
   }
 
-  function scrollChatToBottom(page) {
+  function scrollChatToBottom(page, force) {
     const thread = $('#laiThread', page);
-    if (thread) thread.scrollTop = thread.scrollHeight;
+    if (!thread) return;
+    if (force !== true && laiState.autoScroll === false) return;
+    thread.scrollTop = thread.scrollHeight;
+    const btn = $('.lai-scroll-bottom', page);
+    if (btn) btn.hidden = true;
+  }
+
+  function autoGrowPrompt(page) {
+    const ta = page && page.querySelector('#laiPrompt');
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(220, Math.max(46, ta.scrollHeight)) + 'px';
   }
 
   function buildChatTranscriptText() {
@@ -2623,7 +2615,16 @@
     const showNote = selCheck.level === 'blocked' || selCheck.level === 'warn';
     const curEngineLabel = laiEngineLabel(laiState.preferDevice);
 
+    const sideMode = window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function' ? window.QDRightSidebar.getMode() : '';
+    const sideOpen = sideMode === 'chat-history' || sideMode === 'chat-controls';
     return `
+      ${!inSidebar ? `<label class="lai-model-pill" title="${escHtml(dotLabel)}">
+        <span class="lai-model-dot is-${escHtml(dotState)}" aria-hidden="true"></span>
+        <select class="lai-model-select" data-lai-opt="model" aria-label="Local model">
+          ${LAI_MODELS.map((item) => `<option value="${escHtml(item.id)}" ${item.id === laiState.modelId ? 'selected' : ''}>${escHtml(item.label)}</option>`).join('')}
+        </select>
+      </label>
+      <button class="btn mini ghost lai-history-btn" type="button" data-lai="toggle-history" aria-label="Chat history" aria-expanded="${sideOpen ? 'true' : 'false'}" title="Open chat history"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="lai-btn-text">Chats</span></button>` : ''}
       ${inSidebar
         ? (ai.status === 'downloading'
           ? `<button class="btn mini" type="button" data-lai="cancel-dl" aria-label="Cancel download" title="Cancel download">${icoSvg('close', '×')}<span class="lai-btn-text">Cancel (${Number(ai.progress || 0)}%)</span></button>`
@@ -2733,11 +2734,13 @@
       </div>`;
   }
 
-  function buildComposeOptionsCardHtml(idPrefix) {
+  function buildComposeOptionsCardHtml(idPrefix, dotState, dotLabel) {
     const cardId = `${idPrefix}OptsCard`;
     const btnId = `${idPrefix}OptsBtn`;
     const toneObj = TONE_OPTS.find((o) => o.id === laiState.tone) || TONE_OPTS[0];
+    const statusState = dotState === 'ready' ? 'ready' : (dotState === 'error' ? 'error' : 'idle');
     return `
+      <button type="button" class="lai-runtime-dot is-${statusState}" data-lai="runtime-status" aria-label="Runtime status: ${escHtml(dotLabel || 'Idle')}. Open Models and Storage." title="${escHtml(dotLabel || 'Idle')}"></button>
       <div class="lai-chev-wrap">
         <button id="${btnId}" class="lai-chev-btn" type="button" popovertarget="${cardId}" aria-expanded="false" aria-controls="${cardId}" title="Model settings and tone">
           <span class="lai-chev-text">${escHtml(toneObj.label)}</span>
@@ -2996,7 +2999,7 @@
       return `<div class="lai-msg is-user" data-lai-msg-idx="${idx}">
         <div class="lai-bubble is-user ${isEditing ? 'is-editing' : ''}">
           <div class="lai-msg-meta">
-            <span>${escHtml(laiModeDef(msg.mode).label)}</span>
+            <span class="lai-msg-role">You</span>
             <div class="lai-msg-hover-actions">
               <button type="button" class="lai-icon-btn" data-lai-copy="${idx}" title="Copy message" aria-label="Copy message">${icoSvg('copy', 'Copy')}</button>
               <button type="button" class="lai-icon-btn" data-lai-edit="${idx}" title="Edit message" aria-label="Edit message">${icoSvg('edit', 'Edit')}</button>
@@ -3018,16 +3021,18 @@
     }
 
     const canApplyAiText = !msg.streaming && !msg.widget && !msg.noApply && msg.text && laiState.docSession && laiState.docSession.active;
+    const replyActions = !msg.streaming ? `<div class="lai-msg-actions" role="group" aria-label="Reply actions">
+      <button type="button" class="lai-action-btn" data-lai-copy="${idx}" title="Copy reply" aria-label="Copy reply">${icoSvg('copy', 'Copy')}<span>Copy</span></button>
+      ${!msg.widget ? `<button type="button" class="lai-action-btn" data-lai-regen="${idx}" title="Regenerate reply" aria-label="Regenerate reply">${icoSvg('rotate', 'Retry')}<span>Regenerate</span></button>` : ''}
+      ${!msg.widget ? `<button type="button" class="lai-action-btn" data-lai-edit="${idx}" title="Edit reply" aria-label="Edit reply">${icoSvg('edit', 'Edit')}<span>Edit</span></button>` : ''}
+      ${msg.text ? `<button type="button" class="lai-action-btn" data-lai-save="${idx}" title="Download reply" aria-label="Download reply">${icoSvg('download', 'Save')}<span>Save</span></button>` : ''}
+    </div>` : '';
     return `<div class="lai-msg is-assistant" data-lai-msg-idx="${idx}">
       <span class="lai-msg-avatar" aria-hidden="true">${pipHtml('lai-msg-pip')}</span>
       <div class="lai-bubble is-assistant ${isEditing ? 'is-editing' : ''}">
         <div class="lai-msg-meta">
           <b>${escHtml(msg.modelLabel || mod.label)}</b>
-          ${!msg.streaming ? `<div class="lai-msg-hover-actions">
-            <button type="button" class="lai-icon-btn" data-lai-copy="${idx}" title="Copy reply" aria-label="Copy reply">${icoSvg('copy', 'Copy')}</button>
-            ${!msg.widget ? `<button type="button" class="lai-icon-btn" data-lai-edit="${idx}" title="Edit reply" aria-label="Edit reply">${icoSvg('edit', 'Edit')}</button>` : ''}
-            ${!msg.widget ? `<button type="button" class="lai-icon-btn" data-lai-regen="${idx}" title="Regenerate reply" aria-label="Regenerate reply">${icoSvg('rotate', 'Retry')}</button>` : ''}
-          </div>` : ''}
+          ${msg.streaming ? '<span class="lai-msg-writing">Writing…</span>' : ''}
         </div>
         ${isEditing ? `<div class="lai-inline-editor">
           <textarea class="lai-inline-textarea" rows="5" data-lai-edit-input aria-label="Edit reply">${escHtml(laiState.editPromptDraft)}</textarea>
@@ -3035,16 +3040,27 @@
             <button type="button" class="btn mini primary" data-lai="save-edit">Save</button>
             <button type="button" class="btn mini ghost" data-lai="cancel-edit">Cancel</button>
           </div>
-        </div>` : `${chatExtrasHtml(msg)}${msg.webStatus ? `<div class="lai-web-status" role="status" aria-live="polite"><span class="lai-web-spinner" aria-hidden="true"></span><span>${escHtml(msg.webStatus)}</span></div>` : ''}<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'))}</div>${renderWebExtrasHtml(msg)}${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}`}
+        </div>` : `${chatExtrasHtml(msg, idx)}${msg.webStatus ? `<div class="lai-web-status" role="status" aria-live="polite"><span class="lai-web-spinner" aria-hidden="true"></span><span>${escHtml(msg.webStatus)}</span></div>` : ''}<div class="lai-msg-text ${msg.streaming ? 'is-writing' : ''}" data-lai-msg-text="${idx}">${formatChatHtml(msg.text || (msg.streaming ? '' : '…'))}</div>${renderWebExtrasHtml(msg)}${renderChatWidgetHtml(msg, idx)}${canApplyAiText ? `<div class="lai-widget-chips"><button type="button" class="btn mini" data-lai-apply-doc="${idx}">${icoSvg('check', '✓')} Apply to ${escHtml(laiState.docSession.label)}</button></div>` : ''}${replyActions}`}
       </div>
     </div>`;
   }
 
   function formatChatHtml(raw) {
+    const codeBlocks = [];
     let s = escHtml(String(raw || ''));
-    s = s.replace(/^#{1,4}\s+(.+)$/gm, '<strong>$1</strong>');
+    s = s.replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+      const idx = codeBlocks.length;
+      const label = escHtml(lang || 'code');
+      const clean = code.replace(/\n$/, '');
+      codeBlocks.push(`<div class="lai-code"><div class="lai-code-head"><span class="lai-code-lang">${label}</span><button type="button" class="lai-code-copy" data-lai-code-copy>Copy</button></div><pre><code>${clean}</code></pre></div>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
     s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-    s = s.replace(/\*\*([^\n*][\s\S]*?[^\n*]?)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\*\*([^\n*](?:[\s\S]*?[^\n*])?)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/^#{1,4}\s+(.+)$/gm, '<strong class="lai-h">$1</strong>');
+    s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/^[-*]\s+(.+)$/gm, '<span class="lai-li">• </span>$1');
+    s = s.replace(/\u0000CODE(\d+)\u0000/g, (m, i) => codeBlocks[Number(i)] || '');
     return s;
   }
 
@@ -3096,6 +3112,39 @@
     } else {
       const host = $('#docsSidebar');
       if (host) { dsRenderSidebar(host); document.body.classList.add('docs-sidebar-open', 'doc-studio-sidebar'); host.setAttribute('aria-hidden', 'false'); }
+    }
+  }
+
+  function openDocumentInSidebar(id) {
+    const b = dsBridge();
+    const doc = b && typeof b.getDoc === 'function' ? b.getDoc(id) : null;
+    if (!doc) return false;
+    const ws = b.ws ? b.ws() : null;
+    if (ws) ws.activeDocId = doc.id;
+    if (typeof b.save === 'function') b.save();
+    laiState.docSession = dsEnsureSessionExtras({
+      active: true, engine: 'doc', id: doc.id, type: doc.type, label: b.docTitle ? b.docTitle(doc) : 'Document',
+      sidebarPanel: 'details', step: 'edit',
+      completed: { templates: true, branding: true, details: false, signed: false, stamped: false },
+    });
+    document.body.dataset.studioKind = 'doc';
+    if (window.QDRightSidebar && typeof window.QDRightSidebar.setMode === 'function') {
+      window.QDRightSidebar.setMode('doc-studio');
+    } else {
+      const host = $('#docsSidebar');
+      if (host) { dsRenderSidebar(host); document.body.classList.add('docs-sidebar-open', 'doc-studio-sidebar'); host.setAttribute('aria-hidden', 'false'); }
+    }
+    dsSetMascot('waiting_for_user');
+    return true;
+  }
+
+  function onDocumentDeleted(id) {
+    const sess = laiState.docSession;
+    if (sess && sess.active && sess.engine === 'doc' && sess.id === id) {
+      laiState.docSession = null;
+      if (window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function' && window.QDRightSidebar.getMode() === 'doc-studio') {
+        window.QDRightSidebar.setMode('none');
+      }
     }
   }
 
@@ -4842,6 +4891,7 @@
           </div>
           <button type="button" class="btn mini primary" data-ds-act="goto-preview" title="Open Save &amp; Preview modal">Preview</button>
           <button type="button" class="btn mini ghost ds-undo-btn" data-ds-act="undo" ${sess.undo && sess.undo.canUndo() ? '' : 'disabled'} title="Undo the last change (10 steps)">Undo</button>
+          <button type="button" class="btn mini ghost" data-chat-side-tab="history" title="Back to chat history">Chats</button>
           <button type="button" class="btn mini ghost" data-ds-act="back-to-chat" title="Back to Quik chat">Chat</button>
           <button type="button" class="icon-btn" data-ds-act="close" aria-label="Close panel">${icoSvg('close', '×')}</button>
         </div>
@@ -6491,17 +6541,17 @@
               ${!active ? `<button class="btn mini ghost lai-min-btn" type="button" data-lai="sample" aria-label="Use an example prompt" title="Use an example prompt">${icoSvg('sparkle', '')}<span class="lai-btn-text">Example</span></button>` : ''}
             </div>
             <div class="lai-compose-right">
-              ${buildComposeOptionsCardHtml(idPrefix)}
+              ${buildComposeOptionsCardHtml(idPrefix, dotState, dotLabel)}
               ${laiState.running
                 ? `<button class="btn mini lai-stop-btn" type="button" data-lai="stop" aria-label="Stop" title="Stop"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg><span class="lai-btn-text">Stop</span></button>`
                 : `<button class="btn primary lai-send-btn" type="button" data-lai="run" aria-label="Send" title="Send"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span class="lai-btn-text">Send</span></button>`}
             </div>
           </div>
         </div>
-        <div class="lai-compose-foot">
-          <span>Enter to send · Try "Create an invoice", "Paraphrase this: …", "Summarize this: …", "Write a prompt for …"</span>
-          <span>Auto-troubleshoot enabled · <a href="#/terms">Data privacy</a></span>
-        </div>
+      </div>
+      <div class="lai-compose-foot">
+        <span>Enter to send · Shift+Enter = new line · Private on device</span>
+        <span>Auto-troubleshoot on · <a href="#/terms">Privacy</a></span>
       </div>`;
 
     const bannersHtml = renderBannersHtml();
@@ -6514,8 +6564,8 @@
           <div class="lai-center-stage">
             <div class="lai-hero-head">
               <div class="lai-hero-pip">${pipHtml('lai-pip')}</div>
-              <h1>Create documents &amp; chat with Local AI</h1>
-              <p>Build an invoice, payslip, offer letter or NDA, run writing tools like paraphrase, grammar, humanize, summarize, translate, citations and AI checks, or write prompts — all privately in this browser.</p>
+              <h1>How can I help you today?</h1>
+              <p>Ask a question, draft or rewrite text, create an invoice, payslip, offer letter or NDA, or open a tool. Everything runs on this device and stays in this browser.</p>
             </div>
             ${docBar}
             ${bannersHtml}
@@ -6543,6 +6593,9 @@
           <div class="lai-thread" id="laiThread" aria-live="polite">
             ${laiState.messages.map((msg, idx) => renderMessageBubbleHtml(msg, idx, mod)).join('')}
           </div>
+          <button type="button" class="lai-scroll-bottom" data-lai="scroll-bottom" hidden aria-label="Scroll to latest message" title="Scroll to latest">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+          </button>
           ${bannersHtml}
           ${buildOptionControlsHtml(true)}
           ${composeHtml}
@@ -6554,11 +6607,23 @@
         if (hadScrolledUp && prevMsgCount === laiState.messages.length) {
           nextThread.scrollTop = prevThreadTop;
         } else {
-          scrollChatToBottom(page);
+          laiState.autoScroll = true;
+          scrollChatToBottom(page, true);
         }
+        nextThread.addEventListener('scroll', () => {
+          const near = nextThread.scrollHeight - nextThread.scrollTop - nextThread.clientHeight < 120;
+          laiState.autoScroll = near;
+          const btn = $('.lai-scroll-bottom', page);
+          if (btn) btn.hidden = near;
+        }, { passive: true });
+        const btnNow = $('.lai-scroll-bottom', page);
+        if (btnNow) btnNow.hidden = nextThread.scrollHeight - nextThread.scrollTop - nextThread.clientHeight < 120;
       }
+      autoGrowPrompt(page);
       window.scrollTo(winX, winY);
     }
+
+    if (!active) autoGrowPrompt(page);
 
     if (wasHeaderOpen) {
       const nextPop = page.querySelector('[data-lai-popover="header"]');
@@ -6613,6 +6678,23 @@
     toolbar.innerHTML = buildHeaderActionsHtml(ai, mod, dotState, dotLabel, active, inSidebar);
   }
 
+  function chatApi() {
+    const h = window.QuikHarness;
+    return h && h.chat ? h.chat : null;
+  }
+
+  function chatSidebarModeNow() {
+    return window.QDRightSidebar && typeof window.QDRightSidebar.getMode === 'function' ? window.QDRightSidebar.getMode() : chatSideMode;
+  }
+
+  function fullPageHost() {
+    return document.querySelector('.lai-page') || null;
+  }
+
+  function chatHost() {
+    return fullPageHost() || activeChatHost();
+  }
+
   function serializableChatMessages() {
     return laiState.messages
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && !m.streaming && !(m.widget && (m.widget.kind === 'first-time-setup' || m.widget.downloading)))
@@ -6623,35 +6705,494 @@
         context: m.context ? String(m.context).slice(0, 4000) : '',
         mode: m.mode || '',
         modelLabel: m.modelLabel || '',
+        attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments.map((a) => ({ ...a, thumbUrl: undefined })) : undefined,
         activity: Array.isArray(m.activity) ? m.activity : undefined,
         artifacts: Array.isArray(m.artifacts) ? m.artifacts : undefined,
         sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
         webNote: m.webNote || undefined,
+        options: Array.isArray(m.options) && m.options.length ? m.options : undefined,
         at: m.at || new Date().toISOString(),
       }));
   }
 
   function persistChatState() {
-    const h = window.QuikHarness;
-    if (!h || !h.chat || typeof h.chat.persist !== 'function') return;
+    const api = chatApi();
+    if (!api || typeof api.persist !== 'function') return;
     try {
-      void h.chat.persist(serializableChatMessages()).catch(() => {});
+      void api.persist(serializableChatMessages()).then(() => {
+        if (typeof api.activeConversationId === 'function') laiState.activeConvId = api.activeConversationId() || laiState.activeConvId;
+        return refreshConversations(false);
+      }).then(() => refreshChatSidebar()).catch(() => {});
     } catch (err) { /* persistence must never break chat */ }
   }
 
-  async function restoreChatState(page) {
-    const h = window.QuikHarness;
-    if (!h || !h.chat || typeof h.chat.load !== 'function') return;
+  async function refreshConversations(rerenderSidebar) {
+    const api = chatApi();
+    if (!api || typeof api.listConversations !== 'function') { laiState.conversations = []; return; }
     try {
-      const saved = await h.chat.load();
-      if (!Array.isArray(saved) || !saved.length) return;
-      if (laiState.messages.length || laiState.running) return;
+      const list = await api.listConversations();
+      laiState.conversations = Array.isArray(list) ? list : [];
+      if (typeof api.activeConversationId === 'function') {
+        const activeId = api.activeConversationId();
+        if (activeId) laiState.activeConvId = activeId;
+      }
+    } catch (err) { /* keep the previous list */ }
+    if (rerenderSidebar !== false) refreshChatSidebar();
+  }
+
+  async function restoreChatState(page) {
+    await refreshConversations(false);
+    const api = chatApi();
+    if (!api || typeof api.load !== 'function') return;
+    try {
+      const saved = await api.load();
+      if (laiState.messages.length || laiState.running) { refreshChatSidebar(); return; }
+      if (typeof api.activeConversationId === 'function') laiState.activeConvId = api.activeConversationId() || '';
+      if (!Array.isArray(saved) || !saved.length) { refreshChatSidebar(); return; }
       laiState.messages = saved.map((m) => ({ ...m, role: m.role === 'user' ? 'user' : 'assistant', streaming: false, widget: null }));
-      if (h.ui && typeof h.ui.registerStoredArtifacts === 'function') h.ui.registerStoredArtifacts(laiState.messages);
-      const target = page && document.contains(page) ? page : activeChatHost();
+      laiState.activeMsgIdx = laiState.messages.length - 1;
+      const h = window.QuikHarness;
+      if (h && h.ui && typeof h.ui.registerStoredArtifacts === 'function') h.ui.registerStoredArtifacts(laiState.messages);
+      const target = page && document.contains(page) ? page : chatHost();
       if (target) renderLocalAiPage(target);
+      refreshChatSidebar();
     } catch (err) { /* ignore restore errors */ }
   }
+
+  function relativeChatTime(iso) {
+    const t = new Date(iso || Date.now()).getTime();
+    if (!Number.isFinite(t)) return '';
+    const diff = Date.now() - t;
+    if (diff < 60000) return 'just now';
+    if (diff < 3600000) return Math.max(1, Math.round(diff / 60000)) + 'm ago';
+    if (diff < 86400000) return Math.round(diff / 3600000) + 'h ago';
+    const d = new Date(t);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function filteredConversations() {
+    const q = String(laiState.historyQuery || '').trim().toLowerCase();
+    let list = (laiState.conversations || []).slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    if (q) {
+      list = list.filter((c) => {
+        if (String(c.title || '').toLowerCase().includes(q)) return true;
+        return (c.messages || []).some((m) => m && m.role === 'user' && String(m.prompt || m.text || '').toLowerCase().includes(q));
+      });
+    }
+    return list;
+  }
+
+  function chatHistoryRowHtml(c) {
+    const id = escHtml(String(c.id || ''));
+    const activeId = chatSidebarModeNow() && laiState.activeConvId ? laiState.activeConvId : laiState.activeConvId;
+    const isActive = c.id === activeId;
+    const count = Array.isArray(c.messages) ? c.messages.length : 0;
+    const title = String(c.title || 'New chat');
+    const renaming = laiState.renamingId === c.id;
+    return `<div class="chat-hist-row${isActive ? ' is-active' : ''}" data-chat-row="${id}">
+      ${renaming
+        ? `<input type="text" class="chat-hist-rename" data-chat-rename-input="${id}" value="${escHtml(title)}" maxlength="80" aria-label="Rename chat" />`
+        : `<button type="button" class="chat-hist-open" data-chat-open="${id}" title="${escHtml(title)}">
+            <span class="chat-hist-title">${escHtml(title)}</span>
+            <small>${count} message${count === 1 ? '' : 's'} · ${escHtml(relativeChatTime(c.updatedAt || c.createdAt))}</small>
+          </button>`}
+      <div class="chat-hist-actions">
+        <button type="button" class="chat-hist-act" data-chat-act="rename" data-chat-id="${id}" title="Rename chat" aria-label="Rename chat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        <button type="button" class="chat-hist-act" data-chat-act="delete" data-chat-id="${id}" title="Delete chat" aria-label="Delete chat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+        </button>
+      </div>
+    </div>`;
+  }
+
+  function chatHistoryListHtml() {
+    const list = filteredConversations();
+    if (!list.length) {
+      return laiState.historyQuery
+        ? `<div class="chat-hist-empty"><b>No chats found</b><small>Try a different search.</small></div>`
+        : `<div class="chat-hist-empty"><b>No chats yet</b><small>Start a conversation and it will appear here. Guest chats stay in this tab; signed-in chats stay in this browser.</small></div>`;
+    }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const day = 86400000;
+    const groups = [
+      { label: 'Today', items: [] },
+      { label: 'Yesterday', items: [] },
+      { label: 'Previous 7 days', items: [] },
+      { label: 'Older', items: [] },
+    ];
+    list.forEach((c) => {
+      const t = new Date(c.updatedAt || c.createdAt || Date.now()).getTime();
+      if (t >= todayStart) groups[0].items.push(c);
+      else if (t >= todayStart - day) groups[1].items.push(c);
+      else if (t >= todayStart - day * 7) groups[2].items.push(c);
+      else groups[3].items.push(c);
+    });
+    return groups.filter((g) => g.items.length).map((g) => `<div class="chat-hist-group">
+      <h3>${g.label}</h3>
+      ${g.items.map(chatHistoryRowHtml).join('')}
+    </div>`).join('');
+  }
+
+  function chatControlsBodyHtml() {
+    const air = laiPrivacyMode() === 'air-gapped';
+    const webMode = laiWebModeEffective();
+    const curMode = laiModeDef(laiState.mode);
+    return `<div class="chat-side-scroll chat-ctrl-body">
+      <section class="chat-ctrl-sec">
+        <h4>Model</h4>
+        <div class="chat-ctrl-models" role="radiogroup" aria-label="Local model">
+          ${LAI_MODELS.map((item) => {
+            const on = item.id === laiState.modelId;
+            return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" class="chat-ctrl-model${on ? ' is-on' : ''}" data-chat-ctrl="model" data-val="${escHtml(item.id)}">
+              <b>${escHtml(item.label)}</b>
+              <small>${escHtml(item.size)}</small>
+            </button>`;
+          }).join('')}
+        </div>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>Chat mode</h4>
+        <select class="chat-ctrl-select" data-chat-ctrl-select="mode" aria-label="Chat mode">
+          ${LAI_MODES.map((item) => `<option value="${escHtml(item.id)}" ${item.id === curMode.id ? 'selected' : ''}>${escHtml(item.label)}</option>`).join('')}
+        </select>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>Tone</h4>
+        <div class="chat-ctrl-pills" role="group" aria-label="Response tone">
+          ${TONE_OPTS.map((o) => `<button type="button" class="chat-ctrl-pill${o.id === laiState.tone ? ' is-on' : ''}" aria-pressed="${o.id === laiState.tone ? 'true' : 'false'}" data-chat-ctrl="tone" data-val="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')}
+        </div>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>Response length</h4>
+        <div class="chat-ctrl-pills" role="group" aria-label="Response length">
+          ${LENGTH_OPTS.map((o) => `<button type="button" class="chat-ctrl-pill${o.id === laiState.length ? ' is-on' : ''}" aria-pressed="${o.id === laiState.length ? 'true' : 'false'}" data-chat-ctrl="length" data-val="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')}
+        </div>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>Style</h4>
+        <div class="chat-ctrl-pills" role="group" aria-label="Creativity">
+          ${TEMP_OPTS.map((o) => `<button type="button" class="chat-ctrl-pill${o.id === laiState.creativity ? ' is-on' : ''}" aria-pressed="${o.id === laiState.creativity ? 'true' : 'false'}" data-chat-ctrl="creativity" data-val="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')}
+        </div>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>Web access</h4>
+        <div class="chat-ctrl-pills" role="group" aria-label="Web access">
+          ${['auto', 'on', 'off'].map((v) => `<button type="button" class="chat-ctrl-pill${webMode === v ? ' is-on' : ''}" aria-pressed="${webMode === v ? 'true' : 'false'}" data-chat-ctrl="web" data-val="${v}" ${air && v !== 'off' ? 'disabled' : ''}>${v === 'auto' ? 'Auto' : v === 'on' ? 'On' : 'Off'}</button>`).join('')}
+        </div>
+        <p class="chat-ctrl-hint">${air ? 'Air-gapped mode forces web access Off.' : 'Auto looks up live facts only when needed. Local-first asks before every lookup and sends only the short query.'}</p>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>System prompt</h4>
+        <textarea class="chat-ctrl-textarea" data-chat-system-prompt rows="4" maxlength="2000" placeholder="Add instructions for the assistant (optional)…" aria-label="System prompt">${escHtml(laiState.systemPrompt || '')}</textarea>
+        <p class="chat-ctrl-hint">Stored on this device and sent with each request.</p>
+      </section>
+      <section class="chat-ctrl-sec">
+        <h4>Privacy</h4>
+        <p class="chat-ctrl-hint">${escHtml(laiPrivacyMode() === 'air-gapped' ? 'Air-gapped: no network tools are available.' : 'Local-first: chats stay on this device. Web lookup asks first.')} This chat is ${laiPrivacyMode() === 'air-gapped' ? 'air-gapped' : 'local-first'}.</p>
+      </section>
+    </div>`;
+  }
+
+  function updateChatSideButtons() {
+    const open = chatSidebarModeNow() === 'chat-history' || chatSidebarModeNow() === 'chat-controls';
+    const page = fullPageHost();
+    if (!page) return;
+    page.querySelectorAll('[data-lai="toggle-history"]').forEach((btn) => btn.setAttribute('aria-expanded', open ? 'true' : 'false'));
+  }
+
+  function mountChatSidebar(host, mode) {
+    host = host || $('#docsSidebar');
+    if (!host) return;
+    chatSideMode = mode === 'chat-controls' ? 'chat-controls' : 'chat-history';
+    const activeTab = chatSideMode === 'chat-controls' ? 'controls' : 'history';
+    host.innerHTML = `<div class="rd-panel chat-side-panel">
+      <div class="rd-head chat-side-head">
+        <div class="chat-side-tabs" role="tablist" aria-label="Chat sidebar sections">
+          <button type="button" role="tab" aria-selected="${activeTab === 'history' ? 'true' : 'false'}" class="chat-side-tab${activeTab === 'history' ? ' is-on' : ''}" data-chat-side-tab="history">Chats</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'controls' ? 'true' : 'false'}" class="chat-side-tab${activeTab === 'controls' ? ' is-on' : ''}" data-chat-side-tab="controls">Controls</button>
+        </div>
+        <div class="rd-head-actions">
+          ${activeTab === 'history' ? `<button type="button" class="btn mini primary" data-chat-side="new" title="Start a new chat">${icoSvg('plus', '+')}<span>New</span></button>` : ''}
+          <button type="button" class="icon-btn" data-chat-side="close" aria-label="Close sidebar" title="Close">✕</button>
+        </div>
+      </div>
+      ${activeTab === 'history'
+        ? `<div class="rd-search-wrap chat-side-search"><label class="rd-search">${icoSvg('search', 'Search')}<input type="search" data-chat-search value="${escHtml(laiState.historyQuery || '')}" placeholder="Search chats…" autocomplete="off" aria-label="Search chats" /></label></div>
+           <div class="rd-list chat-history-list" data-chat-list>${chatHistoryListHtml()}</div>`
+        : chatControlsBodyHtml()}
+    </div>`;
+    updateChatSideButtons();
+    if (activeTab === 'history') {
+      void refreshConversations(false).then(() => {
+        if (chatSidebarModeNow() !== chatSideMode || !document.contains(host)) return;
+        if (laiState.renamingId) return;
+        const listEl = host.querySelector('[data-chat-list]');
+        if (listEl && !listEl.querySelector('[data-chat-rename-input]')) listEl.innerHTML = chatHistoryListHtml();
+      });
+    }
+  }
+
+  function refreshChatSidebar() {
+    const mode = chatSidebarModeNow();
+    if (mode !== 'chat-history' && mode !== 'chat-controls') return;
+    const host = $('#docsSidebar');
+    if (!host || !document.contains(host)) return;
+    const prev = document.activeElement;
+    const restoringSearch = !!(prev && prev.matches && prev.matches('[data-chat-search]'));
+    const caret = restoringSearch ? prev.selectionStart : null;
+    mountChatSidebar(host, mode);
+    if (restoringSearch) {
+      const inp = host.querySelector('[data-chat-search]');
+      if (inp) { inp.focus(); if (caret != null) inp.setSelectionRange(caret, caret); }
+    }
+  }
+
+  async function stopActiveReply() {
+    clearWatchdog();
+    if (!laiState.running && !laiAgentAbort) return;
+    if (laiAgentAbort) { try { laiAgentAbort.abort(); } catch (err) { /* ignore */ } }
+    try { stop(); } catch (err) { /* ignore */ }
+    stopStreamingFlags();
+    laiState.running = false;
+    try { if (laiTurnPromise) await laiTurnPromise; } catch (err) { /* ignore */ }
+  }
+
+  function hydrateConversation(rec) {
+    laiState.messages = (Array.isArray(rec && rec.messages) ? rec.messages : []).map((m) => ({
+      ...m, role: m.role === 'user' ? 'user' : 'assistant', streaming: false, widget: null,
+    }));
+    laiState.activeMsgIdx = laiState.messages.length - 1;
+    laiState.editingIdx = -1;
+    laiState.error = '';
+    laiState.allowAutoScroll = true;
+    laiState.autoScroll = true;
+    setLaiBanner('', '');
+    const h = window.QuikHarness;
+    if (h && h.ui && typeof h.ui.registerStoredArtifacts === 'function') h.ui.registerStoredArtifacts(laiState.messages);
+  }
+
+  async function openChatConversation(id) {
+    const api = chatApi();
+    if (!api || typeof api.openConversation !== 'function') return;
+    if (laiState.running) await stopActiveReply();
+    const rec = await api.openConversation(id);
+    if (!rec) { if (typeof toast === 'function') toast('That chat could not be found.', 'bad'); await refreshConversations(false); refreshChatSidebar(); return; }
+    laiState.activeConvId = rec.id;
+    hydrateConversation(rec);
+    const page = fullPageHost();
+    if (page) renderLocalAiPage(page);
+    await refreshConversations(false);
+    refreshChatSidebar();
+    if (window.matchMedia && window.matchMedia('(max-width: 1024px)').matches && window.QDRightSidebar) {
+      window.QDRightSidebar.setMode('none');
+    }
+  }
+
+  async function startFreshChat(host) {
+    clearWatchdog();
+    if (laiState.running) await stopActiveReply();
+    laiState.running = false;
+    stopStreamingFlags();
+    try { if (typeof dsCloseSidebar === 'function') dsCloseSidebar(); } catch (err) { /* ignore */ }
+    laiState.docSession = null;
+    laiState.messages = [];
+    laiState.activeMsgIdx = -1;
+    laiState.editingIdx = -1;
+    laiState.prompt = '';
+    laiState.context = '';
+    laiState.error = '';
+    laiState.activeConvId = '';
+    laiState.autoScroll = true;
+    laiState.renamingId = '';
+    setLaiBanner('', '');
+    const api = chatApi();
+    if (api && typeof api.newChat === 'function') { try { await api.newChat(); } catch (err) { /* ignore */ } }
+    if (harnessAttachments() && typeof window.QuikHarness.attachments.clear === 'function') {
+      try { window.QuikHarness.attachments.clear(); } catch (err) { /* ignore */ }
+    }
+    const target = host && document.contains(host) ? host : chatHost();
+    if (target) renderLocalAiPage(target);
+    await refreshConversations(false);
+    refreshChatSidebar();
+  }
+
+  async function renameChatRecord(id, title) {
+    const api = chatApi();
+    if (!api || typeof api.renameConversation !== 'function') return;
+    if (laiState.renamingId !== id) return;
+    laiState.renamingId = '';
+    const val = String(title == null ? '' : title).trim();
+    if (!val) { refreshChatSidebar(); return; }
+    try { await api.renameConversation(id, val); } catch (err) { /* keep old title */ }
+    await refreshConversations(false);
+    refreshChatSidebar();
+  }
+
+  async function deleteChatRecord(id) {
+    const api = chatApi();
+    if (!api || typeof api.deleteConversation !== 'function') return;
+    const rec = (laiState.conversations || []).find((c) => c.id === id);
+    const msg = `Delete "${rec && rec.title ? rec.title : 'this chat'}"? This cannot be undone.`;
+    let ok = false;
+    try {
+      const h = window.QuikHarness;
+      if (h && h.ui && typeof h.ui.confirm === 'function') ok = await h.ui.confirm({ title: 'Delete chat?', message: msg, confirmLabel: 'Delete' });
+      else ok = window.confirm(msg);
+    } catch (err) { ok = false; }
+    if (!ok) return;
+    const activeId = typeof api.activeConversationId === 'function' ? api.activeConversationId() : laiState.activeConvId;
+    const wasActive = id === activeId || id === laiState.activeConvId;
+    try { await api.deleteConversation(id); } catch (err) { if (typeof toast === 'function') toast('The chat could not be deleted.', 'bad'); return; }
+    laiState.renamingId = '';
+    if (wasActive) {
+      try { if (typeof dsCloseSidebar === 'function') dsCloseSidebar(); } catch (err) { /* ignore */ }
+      laiState.docSession = null;
+      laiState.messages = [];
+      laiState.activeMsgIdx = -1;
+      laiState.editingIdx = -1;
+      laiState.activeConvId = '';
+      laiState.error = '';
+      setLaiBanner('', '');
+      if (harnessAttachments() && typeof window.QuikHarness.attachments.clear === 'function') {
+        try { window.QuikHarness.attachments.clear(); } catch (err) { /* ignore */ }
+      }
+      const page = fullPageHost();
+      if (page) renderLocalAiPage(page);
+    }
+    await refreshConversations(false);
+    refreshChatSidebar();
+    if (typeof toast === 'function') toast('Chat deleted.');
+  }
+
+  function onChatSidebarClose() {
+    chatSideMode = '';
+    updateChatSideButtons();
+  }
+
+  function noteChatStudioOpen() {
+    chatSideMode = '';
+    updateChatSideButtons();
+  }
+
+  /* Document-level handlers for the right chat sidebar (works on any page that mounts it). */
+  document.addEventListener('click', (e) => {
+    const side = e.target.closest && e.target.closest('[data-chat-side], [data-chat-side-tab]');
+    if (side) {
+      const rb = window.QDRightSidebar;
+      if (side.dataset.chatSide === 'close') { if (rb) rb.setMode('none'); return; }
+      if (side.dataset.chatSide === 'new') { void startFreshChat(fullPageHost()); return; }
+      const tab = side.dataset.chatSideTab;
+      if (tab === 'history' || tab === 'controls') {
+        if (rb && typeof rb.setMode === 'function') rb.setMode(tab === 'controls' ? 'chat-controls' : 'chat-history');
+        return;
+      }
+    }
+    const openConv = e.target.closest && e.target.closest('[data-chat-open]');
+    if (openConv) { e.preventDefault(); void openChatConversation(openConv.dataset.chatOpen); return; }
+    const actEl = e.target.closest && e.target.closest('[data-chat-act]');
+    if (actEl) {
+      const id = actEl.dataset.chatId || '';
+      if (actEl.dataset.chatAct === 'rename') {
+        laiState.renamingId = id;
+        refreshChatSidebar();
+        const inp = document.querySelector(`[data-chat-rename-input="${CSS.escape(id)}"]`);
+        if (inp) { inp.focus(); try { inp.select(); } catch (err) { /* ignore */ } }
+      } else if (actEl.dataset.chatAct === 'delete') {
+        void deleteChatRecord(id);
+      }
+      return;
+    }
+    const ctrl = e.target.closest && e.target.closest('[data-chat-ctrl]');
+    if (ctrl) {
+      const kind = ctrl.dataset.chatCtrl;
+      const val = ctrl.dataset.val || '';
+      if (kind === 'model') {
+        if (!LAI_MODELS.some((m) => m.id === val)) return;
+        laiState.modelId = val;
+        state.modelId = val;
+        laiState.confirmedWarnModelId = '';
+        saveLaiPrefs();
+        unloadModel();
+        checkOfflineReady(val);
+        const page = fullPageHost();
+        if (page) renderLocalAiPage(page);
+        refreshChatSidebar();
+      } else if (kind === 'tone' || kind === 'length' || kind === 'creativity') {
+        laiState[kind] = val;
+        saveLaiPrefs();
+        const page = fullPageHost();
+        if (page) renderLocalAiPage(page);
+        refreshChatSidebar();
+      } else if (kind === 'web') {
+        if (laiPrivacyMode() === 'air-gapped') { if (typeof toast === 'function') toast('Web lookup is forced Off in Air-gapped privacy mode.', 'info'); return; }
+        if (!['auto', 'on', 'off'].includes(val)) return;
+        laiState.webMode = val;
+        saveLaiPrefs();
+        const page = fullPageHost();
+        if (page) renderLocalAiPage(page);
+        refreshChatSidebar();
+      }
+      return;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const sel = e.target;
+    if (!sel || !sel.matches) return;
+    if (sel.matches('[data-chat-ctrl-select="mode"]')) {
+      laiState.mode = sel.value;
+      laiState.error = '';
+      const page = fullPageHost();
+      if (page) renderLocalAiPage(page);
+      return;
+    }
+    if (sel.matches('[data-chat-system-prompt]')) {
+      laiState.systemPrompt = sel.value;
+      saveLaiPrefs();
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || !el.matches) return;
+    if (el.matches('[data-chat-search]')) {
+      laiState.historyQuery = el.value;
+      const host = el.closest('.rd-panel');
+      const list = host && host.querySelector('[data-chat-list]');
+      if (list) list.innerHTML = chatHistoryListHtml();
+      return;
+    }
+    if (el.matches('[data-chat-system-prompt]')) {
+      laiState.systemPrompt = el.value;
+      return;
+    }
+    if (el.matches('[data-chat-rename-input]')) return;
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('[data-chat-rename-input]')) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void renameChatRecord(el.dataset.chatRenameInput, el.value);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      laiState.renamingId = '';
+      refreshChatSidebar();
+    }
+  });
+
+  document.addEventListener('focusout', (e) => {
+    const el = e.target;
+    if (el && el.matches && el.matches('[data-chat-rename-input]')) {
+      if (!el.isConnected) return;
+      const id = el.dataset.chatRenameInput;
+      if (laiState.renamingId === id) void renameChatRecord(id, el.value);
+    }
+  });
 
   document.addEventListener('quiktools:regenerate', (ev) => {
     const prompt = ev && ev.detail && ev.detail.prompt;
@@ -6781,6 +7322,8 @@
 
   /* ---------------- Agentic chat harness (fast path + composite workflows + tool calling) ---------------- */
   let laiAgentAbort = null;
+  let laiTurnPromise = null;
+  let chatSideMode = '';
 
   function harnessAgentAvailable() {
     const h = window.QuikHarness;
@@ -6883,12 +7426,20 @@
     if (document.contains(page)) renderLocalAiPage(page);
   }
 
-  function chatExtrasHtml(msg) {
+  function chatExtrasHtml(msg, idx) {
+    let extras = '';
     try {
       const h = window.QuikHarness;
-      if (h && h.ui && typeof h.ui.renderMessageExtras === 'function') return h.ui.renderMessageExtras(msg.activity, msg.artifacts);
+      if (h && h.ui && typeof h.ui.renderMessageExtras === 'function') extras = h.ui.renderMessageExtras(msg.activity, msg.artifacts);
     } catch (err) { /* ignore render errors */ }
-    return '';
+    const options = Array.isArray(msg.options) && msg.options.length
+      ? `<div class="lai-widget-chips lai-option-chips">${msg.options.map((o) => {
+          const value = String((o && o.value) != null ? o.value : '');
+          const label = String((o && o.label) || value);
+          return `<button type="button" class="btn mini" data-lai-option-msg="${idx}" data-lai-option="${escHtml(value)}" data-lai-option-label="${escHtml(label)}">${escHtml(label)}</button>`;
+        }).join('')}</div>`
+      : '';
+    return `${extras}${options}`;
   }
 
   async function runChatAgent(page, params) {
@@ -6939,7 +7490,7 @@
         contextText: c,
         history: history || [],
         mode: m.id,
-        modeHint: [len.hint, tone.hint].filter(Boolean).join(' '),
+        modeHint: [laiState.systemPrompt ? `Custom instructions from the user: ${laiState.systemPrompt}` : '', len.hint, tone.hint].filter(Boolean).join(' '),
         modelId: laiState.modelId,
         modelParamB: mod.paramB,
         webMode: laiWebModeEffective(),
@@ -7201,16 +7752,17 @@
     const docContextHint = (laiState.docSession && laiState.docSession.active)
       ? ` The user is currently building "${dsRecordTitle()}" inside QuikTools. Use the Active document filled Details if provided; keep replies concise and accurate.`
       : '';
-    const sysParts = [m.system + docContextHint, len.hint, tone.hint].filter(Boolean).join(' ');
+    const sysParts = [m.system + docContextHint, laiState.systemPrompt ? `Custom instructions from the user: ${laiState.systemPrompt}` : '', len.hint, tone.hint].filter(Boolean).join(' ');
     const promptText = m.buildPrompt(p || m.label, effectiveCtx);
     laiState.error = '';
     laiState.running = true;
+    laiState.autoScroll = true;
     renderLocalAiPage(page);
     startWatchdog(page, { wasCachedOrReady: state.ready || state.offlineReady });
 
     if (harnessAgentAvailable() && !(opts && opts.noAgent)) {
-      runChatAgent(page, { p, c: effectiveCtx, m, mod, history, len, tone, temp });
-      return;
+      laiTurnPromise = runChatAgent(page, { p, c: effectiveCtx, m, mod, history, len, tone, temp });
+      return laiTurnPromise;
     }
 
     run(
@@ -7282,8 +7834,24 @@
   }
 
   function bindLocalAiPage(page) {
+    page.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer) return;
+      const types = Array.from(e.dataTransfer.types || []);
+      if (!types.includes('Files')) return;
+      e.preventDefault();
+      page.classList.add('is-dragging');
+    });
+    page.addEventListener('dragleave', (e) => {
+      if (e.target === page || !page.contains(e.relatedTarget)) page.classList.remove('is-dragging');
+    });
+    page.addEventListener('drop', (e) => {
+      page.classList.remove('is-dragging');
+      if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+      e.preventDefault();
+      handleAttachFiles(page, e.dataTransfer.files);
+    });
     page.addEventListener('input', (e) => {
-      if (e.target.id === 'laiPrompt') laiState.prompt = e.target.value;
+      if (e.target.id === 'laiPrompt') { laiState.prompt = e.target.value; autoGrowPrompt(page); }
       else if (e.target.id === 'laiContext') laiState.context = e.target.value;
       else if (e.target.matches('[data-lai-edit-input]')) laiState.editPromptDraft = e.target.value;
       else if (e.target.matches('[data-lai-edit-ctx]')) laiState.editContextDraft = e.target.value;
@@ -7411,7 +7979,9 @@
         }
       }
       if (e.target.id === 'laiPrompt' && e.key === 'Enter' && !e.shiftKey) {
+        if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
+        if (laiState.running) return;
         sendChatMessage(page);
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.id === 'laiContext') {
         e.preventDefault();
@@ -7445,6 +8015,7 @@
         msg.text = nextText;
         laiState.editingIdx = -1;
       }
+      persistChatState();
       renderLocalAiPage(targetPage);
     }
 
@@ -7918,6 +8489,26 @@
         return;
       }
 
+      const optionBtn = e.target.closest('[data-lai-option]');
+      if (optionBtn) {
+        const choice = String(optionBtn.dataset.laiOptionLabel || optionBtn.dataset.laiOption || '').trim();
+        if (choice) sendChatMessage(page, choice, '');
+        return;
+      }
+
+      const codeCopyBtn = e.target.closest('[data-lai-code-copy]');
+      if (codeCopyBtn) {
+        const codeEl = codeCopyBtn.closest('.lai-code') && codeCopyBtn.closest('.lai-code').querySelector('code');
+        const codeText = codeEl ? codeEl.textContent || '' : '';
+        if (codeText && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(codeText).then(() => {
+            codeCopyBtn.textContent = 'Copied';
+            setTimeout(() => { if (document.contains(codeCopyBtn)) codeCopyBtn.textContent = 'Copy'; }, 1400);
+          }).catch(() => {});
+        }
+        return;
+      }
+
       const copyBtn = e.target.closest('[data-lai-copy]');
       if (copyBtn) {
         const item = laiState.messages[Number(copyBtn.dataset.laiCopy)];
@@ -7978,30 +8569,23 @@
       const actBtn = e.target.closest('[data-lai]');
       if (!actBtn) return;
       const act = actBtn.dataset.lai;
-      if (act === 'run') sendChatMessage(page);
+      if (act === 'run') { if (!laiState.running) sendChatMessage(page); }
       else if (act === 'stop') {
-        clearWatchdog();
-        if (laiAgentAbort) { try { laiAgentAbort.abort(); } catch (err) { /* ignore */ } }
-        stop();
-        stopStreamingFlags();
-        laiState.running = false;
-        renderLocalAiPage(page);
+        void stopActiveReply().then(() => {
+          const target = fullPageHost() || page;
+          if (target && document.contains(target)) renderLocalAiPage(target);
+        });
       } else if (act === 'new-chat') {
-        clearWatchdog();
-        if (laiState.running) hardResetWorker();
-        dsCloseSidebar();
-        laiState.docSession = null;
-        laiState.running = false;
-        laiState.messages = [];
-        if (window.QuikHarness && window.QuikHarness.chat && typeof window.QuikHarness.chat.newChat === 'function') window.QuikHarness.chat.newChat();
-        if (harnessAttachments() && typeof window.QuikHarness.attachments.clear === 'function') window.QuikHarness.attachments.clear();
-        laiState.activeMsgIdx = -1;
-        laiState.editingIdx = -1;
-        laiState.prompt = '';
-        laiState.context = '';
-        laiState.error = '';
-        setLaiBanner('', '');
-        renderLocalAiPage(page);
+        void startFreshChat(page);
+      } else if (act === 'toggle-history') {
+        const rb = window.QDRightSidebar;
+        if (rb && typeof rb.getMode === 'function' && typeof rb.setMode === 'function') {
+          const cur = rb.getMode();
+          rb.setMode(cur === 'chat-history' || cur === 'chat-controls' ? 'none' : 'chat-history');
+        }
+      } else if (act === 'scroll-bottom') {
+        laiState.autoScroll = true;
+        scrollChatToBottom(page, true);
       } else if (act === 'download-chat') {
         downloadChatTranscript();
       } else if (act === 'dismiss-banner') {
@@ -8090,6 +8674,12 @@
         unloadModel();
         if (typeof toast === 'function') toast(laiState.preferDevice === 'wasm' ? 'Switched Local AI to CPU (WASM) mode.' : 'Switched Local AI to automatic WebGPU mode.');
         renderLocalAiPage(page);
+      } else if (act === 'runtime-status') {
+        if (window.QuikHarness && window.QuikHarness.ui && typeof window.QuikHarness.ui.openStorageSidebar === 'function') {
+          window.QuikHarness.ui.openStorageSidebar();
+        } else {
+          openStatusCard();
+        }
       } else if (act === 'troubleshoot') {
         const pop = actBtn.closest('[data-lai-popover]');
         if (pop) closeLaiPopover(pop, page.querySelector(`[aria-controls="${pop.id}"]`));
@@ -8667,6 +9257,16 @@ void main() {
     nudgeTimer = setTimeout(maybeShowAiNudge, 1400);
   }
 
+  window.addEventListener('hashchange', () => {
+    const view = (location.hash || '#/').replace(/^#\/?/, '').split('/')[0] || 'home';
+    if (view !== 'local-ai') {
+      const rb = window.QDRightSidebar;
+      if (rb && typeof rb.getMode === 'function' && typeof rb.setMode === 'function') {
+        const mode = rb.getMode();
+        if (mode === 'chat-history' || mode === 'chat-controls') rb.setMode('none');
+      }
+    }
+  });
   window.addEventListener('hashchange', scheduleAiNudge);
   window.addEventListener('qd:render', scheduleAiNudge);
   if (window.MutationObserver && document.body) {

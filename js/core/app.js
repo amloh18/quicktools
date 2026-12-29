@@ -1215,10 +1215,12 @@ function renderRoute(preserveScroll = false) {
     if (!doc) { location.replace('#/documents'); return; }
     ws.activeDocId = doc.id;
     resetDocTouch();
-    app.innerHTML = viewWorkspace(doc);
-    refreshPreview();
-    if (drawerTab === 'stamp') paintStampDraft();
-    if (sideTab === 'sign') requestAnimationFrame(setupSideSignPad);
+    /* Documents open in the right sidebar only. Never render the full document editor page. */
+    const openId = doc.id;
+    location.replace('#/documents');
+    setTimeout(() => {
+      if (window.LocalAI && typeof window.LocalAI.openDocumentInSidebar === 'function') window.LocalAI.openDocumentInSidebar(openId);
+    }, 60);
     return;
   }
 
@@ -3298,7 +3300,7 @@ function stampById(id) {
 /* ============================================================
    Right-edge Push Sidebar: All Docs & Sessions & Backups
    ============================================================ */
-let rightSidebarMode = 'none'; // 'none' | 'docs' | 'sessions' | 'ai' | 'doc-studio' | 'models'
+let rightSidebarMode = 'none'; // 'none' | 'docs' | 'sessions' | 'ai' | 'doc-studio' | 'models' | 'chat-history' | 'chat-controls'
 let docsSidebarQuery = '';
 
 function orderedDocsForSidebar() {
@@ -3312,7 +3314,11 @@ function orderedDocsForSidebar() {
 
 function docMiniThumbHtml(d) {
   try {
-    return `<span class="rd-thumb" aria-hidden="true"><span class="rd-thumb-sheet">${renderDocument(ws, d)}</span></span>`;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = renderDocument(ws, d);
+    /* A thumbnail sits inside a button. Remove any nested controls so the HTML parser cannot close the card early. */
+    tpl.content.querySelectorAll('button,a,input,select,textarea,script,style').forEach((node) => node.remove());
+    return `<span class="rd-thumb" aria-hidden="true"><span class="rd-thumb-sheet">${tpl.innerHTML}</span></span>`;
   } catch (err) {
     return `<span class="rd-thumb" aria-hidden="true"></span>`;
   }
@@ -3325,18 +3331,21 @@ function docsSidebarItemHtml(d, activeId) {
   const person = docPerson(d);
   const dateStr = d.type === 'payslip' ? monthLabel(d.period) : fmtDate(d.date, 'dmy');
   const hay = [title, t.label, person, d.refNo, dateStr].filter(Boolean).join(' ').toLowerCase();
-  return `<button type="button" class="rd-item${isActive ? ' is-active' : ''}" data-open="${esc(d.id)}" data-rd-hay="${esc(hay)}">
-    ${docMiniThumbHtml(d)}
-    <span class="rd-copy">
-      <span class="rd-item-top">
-        <span class="rd-type-tag">${esc(t.label)}</span>
-        ${isActive ? '<span class="rd-badge">Editing</span>' : ''}
+  return `<div class="rd-item-wrap" data-rd-hay="${esc(hay)}">
+    <button type="button" class="rd-item${isActive ? ' is-active' : ''}" data-open="${esc(d.id)}">
+      ${docMiniThumbHtml(d)}
+      <span class="rd-copy">
+        <span class="rd-item-top">
+          <span class="rd-type-tag">${esc(t.label)}</span>
+          ${isActive ? '<span class="rd-badge">Editing</span>' : ''}
+        </span>
+        <b>${esc(title)}</b>
+        <small>${esc(person || 'Unassigned')}</small>
+        <small class="rd-meta">${esc([d.refNo, dateStr].filter(Boolean).join(' · '))}</small>
       </span>
-      <b>${esc(title)}</b>
-      <small>${esc(person || 'Unassigned')}</small>
-      <small class="rd-meta">${esc([d.refNo, dateStr].filter(Boolean).join(' · '))}</small>
-    </span>
-  </button>`;
+    </button>
+    <button type="button" class="rd-doc-del" data-action="del-doc" data-id="${esc(d.id)}" data-sidebar-del="1" title="Delete document" aria-label="Delete ${esc(title)}">${icon('trash')}</button>
+  </div>`;
 }
 
 function docsSidebarHtml() {
@@ -3463,7 +3472,7 @@ function sessionsSidebarHtml() {
 
 function filterDocsSidebar() {
   const needle = docsSidebarQuery.trim().toLowerCase();
-  const items = $$('#docsSidebarList .rd-item');
+  const items = $$('#docsSidebarList .rd-item-wrap');
   let shown = 0;
   items.forEach((item) => {
     const match = !needle || (item.dataset.rdHay || '').includes(needle);
@@ -3509,8 +3518,17 @@ function renderRightSidebar() {
     }
     return;
   }
+  if (rightSidebarMode === 'chat-history' || rightSidebarMode === 'chat-controls') {
+    document.body.classList.remove('doc-studio-sidebar', 'ai-sidebar-open', 'models-sidebar-open');
+    document.body.classList.add('chat-sidebar-open');
+    host.setAttribute('aria-label', rightSidebarMode === 'chat-history' ? 'Chat history' : 'Chat controls');
+    if (window.LocalAI && typeof window.LocalAI.mountChatSidebar === 'function') {
+      window.LocalAI.mountChatSidebar(host, rightSidebarMode);
+    }
+    return;
+  }
   if (rightSidebarMode === 'ai') {
-    document.body.classList.remove('doc-studio-sidebar');
+    document.body.classList.remove('doc-studio-sidebar', 'chat-sidebar-open');
     document.body.classList.add('ai-sidebar-open');
     host.setAttribute('aria-label', 'Quik Assistant');
     if (window.LocalAI && typeof window.LocalAI.mountSidebar === 'function') {
@@ -3526,7 +3544,7 @@ function renderRightSidebar() {
     }
     return;
   }
-  document.body.classList.remove('doc-studio-sidebar');
+  document.body.classList.remove('doc-studio-sidebar', 'chat-sidebar-open');
   const searchActive = rightSidebarMode === 'docs' && document.activeElement && document.activeElement.id === 'docsSidebarSearch';
   const caret = searchActive ? document.activeElement.selectionStart : null;
   host.setAttribute('aria-label', rightSidebarMode === 'sessions' ? 'Sessions and backups' : 'All documents');
@@ -3563,10 +3581,16 @@ function refreshActiveDocThumb() {
 
 function setRightSidebar(mode) {
   const prev = rightSidebarMode;
-  const next = (mode === 'docs' || mode === 'sessions' || mode === 'ai' || mode === 'doc-studio' || mode === 'models') ? mode : 'none';
+  const next = (mode === 'docs' || mode === 'sessions' || mode === 'ai' || mode === 'doc-studio' || mode === 'models' || mode === 'chat-history' || mode === 'chat-controls') ? mode : 'none';
   rightSidebarMode = next;
   if (prev === 'ai' && next !== 'ai' && window.LocalAI && typeof window.LocalAI.onSidebarClose === 'function') {
     window.LocalAI.onSidebarClose();
+  }
+  if ((prev === 'chat-history' || prev === 'chat-controls') && next !== prev && window.LocalAI && typeof window.LocalAI.onChatSidebarClose === 'function') {
+    window.LocalAI.onChatSidebarClose();
+  }
+  if ((prev === 'chat-history' || prev === 'chat-controls') && next === 'doc-studio' && window.LocalAI && typeof window.LocalAI.noteChatStudioOpen === 'function') {
+    window.LocalAI.noteChatStudioOpen();
   }
   if (prev === 'doc-studio' && next !== 'doc-studio' && window.LocalAI && typeof window.LocalAI.onDocSidebarClose === 'function') {
     window.LocalAI.onDocSidebarClose();
@@ -3577,6 +3601,7 @@ function setRightSidebar(mode) {
   document.body.classList.toggle('doc-studio-sidebar', next === 'doc-studio');
   document.body.classList.toggle('ai-sidebar-open', next === 'ai');
   document.body.classList.toggle('models-sidebar-open', next === 'models');
+  document.body.classList.toggle('chat-sidebar-open', next === 'chat-history' || next === 'chat-controls');
   const host = $('#docsSidebar');
   if (next !== 'none' && host) renderRightSidebar();
   document.body.classList.toggle('docs-sidebar-open', next !== 'none');
@@ -5938,6 +5963,9 @@ function onAppClick(e) {
   if (action && /^fmt-(bold|italic|underline|bullets|numbered)$/.test(action)) { applyBodyFormat(action); return; }
 
   if (el.dataset.open) {
+    if (el.closest('#docsSidebar') && rightSidebarMode === 'docs' && window.LocalAI && typeof window.LocalAI.openDocumentInSidebar === 'function') {
+      if (window.LocalAI.openDocumentInSidebar(el.dataset.open)) return;
+    }
     location.hash = '#/doc/' + el.dataset.open;
     if (window.matchMedia('(max-width: 1024px)').matches) setDocsSidebar(false);
     return;
@@ -6615,11 +6643,19 @@ function onAppClick(e) {
     const target = ws.docs.find((d) => d.id === id);
     if (!target) return;
     if (!confirm(`Delete this ${typeDef(target.type).label.toLowerCase()}? This cannot be undone.`)) return;
+    const fromSidebar = !!el.dataset.sidebarDel;
     tombstoneDocs([id]);
     ws.docs = ws.docs.filter((d) => d.id !== id);
     selectedIds.delete(id);
     if (ws.activeDocId === id) ws.activeDocId = (ws.docs[0] || {}).id || '';
     scheduleSave();
+    if (window.LocalAI && typeof window.LocalAI.onDocumentDeleted === 'function') window.LocalAI.onDocumentDeleted(id);
+    if (fromSidebar) {
+      syncDocsCount();
+      if (rightSidebarMode === 'docs') renderRightSidebar();
+      if (parseRoute().view === 'documents') render();
+      return;
+    }
     location.hash = '#/documents';
     render();
     return;
@@ -10137,11 +10173,13 @@ function buildRail(route) {
 
 function applyRail() {
   const prefs = railPrefs();
-  document.body.classList.toggle('rail-collapsed', !!prefs.collapsed);
+  /* The rail starts collapsed on the left. Hovering it shows the expanded state. */
+  const collapsed = prefs.collapsed !== false;
+  document.body.classList.toggle('rail-collapsed', collapsed);
   const toggle = $('#railToggle');
   if (toggle) {
-    toggle.setAttribute('aria-expanded', prefs.collapsed ? 'false' : 'true');
-    toggle.title = prefs.collapsed ? 'Show the sidebar' : 'Hide the sidebar';
+    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    toggle.title = collapsed ? 'Show the sidebar' : 'Hide the sidebar';
   }
 }
 

@@ -67,8 +67,9 @@ export const SHEET_TOOLS: ToolDef[] = [
   {
     name: 'sheet.create',
     aliases: ['create spreadsheet', 'new spreadsheet', 'make spreadsheet', 'create sheet', 'budget spreadsheet'],
-    description: 'Create a local spreadsheet in the right sidebar from a starter template or custom column spec. Templates: ' + templateSummaries().map((t) => `${t.id} (${t.name})`).join(', ') + '. Use this before sheet.apply_patch when no sheet is open.',
+    description: 'Create a local spreadsheet in the right sidebar from a starter template or custom columns. Use this before sheet.apply_patch when no sheet is open. Template ids are listed in the template parameter.',
     permission: 'write_local',
+    executionLocation: 'browser',
     domains: ['sheets', 'docs'],
     parameters: {
       type: 'object',
@@ -140,8 +141,9 @@ export const SHEET_TOOLS: ToolDef[] = [
   },
   {
     name: 'sheet.apply_patch',
-    description: 'Apply atomic patch operations to the open spreadsheet (never regenerate whole tables). Respects cells the user edited. Formula-first: write Excel formulas for every total, tax, percentage or row calculation.\n' + OP_DOCS,
+    description: 'Apply atomic patch operations to the open spreadsheet (never regenerate whole tables). Respects cells the user edited. Formula-first: write Excel formulas for every total, tax, percentage or row calculation. Patch op formats are listed in the ops parameter.',
     permission: 'write_local',
+    executionLocation: 'browser',
     domains: ['sheets', 'docs'],
     composite: true,
     pipeline: ['validate patch ops', 'protect userTouchedCells', 'apply ops', 'recalculate formulas', 'refresh sidebar grid'],
@@ -191,6 +193,7 @@ export const SHEET_TOOLS: ToolDef[] = [
     name: 'sheet.query',
     description: 'Run a deterministic filter, group-by and aggregation (sum/avg/min/max/count) over the full open spreadsheet. Returns compact JSON. Use this instead of reading rows yourself.',
     permission: 'read',
+    executionLocation: 'browser',
     domains: ['sheets', 'docs'],
     parameters: {
       type: 'object',
@@ -249,6 +252,7 @@ export const SHEET_TOOLS: ToolDef[] = [
     aliases: ['check formulas', 'check the formulas', 'formula check', 'formula errors', 'audit formulas', 'formula audit'],
     description: 'Audit the open spreadsheet for broken formulas (#DIV/0!, #REF!, #NAME?), missing totals, empty formula cells and duplicate rows.',
     permission: 'read',
+    executionLocation: 'browser',
     domains: ['sheets', 'docs'],
     parameters: {
       type: 'object',
@@ -280,6 +284,7 @@ export const SHEET_TOOLS: ToolDef[] = [
     name: 'sheet.export',
     description: 'Export the open spreadsheet as .xlsx (live formulas and styling), .csv (values), print-ready .pdf page, or "bulk" to send the rows into Create in Bulk for personalized documents.',
     permission: 'write_local',
+    executionLocation: 'browser',
     domains: ['sheets', 'docs'],
     parameters: {
       type: 'object',

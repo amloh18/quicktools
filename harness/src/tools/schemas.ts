@@ -199,12 +199,25 @@ export const writingCitationSchema = z.object({
   sourceType: z.string().trim().max(40).optional(),
 }).strict();
 
+export const emailSignatureCreateSchema = z.object({
+  name: shortText(120),
+  role: z.string().trim().max(120).optional(),
+  company: z.string().trim().max(160).optional(),
+  email: z.string().trim().max(160).optional(),
+  phone: z.string().trim().max(60).optional(),
+  website: z.string().trim().max(200).optional(),
+  linkedin: z.string().trim().max(200).optional(),
+  accent: z.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+  layout: z.enum(['stacked', 'split']).optional(),
+}).strict();
+
 export const writingPromptSchema = z.object({
   query: z.string().trim().min(1).max(600).optional(),
   category: z.enum(['auto', 'photo', 'art', 'writing', 'marketing', 'code', 'video', 'music', 'business', 'education', 'general']).optional(),
 }).strict();
 
 export type PeopleSearchArgs = z.infer<typeof peopleSearchSchema>;
+export type EmailSignatureArgs = z.infer<typeof emailSignatureCreateSchema>;
 export type PeopleGetArgs = z.infer<typeof peopleGetSchema>;
 export type InvoiceCreateArgs = z.infer<typeof invoiceCreateCompleteSchema>;
 export type DocsGenerateArgs = z.infer<typeof docsGenerateForPersonSchema>;

@@ -1,12 +1,12 @@
 /* Tier 3 Domain Router: classify a request into 1-2 domains and inject only those domains'
-   tool schemas (3-6 max) plus the tools.discover meta-tool. Never traps the model. */
+   tool schemas (max 10) plus the tools.discover meta-tool. Never traps the model. */
 import type { AttachmentManifestEntry, PrivacyMode } from '../types';
 
 export type DomainId = 'workspace' | 'docs' | 'sheets' | 'pdf_files' | 'image_studio' | 'image_gen' | 'text_tools' | 'writing' | 'web' | 'docgen' | 'slides';
 
 export const DOMAIN_TOOLS: Record<DomainId, string[]> = {
-  workspace: ['people.search', 'people.get', 'branding.get_profile', 'invoice.create_complete', 'docs.generate_for_person'],
-  docs: ['doc_intent.interpret', 'doc_intent.create_dynamic', 'doc_intent.edit_active', 'doc_intent.validate', 'docs.generate_for_person', 'docs.bulk_generate'],
+  workspace: ['people.search', 'people.get', 'branding.get_profile', 'email_signature.create', 'invoice.create_complete', 'docs.generate_for_person'],
+  docs: ['doc_intent.interpret', 'doc_intent.create_dynamic', 'doc_intent.edit_active', 'doc_intent.validate', 'doc_design.list_compatible', 'doc_design.preview_variant', 'doc_design.apply_variant', 'docs.generate_for_person', 'docs.bulk_generate'],
   sheets: ['sheet.create', 'sheet.apply_patch', 'sheet.query', 'sheet.audit_formulas', 'sheet.export'],
   pdf_files: ['pdf.scan_and_extract', 'pdf.merge', 'pdf.split', 'pdf.extract_pages', 'pdf.rotate', 'pdf.compress'],
   image_studio: ['image_studio.process', 'image_studio.batch', 'file.create_zip'],
@@ -109,7 +109,7 @@ export function toolRelevance(tool: { name: string; aliases?: string[] } | undef
   return score;
 }
 
-/** Tools to expose for the routed domains (deduplicated, capped at 6 + tools.discover). */
+/** Tools to expose for the routed domains (deduplicated, capped at 10 + tools.discover). */
 export function toolsForDomains(domains: DomainId[], privacyMode: PrivacyMode, available: Set<string>, relevance?: (toolName: string) => number): string[] {
   const lists = domains
     .filter((domain) => !(domain === 'web' && privacyMode === 'air-gapped'))

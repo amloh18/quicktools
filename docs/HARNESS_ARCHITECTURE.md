@@ -11,7 +11,6 @@ User message
    │
    ├─ Tier 1: Fast path (matchFastPath) ───────────────────────────────► direct route or tool, 0 model tokens
    │
-   ├─ Tier 2: Composite workflows (invoice, bulk docs, image batch) ────► one model call to fill fields, deterministic steps
    │
    └─ Tier 3: Domain router
         ├─ Live web grounding (only if privacy mode allows and Web pill is not off)
@@ -21,7 +20,7 @@ User message
         │                    + rolling summary/protected facts + BM25 attachment excerpts + recent turns
         └─ Model reasoning turns (max 4, tool calls per turn max 3, self-corrections max 1)
              └─ <tool_call> or native function tools → Zod validation → hooks → permission gate
-                → timed execution → post-tool cap → audit entry → tool result back to model
+                → confirmation in local-first → timed execution → post-tool cap → audit entry → result back to model
 ```
 
 Loop code: `harness/src/agent/loop.ts`. The loop also enforces whole-turn limits: wall time (`maxWallMs`, default 180 s), estimated tokens (`maxTotalTokens`, default 12000), and tool calls (`maxToolCalls`, default 10). When a limit is hit it stops with a plain message.
@@ -42,7 +41,7 @@ Loop code: `harness/src/agent/loop.ts`. The loop also enforces whole-turn limits
 ## Context and memory
 
 - `context/builder.ts`: token-budgeted context. Fixed sections are capped by share of the model context window: system prompt, tool schemas, workspace manifest, rolling summary and protected facts, resumed session memory, BM25 attachment excerpts, recent messages, final user turn and web grounding. Untrusted content is wrapped.
-- `storage/memory.ts`: session memory stored in the user's own data store under one versioned settings key. Supports manual saves, resume, forget, and automatic pre-compaction snapshots after 24 history turns.
+- `storage/memory.ts`: session memory stored in the user's own data store under one versioned settings key. Supports manual saves, resume, forget, and automatic pre-compaction snapshots after 24 history messages.
 - `storage/schema.ts`: `{ schemaVersion, data }` envelope with migration from legacy payloads for settings, prefs cache, memory, and stored user blobs.
 
 ## Models and storage

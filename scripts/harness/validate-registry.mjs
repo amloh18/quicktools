@@ -48,6 +48,19 @@ for (const [group, list] of Object.entries(toolGroups)) {
     if (!PERMISSIONS.has(tool.permission)) errors.push(`${name}: unknown permission "${tool.permission}"`);
     if (!Array.isArray(tool.domains) || !tool.domains.length) errors.push(`${name}: at least one domain is required`);
     if (!tool.outputSchema && !tool.executionLocation) warnings.push(`${name}: no executionLocation or outputSchema metadata`);
+    const shape = tool.zod && typeof tool.zod.shape === 'object' ? tool.zod.shape : null;
+    if (shape && tool.parameters && tool.parameters.properties && typeof tool.parameters.properties === 'object') {
+      const props = new Set(Object.keys(tool.parameters.properties));
+      for (const key of Object.keys(shape)) {
+        if (!props.has(key)) errors.push(`${name}: Zod field "${key}" is missing from the parameters schema`);
+      }
+      for (const key of props) {
+        if (!(key in shape)) errors.push(`${name}: parameters property "${key}" is missing from the Zod schema`);
+      }
+      for (const key of tool.parameters.required || []) {
+        if (!(key in shape)) errors.push(`${name}: required parameter "${key}" is missing from the Zod schema`);
+      }
+    }
 
     for (const alias of tool.aliases || []) {
       const key = String(alias).toLowerCase().trim();
@@ -77,7 +90,7 @@ for (const domain of Object.keys(H.DOMAIN_LABELS)) {
 for (const tool of all) {
   if (!routed.has(tool.name)) warnings.push(`tool "${tool.name}" is not listed in any DOMAIN_TOOLS domain (only reachable through tools.discover)`);
 }
-if (!routed.has('tools.discover')) warnings.push('tools.discover is not in DOMAIN_TOOLS (it is appended by the loop)');
+// tools.discover is a meta-tool appended to every routed tool list by the loop.
 
 // Skills registry validation.
 for (const problem of H.validateSkills(H.SKILLS)) errors.push(`skill: ${problem}`);

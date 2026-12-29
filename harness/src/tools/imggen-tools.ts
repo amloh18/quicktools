@@ -101,6 +101,7 @@ export const IMAGEGEN_TOOLS: ToolDef[] = [
     name: 'image_gen.create',
     description: 'Experimental: generate a new image from a text prompt on this device with SD Turbo (WebGPU, exclusive GPU use, about 2.1 GB model). Use only when the user asks to create, draw or generate a new image or illustration. Returns a generated image card.',
     permission: 'write_local',
+    executionLocation: 'browser',
     domains: ['image_gen'],
     experimental: true,
     composite: true,

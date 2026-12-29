@@ -1466,7 +1466,7 @@ body[data-view="home"] .user-menu-wrap{display:none}
 /* ============================================================
    Footer
    ============================================================ */
-.site-footer{border-top:1px solid var(--ax-line);background:var(--ax-surface-2);margin-top:0}
+.site-footer{border-top:1px solid var(--ax-line);background:var(--ax-bg);color:var(--ax-ink);margin-top:0}
 .site-footer-inner{max-width:1200px;margin:0 auto;padding:38px 24px 30px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:26px 40px;align-items:start}
 .site-footer-brand{display:flex;gap:11px;align-items:flex-start}
 .mark.small{width:32px;height:32px;border-radius:9px;font-size:16px}
@@ -1478,6 +1478,8 @@ body[data-view="home"] .user-menu-wrap{display:none}
 .site-footer-links a:hover{color:var(--ax-accent-strong)}
 .site-footer-note{grid-column:1 / -1;font-size:10.5px;color:var(--ax-muted-2);border-top:1px solid var(--ax-line);padding-top:16px;line-height:1.55}
 body[data-view="home"] .site-footer{display:none}
+/* The site footer belongs to public pages only, never to the app shell. */
+body:not([data-view="home"]):not([data-view="tools"]):not([data-view="login"]):not([data-view="signup"]):not(.share-mode) .site-footer{display:none}
 
 /* ============================================================
    Responsive
@@ -1599,6 +1601,7 @@ body[data-view="home"] .site-footer{display:none}
 .shell{display:grid;grid-template-columns:var(--rail-w) minmax(0,1fr);align-items:start;min-height:100vh}
 body.rail-collapsed{--rail-w:70px}
 body.docs-sidebar-open{--docs-sb-w:328px}
+body.chat-sidebar-open.docs-sidebar-open{--docs-sb-w:clamp(292px,25vw,344px)}
 body.doc-studio-sidebar.docs-sidebar-open{--docs-sb-w:clamp(360px,38vw,450px)}
 body.ai-sidebar-open.docs-sidebar-open{--docs-sb-w:clamp(380px,38vw,470px)}
 body.models-sidebar-open.docs-sidebar-open{--docs-sb-w:clamp(440px,42vw,560px)}
@@ -1692,6 +1695,35 @@ body.rail-collapsed .rail{padding-left:8px;padding-right:8px}
 body.rail-collapsed .rail-top{justify-content:center;padding:0}
 body.rail-collapsed .rail-link{justify-content:center;padding:9px 0}
 body.rail-collapsed .rail-link .ico{width:17px;height:17px}
+
+/* Collapsed rail: hovering (or keyboard focus) slides out the full expanded rail without moving the page. */
+@media (min-width:1025px){
+  body.rail-collapsed .rail{transition:width var(--ax-mid) var(--ax-ease),padding var(--ax-mid) var(--ax-ease),box-shadow var(--ax-mid) var(--ax-ease),background var(--ax-mid) var(--ax-ease)}
+  body.rail-collapsed .rail:hover,
+  body.rail-collapsed .rail:focus-within{
+    width:238px;padding:12px 11px 10px;background:var(--ax-bg);box-shadow:var(--ax-shadow-lg);z-index:70;
+  }
+  body.rail-collapsed .rail:hover .rail-head,
+  body.rail-collapsed .rail:focus-within .rail-head{flex-direction:row;align-items:center;justify-content:space-between;gap:6px;padding:2px 4px 8px}
+  body.rail-collapsed .rail:hover .rail-brand,
+  body.rail-collapsed .rail:focus-within .rail-brand{justify-content:flex-start;padding:2px 4px}
+  body.rail-collapsed .rail:hover .rail-brand .brand-text,
+  body.rail-collapsed .rail:focus-within .rail-brand .brand-text{display:inline-flex}
+  body.rail-collapsed .rail:hover .rail-group-btn,
+  body.rail-collapsed .rail:focus-within .rail-group-btn{display:flex}
+  body.rail-collapsed .rail:hover .rail-link .rl-text,
+  body.rail-collapsed .rail:focus-within .rail-link .rl-text{display:block}
+  body.rail-collapsed .rail:hover .rail-pet-wrap,
+  body.rail-collapsed .rail:focus-within .rail-pet-wrap{display:flex}
+  body.rail-collapsed .rail:hover .rail-nav,
+  body.rail-collapsed .rail:focus-within .rail-nav{gap:13px}
+  body.rail-collapsed .rail:hover .rail-group.is-closed .rail-list,
+  body.rail-collapsed .rail:focus-within .rail-group.is-closed .rail-list{display:none}
+  body.rail-collapsed .rail:hover .rail-link,
+  body.rail-collapsed .rail:focus-within .rail-link{justify-content:flex-start;padding:7px 9px}
+  body.rail-collapsed .rail:hover .rail-link .ico,
+  body.rail-collapsed .rail:focus-within .rail-link .ico{width:16px;height:16px}
+}
 
 /* scroll progress */
 .scroll-progress{position:fixed;left:0;right:0;top:0;height:2px;z-index:95;pointer-events:none;opacity:0;transition:opacity var(--ax-mid)}
@@ -2948,9 +2980,7 @@ body[data-view="signup"]{background:var(--ax-surface)}
 body[data-view="login"] .rail,
 body[data-view="signup"] .rail,
 body[data-view="login"] .topbar,
-body[data-view="signup"] .topbar,
-body[data-view="login"] .site-footer,
-body[data-view="signup"] .site-footer{display:none}
+body[data-view="signup"] .topbar{display:none}
 body[data-view="login"] .shell,
 body[data-view="signup"] .shell{grid-template-columns:minmax(0,1fr)}
 body[data-view="login"] .shell-main,
@@ -4458,6 +4488,18 @@ body.docs-sidebar-open .rd-panel{transform:translateX(0)}
   box-shadow:0 0 0 2px var(--ax-focus);
 }
 .rd-item.is-active:hover{transform:none}
+
+.rd-item-wrap{position:relative;width:100%;min-width:0}
+.rd-item-wrap[hidden]{display:none}
+.rd-item-wrap .rd-item{padding-right:40px}
+.rd-doc-del{
+  position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:2;
+  width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:8px;
+  background:var(--ax-surface-2);color:var(--ax-muted);display:grid;place-items:center;cursor:pointer;
+  transition:background var(--ax-fast),color var(--ax-fast),border-color var(--ax-fast);
+}
+.rd-doc-del:hover{background:var(--ax-surface);color:#b42318;border-color:var(--ax-line-strong)}
+.rd-doc-del .ico{width:14px;height:14px}
 
 .rd-thumb{
   width:56px;height:76px;border-radius:6px;overflow:hidden;position:relative;

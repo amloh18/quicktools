@@ -1,4 +1,4 @@
-/* Tier 2 composite workflows and deterministic tools wired to existing Quiktools modules.
+/* Composite workflows and deterministic tools wired to existing Quiktools modules (run as Tier 3 tools).
    TypeScript runs every internal step; the LLM only fills parameters. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { ArtifactCard, AttachmentRecord } from '../types';

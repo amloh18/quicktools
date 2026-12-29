@@ -1,7 +1,7 @@
-/* Three-tier agent harness loop.
+/* Agent harness loop.
    Tier 1: deterministic fast-path (0 LLM tokens).
-   Tier 2: composite workflows (one LLM parameter fill, deterministic TypeScript steps).
    Tier 3: domain-routed schemas + tools.discover + universal adapter with Zod validation.
+   Composite tools (invoice, bulk docs, image batch) run inside Tier 3 as normal tools.
    LLM reasoning turns are capped at 4 per user message; internal workflow steps are uncapped. */
 import type {
   ArtifactCard,
@@ -21,7 +21,7 @@ import type { ToolDef, ToolResult } from '../tools/types';
 import type { ToolRegistry } from '../tools/registry';
 import { adaptToolCalls, schemasToPromptText, toNativeTools, validateToolArgs } from '../tools/adapter';
 import { checkPermission } from '../tools/permissions';
-import { routeDomains, toolsForDomains, toolRelevance, DOMAIN_LABELS } from '../tools/domains';
+import { routeDomains, toolsForDomains, toolRelevance, DOMAIN_LABELS, DOMAIN_TOOLS } from '../tools/domains';
 import { matchFastPath } from '../tools/fastpath';
 import { buildContext, wrapUntrusted, summarizeTurns, extractProtectedFacts, type RecentMessage } from '../context/builder';
 import { preToolHook, postToolHook, runTimedTool, buildAuditEntry, resolveHookProfile, HOOK_LIMITS, type ToolHookProfile } from '../tools/hooks';
@@ -32,7 +32,7 @@ import { buildSystemPrompt, wrapToolResultForModel } from './system-prompt';
 import { getManifest } from '../models/manifest';
 import { probeDevice } from '../models/device';
 import { newId } from '../util/misc';
-import { modelParamsB, runWebLookup, WEB_FALLBACK_NOTE } from '../ai/webLookup/index';
+import { modelParamsB, runWebLookup, WEB_FALLBACK_NOTE, shouldUseWebLookup } from '../ai/webLookup/index';
 
 export interface AgentCallbacks {
   onDelta?: (text: string) => void;
@@ -151,6 +151,13 @@ function toolDisplayName(tool: ToolDef): string {
     slide_patch_zone: 'Patched slide zone',
     slide_split: 'Split slide',
     slide_add_visual: 'Added slide visual',
+    'doc_intent.interpret': 'Read document intent',
+    'doc_intent.create_dynamic': 'Created dynamic document',
+    'doc_intent.edit_active': 'Edited active document',
+    'doc_intent.validate': 'Validated document',
+    'doc_design.list_compatible': 'Listed designs',
+    'doc_design.preview_variant': 'Previewed design',
+    'doc_design.apply_variant': 'Applied design',
   };
   return map[tool.name] || tool.name;
 }
@@ -170,6 +177,13 @@ function contentForModel(result: ToolResult): string {
   const dataText = result.data != null && !result.needsInput ? `\nData: ${JSON.stringify(result.data)}` : '';
   const content = truncateToTokens(base + dataText, maxTokens);
   return result.untrusted ? wrapUntrusted(result.source || 'tool', content) : content;
+}
+
+function stableArgsKey(value: unknown): string {
+  if (value == null || typeof value !== 'object') return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(stableArgsKey).join(',')}]`;
+  const obj = value as Record<string, unknown>;
+  return `{${Object.keys(obj).sort().map((k) => `${JSON.stringify(k)}:${stableArgsKey(obj[k])}`).join(',')}}`;
 }
 
 function trimWorking(messages: ChatMessage[], budgetTokens: number): ChatMessage[] {
@@ -469,7 +483,16 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
     try {
       if (privacyMode !== 'air-gapped' && (input.webMode || 'auto') !== 'off') {
         const prevUsers = (input.history || []).filter((m) => m.role === 'user').map((m) => m.content);
-        const lookup = await runWebLookup({
+        const wantsLookup = shouldUseWebLookup(text, { webMode: input.webMode, privacyMode, history: prevUsers });
+        let lookupAllowed = wantsLookup;
+        if (wantsLookup && privacyMode === 'local-first') {
+          lookupAllowed = await askConfirm({
+            title: 'Allow a live web lookup?',
+            message: 'This request sends only the search query or URL to the Quiktools web proxy. Your chats, files and workspace records stay on this device.',
+            confirmLabel: 'Allow this lookup',
+          });
+        }
+        const lookup = lookupAllowed ? await runWebLookup({
           text,
           history: prevUsers,
           webMode: input.webMode,
@@ -485,7 +508,7 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
             else steps.push({ label: line, status: 'running' });
             emit();
           },
-        });
+        }) : { attempted: false, blocked: false, ok: false, sources: [], grounding: null as never };
         if (lookup.attempted) {
           if (lookup.ok && lookup.grounding.hasLiveData) {
             webGrounding = lookup.grounding.systemText;
@@ -519,7 +542,11 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
       if (docMode === 'deck') return t.docgenMode === 'deck';
       return false;
     });
-    if (available.has('tools.discover')) names.push('tools.discover');
+    if (available.has('tools.discover') && !names.includes('tools.discover')) names.push('tools.discover');
+    // Only routed tools (plus tools.discover and any custom tool not mapped to a domain) are callable by the model.
+    const domainListed = new Set(Object.values(DOMAIN_TOOLS).flat());
+    const allowedNames = new Set<string>(names);
+    registry.list().forEach((t) => { if (!domainListed.has(t.name)) allowedNames.add(t.name); });
     const specs = registry.specsFor(names, privacyMode);
     const contextTokens = input.contextTokens || (manifest && manifest.defaultContextTokens) || 4096;
 
@@ -605,11 +632,15 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
         return { kind: 'stopped', text: accumulated || result.text || '', steps, artifacts, stopped: true };
       }
 
+      const allowedTools = new Map<string, ToolDef>();
+      registry.knownNames().forEach((t, n) => {
+        if (allowedNames.has(n) || (privacyMode === 'air-gapped' && t.permission === 'external_network')) allowedTools.set(n, t);
+      });
       const adapted = adaptToolCalls({
         nativeToolCalls: result.toolCalls,
         text: result.text || accumulated,
-        knownNames: registry.knownNames(),
-        knownTools: registry.knownNames(),
+        knownNames: allowedTools,
+        knownTools: allowedTools,
       });
       const invocations = adapted.invocations.slice(0, MAX_TOOL_CALLS_PER_TURN);
       const extraRejected = adapted.invocations.slice(MAX_TOOL_CALLS_PER_TURN).length;
@@ -642,9 +673,17 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
       let hadProblem = problems.length > 0;
       let executed = 0;
       const directTexts: string[] = [];
+      const completedCalls = new Map<string, string>();
       for (const inv of invocations) {
         if (signal.aborted) return { kind: 'stopped', text: '', steps, artifacts, stopped: true };
         if (toolCallsUsed >= maxToolCalls) return budgetStop(`this request reached the tool call limit (${maxToolCalls}).`);
+        const callKey = `${inv.name}:${stableArgsKey(inv.arguments)}`;
+        if (completedCalls.has(callKey)) {
+          working.push(nativeAllowed && result.toolCalls
+            ? { role: 'tool', tool_call_id: inv.id, name: inv.name, content: completedCalls.get(callKey)! }
+            : { role: 'user', content: wrapToolResultForModel(inv.name, completedCalls.get(callKey)!, false) });
+          continue;
+        }
         const tool = registry.get(inv.name);
         if (!tool) {
           problems.push(`Unknown tool "${inv.name}".`);
@@ -685,6 +724,12 @@ export function createAgent(deps: AgentDeps): { run: (input: AgentRunInput) => P
         const forModel = outcome.result.needsInput
           ? `${outcome.result.summary}\nQuestion: ${outcome.result.needsInput.question}\nOptions: ${outcome.result.needsInput.options.map((o) => `${o.label} (${o.value})`).join('; ')}`
           : contentForModel(outcome.result);
+        if (outcome.result.ok) completedCalls.set(callKey, forModel);
+        if (inv.name === 'tools.discover' && outcome.result.ok && outcome.result.data && Array.isArray((outcome.result.data as { tools?: unknown }).tools)) {
+          for (const found of (outcome.result.data as { tools?: Array<{ name?: string }> }).tools || []) {
+            if (found && typeof found.name === 'string') allowedNames.add(found.name);
+          }
+        }
         totalTokens += estimateTokens(forModel);
         if (nativeAllowed && result.toolCalls) {
           working.push({ role: 'tool', tool_call_id: inv.id, name: inv.name, content: forModel });
